@@ -1,0 +1,142 @@
+// Parlour POS — Prisma schema (SQLite)
+// Money is always integer paisa. Never Float.
+// Every financial document stores both AD (adDate) and BS (bsDate, bsFiscalYear).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Users & audit
+// ---------------------------------------------------------------------------
+
+model User {
+  id        String   @id @default(cuid())
+  username  String   @unique
+  name      String
+  role      String   // "ADMIN" | "CASHIER"
+  pinHash   String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  vouchers Voucher[]
+  audits   AuditLog[]
+}
+
+model CompanyProfile {
+  id              Int      @id @default(1)
+  name            String
+  address         String   @default("")
+  phone           String   @default("")
+  panNo           String   @default("")
+  vatNo           String   @default("")
+  vatEnabled      Boolean  @default(false)
+  vatRatePercent  Int      @default(13)
+  invoicePrefix   String   @default("INV")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String   // e.g. "LOGIN", "ACCOUNT_CREATE", "VOUCHER_POST"
+  entity    String
+  entityId  String?
+  details   String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+}
+
+// ---------------------------------------------------------------------------
+// Chart of Accounts (NFRS for SMEs / NAS aligned)
+// ---------------------------------------------------------------------------
+
+model Account {
+  id                 String   @id @default(cuid())
+  code               String   @unique
+  name               String
+  // "ASSET" | "LIABILITY" | "EQUITY" | "INCOME" | "COGS" | "EXPENSE"
+  type               String
+  // "CURRENT_ASSET" | "NON_CURRENT_ASSET" | "CONTRA_ASSET" | "CURRENT_LIABILITY" |
+  // "NON_CURRENT_LIABILITY" | "EQUITY" | "REVENUE" | "CONTRA_REVENUE" |
+  // "DIRECT_COST" | "OPERATING_EXPENSE" | "OTHER_INCOME"
+  classification     String
+  normalBalance      String   // "DEBIT" | "CREDIT"
+  parentId           String?
+  isGroup            Boolean  @default(false)
+  isSystem           Boolean  @default(false)
+  isCash             Boolean  @default(false)
+  isTill             Boolean  @default(false)
+  isBank             Boolean  @default(false)
+  openingBalancePaisa Int     @default(0) // signed: positive on normal side
+  active             Boolean  @default(true)
+  description        String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  parent Account?  @relation("AccountTree", fields: [parentId], references: [id])
+  children Account[] @relation("AccountTree")
+  lines   VoucherLine[]
+
+  @@index([type])
+  @@index([classification])
+  @@index([parentId])
+}
+
+// ---------------------------------------------------------------------------
+// Journal vouchers — posted rows are immutable (no update/delete paths).
+// Corrections are made with a REVERSAL voucher that points to the original.
+// ---------------------------------------------------------------------------
+
+model Voucher {
+  id           String   @id @default(cuid())
+  voucherNo    String   @unique
+  type         String   // "SALES" | "RECEIPT" | "PAYMENT" | "PURCHASE" | "CONTRA" | "JOURNAL" | "REVERSAL" | "CREDIT_NOTE" | "DEBIT_NOTE" | "STOCK_ADJUSTMENT" | "TILL_CLOSE"
+  status       String   @default("POSTED") // "POSTED" | "REVERSED"
+  adDate       DateTime
+  bsDate       String   // "YYYY-MM-DD"
+  bsFiscalYear String   // "2083/84"
+  narration    String?
+  totalPaisa   Int      // sum of debits (= sum of credits)
+  createdById  String
+  createdAt    DateTime @default(now())
+
+  reversedById String?  @unique
+  reversedBy   Voucher?  @relation("ReversalLink", fields: [reversedById], references: [id])
+  reverses     Voucher?  @relation("ReversalLink")
+
+  createdBy User          @relation(fields: [createdById], references: [id])
+  lines     VoucherLine[]
+
+  @@index([adDate])
+  @@index([bsFiscalYear])
+  @@index([type])
+}
+
+model VoucherLine {
+  id          String   @id @default(cuid())
+  voucherId   String
+  accountId   String
+  debitPaisa  Int      @default(0)
+  creditPaisa Int      @default(0)
+  // Optional sub-ledger link, used from Phase 3: "CUSTOMER" | "VENDOR"
+  partyType   String?
+  partyId     String?
+  narration   String?
+  createdAt   DateTime @default(now())
+
+  voucher Voucher @relation(fields: [voucherId], references: [id])
+  account Account @relation(fields: [accountId], references: [id])
+
+  @@index([voucherId])
+  @@index([accountId])
+  @@index([partyType, partyId])
+}

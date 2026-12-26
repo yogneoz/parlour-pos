@@ -1,0 +1,77 @@
+"use client";
+
+import { useState } from "react";
+import { LogOut, Menu, Sparkles, X } from "lucide-react";
+import { logoutAction } from "@/lib/auth/actions";
+import { SidebarNav } from "@/components/sidebar-nav";
+import { Button } from "@/components/ui/button";
+
+type Props = {
+  companyName: string;
+  dateLabel: string;
+  userName: string;
+  userRole: string;
+};
+
+export function AppHeader({ companyName, dateLabel, userName, userRole }: Props) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      <header className="no-print sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b bg-card/90 px-4 backdrop-blur lg:px-8">
+        <div className="flex items-center gap-3">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="lg:hidden"
+            onClick={() => setOpen(true)}
+            aria-label="Open menu"
+          >
+            <Menu className="h-5 w-5" />
+          </Button>
+          <div>
+            <p className="text-sm font-semibold leading-tight sm:text-base">{companyName}</p>
+            <p className="text-xs text-muted-foreground">{dateLabel}</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="hidden text-right sm:block">
+            <p className="text-sm font-medium leading-tight">{userName}</p>
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">{userRole}</p>
+          </div>
+          <form action={logoutAction}>
+            <Button type="submit" variant="outline" size="sm">
+              <LogOut className="h-4 w-4" />
+              <span className="hidden sm:inline">Sign out</span>
+            </Button>
+          </form>
+        </div>
+      </header>
+
+      {open && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <div
+            className="absolute inset-0 bg-black/40"
+            onClick={() => setOpen(false)}
+            aria-hidden
+          />
+          <aside className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-card p-4 shadow-xl">
+            <div className="mb-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                  <Sparkles className="h-4 w-4" />
+                </div>
+                <span className="font-semibold">Parlour POS</span>
+              </div>
+              <Button variant="ghost" size="icon" onClick={() => setOpen(false)} aria-label="Close menu">
+                <X className="h-5 w-5" />
+              </Button>
+            </div>
+            <SidebarNav onNavigate={() => setOpen(false)} />
+          </aside>
+        </div>
+      )}
+    </>
+  );
+}

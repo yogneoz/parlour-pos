@@ -1,0 +1,46 @@
+# Parlour POS
+
+Offline-first POS, inventory and NFRS/NAS double-entry accounting for a beauty parlour and
+retail shop in Nepal. Runs on one Windows PC over the shop Wi-Fi and installs as a PWA.
+
+- Next.js 16 (App Router, TypeScript) + Tailwind CSS + shadcn/ui style components
+- SQLite through Prisma, WAL mode, database file at `prisma/parlour.db`
+- Dual AD / BS dates with Nepali fiscal year (Shrawan 1 – Ashadh end)
+- Money stored as integer paisa
+- Local username + PIN login (Admin, Cashier). No cloud, no CDN, no third-party auth.
+
+See [agent.md](agent.md) for the full architecture rules, phase plan and current status.
+
+## Setup (first time)
+
+```bash
+cp .env.example .env      # then set a long random AUTH_SECRET
+npm install
+npm run db:migrate
+npm run db:seed
+npm run check
+```
+
+## Run on the shop LAN
+
+```bash
+npm run build
+npm run start             # listens on 0.0.0.0:3000
+```
+
+Open `http://<shop-pc-ip>:3000` from any device on the same Wi-Fi. In Edge or Chrome use
+"Install app" to add it as a desktop or phone app.
+
+## Default logins
+
+| User | PIN | Role |
+| --- | --- | --- |
+| `admin` | `1234` | Admin |
+| `cashier` | `1111` | Cashier |
+
+## Status
+
+- Phase 1 — Foundation, COA and PWA: done
+- Phase 2 — Masters and till management: not started
+- Phase 3 — POS billing, purchases and double-entry engine: not started
+- Phase 4 — NFRS/NAS reports and backups: not started

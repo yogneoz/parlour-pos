@@ -1,0 +1,46 @@
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { prisma } from "@/lib/db";
+import { SESSION_COOKIE, verifySessionToken, type UserRole } from "@/lib/auth/session";
+
+export type CurrentUser = {
+  id: string;
+  username: string;
+  name: string;
+  role: UserRole;
+};
+
+/** Read and validate the session cookie, then confirm the user is still active. */
+export async function getCurrentUser(): Promise<CurrentUser | null> {
+  const store = await cookies();
+  const token = store.get(SESSION_COOKIE)?.value;
+  const payload = await verifySessionToken(token);
+  if (!payload) return null;
+
+  const user = await prisma.user.findUnique({
+    where: { id: payload.sub },
+    select: { id: true, username: true, name: true, role: true, active: true },
+  });
+  if (!user || !user.active) return null;
+
+  return {
+    id: user.id,
+    username: user.username,
+    name: user.name,
+    role: user.role === "ADMIN" ? "ADMIN" : "CASHIER",
+  };
+}
+
+/** Use in every protected page and server action. Redirects to /login when signed out. */
+export async function requireUser(): Promise<CurrentUser> {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  return user;
+}
+
+/** Admin-only guard. Cashiers are sent back to the dashboard. */
+export async function requireAdmin(): Promise<CurrentUser> {
+  const user = await requireUser();
+  if (user.role !== "ADMIN") redirect("/?denied=1");
+  return user;
+}
