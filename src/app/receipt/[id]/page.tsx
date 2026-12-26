@@ -70,7 +70,11 @@ export default async function ReceiptPage({
     .rcpt table { width: 100%; border-collapse: collapse; }
     .rcpt th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid #333; padding: 3px 0; }
     .rcpt td { padding: 3px 0; vertical-align: top; }
+    .rcpt th + th, .rcpt td + td { padding-left: 8px; }
     .rcpt .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .rcpt .item-sub { display: block; margin-top: 1px; font-size: 10px; color: #555; }
+    .rcpt.a4 .item-sub { display: none; }
+    .rcpt:not(.a4) .col-qty, .rcpt:not(.a4) .col-rate { display: none; }
     .rcpt .total-row { font-weight: 700; font-size: 13px; }
     .rcpt.a4 .total-row { font-size: 15px; }
     .rcpt .muted { color: #555; }
@@ -82,7 +86,7 @@ export default async function ReceiptPage({
       .no-print { display: none !important; }
       .rcpt { box-shadow: none !important; width: auto !important; max-width: none !important; padding: 0 !important; margin: 0 !important; font-size: 11px; }
       .rcpt.a4 { font-size: 12.5px; }
-      @page { size: ${isA4 ? "A4" : "80mm auto"}; margin: ${isA4 ? "12mm" : "3mm"}; }
+      @page { size: ${isA4 ? "A4" : "80mm 297mm"}; margin: ${isA4 ? "12mm" : "3mm"}; }
     }
   `;
 
@@ -117,8 +121,8 @@ export default async function ReceiptPage({
           <thead>
             <tr>
               <th>Item</th>
-              <th className="num">Qty</th>
-              <th className="num">Rate</th>
+              <th className="num col-qty">Qty</th>
+              <th className="num col-rate">Rate</th>
               <th className="num">Amount</th>
             </tr>
           </thead>
@@ -128,11 +132,14 @@ export default async function ReceiptPage({
                 <td>
                   {item.itemName}
                   {item.kind === "SERVICE" ? <span className="muted"> (service)</span> : null}
+                  <span className="item-sub">
+                    {formatQtyFromMilli(item.qtyMilli)} {item.unit} × {formatNPR(item.unitPricePaisa)}
+                  </span>
                 </td>
-                <td className="num">
+                <td className="num col-qty">
                   {formatQtyFromMilli(item.qtyMilli)} {item.unit}
                 </td>
-                <td className="num">{formatNPR(item.unitPricePaisa)}</td>
+                <td className="num col-rate">{formatNPR(item.unitPricePaisa)}</td>
                 <td className="num">{formatNPR(item.lineTotalPaisa)}</td>
               </tr>
             ))}

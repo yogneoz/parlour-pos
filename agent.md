@@ -222,9 +222,11 @@ reversal and reversing a reversal are rejected. Reversal has no UI yet (Phase 4)
   sales add a `CASH_SALE` till movement. An open till is required for every sale.
   Checkout redirects to `/receipt/<saleId>?print=1`.
 - **Receipts:** `/receipt/[id]?size=80|a4&print=1` is outside the app shell and requires
-  login. Default is 80mm thermal with `@page { size: 80mm auto }`; A4 uses 3mm/12mm margins
-  and `size: A4`. Shows shop profile, dual dates, items, payments with bank names, and the
-  customer's remaining due from AR lines. The client toolbar can reprint and switch size.
+  login. Default is 80mm thermal with `@page { size: 80mm 297mm; margin: 3mm }` (one item
+  row per line: name and qty × rate under it, amount at right); A4 uses `size: A4` with
+  12mm margins and a four-column item table. Shows shop profile, dual dates, items,
+  payments with bank names, and the customer's remaining due from AR lines. The client
+  toolbar can reprint and switch size.
 - **Due collection:** `collectCustomerDue()` posts a `RECEIPT` voucher for a partial or
   full due. Cash needs an open till and adds a `DUE_COLLECTION` movement; bank needs an
   active bank account. Over-collection is rejected. `/dues` lists dues from AR lines.
@@ -290,3 +292,6 @@ reversal and reversing a reversal are rejected. Reversal has no UI yet (Phase 4)
   terminal, sales list, 80mm/A4 receipt with auto-print, dues, purchase entry, vendor
   payments and inventory pages, sidebar and dashboard updates, Phase 3 rollback
   verification script; `npm run check` now runs all three phase scripts.
+- Phase 3 browser smoke test: fixed the 80mm receipt layout (item table columns collided;
+  now item name with quantity × rate under it and the amount at the right) and the thermal
+  page size (`size: 80mm auto` is invalid CSS and Chrome dropped it; now `size: 80mm 297mm`).
