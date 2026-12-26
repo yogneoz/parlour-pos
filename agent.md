@@ -58,14 +58,14 @@ npm run db:generate         # prisma generate
 npm run dev                 # dev server on http://0.0.0.0:3000
 npm run build               # production build
 npm run start               # production server on http://0.0.0.0:3000
-npm run check               # verification scripts for all phases + reversal (each rolls back its data)
+npm run check               # verification scripts for all phases, reversal + security (each rolls back its data)
 npm run icons               # regenerate PWA PNG icons
 ```
 
 First-time setup on a new PC: copy `.env.example` to `.env`, set a random `AUTH_SECRET`,
 then run `npm install`, `npm run db:migrate`, `npm run db:seed`.
 
-Default logins (change the PIN in Settings once that screen exists):
+Default logins (change these PINs in Settings → Change my PIN after first sign-in):
 
 | User | PIN | Role |
 | --- | --- | --- |
@@ -86,6 +86,8 @@ src/lib/coa.ts              NFRS/NAS Chart of Accounts seed data + type/class ru
 src/lib/accounting/voucher.ts  balance invariant helper
 src/lib/accounting/post.ts  postVoucher() (only write path), reverseVoucher(), voucher numbering, audit()
 src/lib/reversal-service.ts reversePostedVoucher(): reversal ledger + stock / WAC / till side effects
+src/lib/security-service.ts shop profile edit, user create/disable/enable, own PIN change, PIN reset
+src/lib/auth/              password hash, session token, current user, login throttle, server actions
 src/lib/accounting/inventory.ts  qtyValuePaisa, nextWeightedAverage (WAC, integer BigInt math)
 src/lib/accounting/parties.ts    customer / vendor sub-ledger balance from AR / AP lines
 src/lib/till.ts             denominations, movement signs, expected cash formula
@@ -99,7 +101,6 @@ src/lib/forms.ts            server-action form field parsers + ActionState
 src/lib/reports/            report document model, period, balances, builders, CSV + PDF writer
 src/lib/backup-service.ts   SQLite VACUUM INTO backup, validation, restore with safety copy
 src/components/reports/     period filter, report toolbar, print button, printable sheet
-src/lib/auth/               password hash, session token, current user, server actions
 src/proxy.ts                route guard (Next 16 proxy = old middleware)
 src/app/login/              PIN login page
 src/app/(app)/              protected shell: dashboard, chart of accounts, till
@@ -115,7 +116,8 @@ src/app/(app)/inventory/    stock on hand at WAC + stock adjustments
 src/app/(app)/masters/      banks, customers, vendors, items (list + ?edit= form)
 src/app/(app)/reports/      report hub + /reports/[slug] viewer (all 9 reports)
 src/app/api/reports/        GET /api/reports/[slug]/export (CSV or PDF)
-src/app/(app)/settings/     Settings & Backup page (admin) + backup server actions
+src/app/(app)/settings/     Settings & Backup page (admin): shop profile, users, PIN forms, backups
+src/app/(app)/settings/audit/  Audit log viewer (admin, latest 200 entries, search)
 src/app/api/backups/        GET /api/backups/[name] backup download (admin)
 public/manifest.json        PWA manifest
 public/sw.js                service worker (shell cache, offline fallback)
@@ -126,6 +128,7 @@ scripts/verify-phase2.ts    checks for Phase 2 masters & till (rolled back)
 scripts/verify-phase3.ts    checks for Phase 3 posting, POS, dues, purchases, stock (rolled back)
 scripts/verify-phase4.ts    checks for Phase 4 reports, CSV/PDF export and backups
 scripts/verify-reversal.ts  checks for voucher reversal side effects, guards and reports (rolled back)
+scripts/verify-security.ts  checks for shop profile, users, PINs, audit entries and login throttle (rolled back)
 ```
 
 ## 6. NFRS / NAS Chart of Accounts (seed)
@@ -352,7 +355,43 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   badge. `scripts/verify-reversal.ts` checks the side effects, guards and reports inside a
   rolled-back transaction.
 
-## 12. PWA notes
+## 12. Admin security, shop settings & audit log
+
+- **Settings screen:** `/settings` (admin only; cashiers are redirected to `/?denied=1`) now has
+  the shop profile form (name, address, phone, PAN No., VAT No.), a "Change my PIN" card, a
+  users table (role, active/disabled, Enable/Disable, inline Reset PIN) and an "Add user"
+  form, plus the existing database backup panel. Services live in `src/lib/security-service.ts`
+  (`updateShopProfile`, `createUser`, `setUserActive`, `changeOwnPin`, `resetUserPin`); every
+  function takes the caller's `tx` and writes an audit row. Server actions in
+  `src/app/(app)/settings/security-actions.ts` require admin, call the service in one
+  transaction, revalidate and redirect with `?saved=...`.
+- **Rules:** shop name is required (max 120); address max 200, phone max 30, PAN/VAT max 30.
+  Username is lowercased and must match `^[a-z0-9][a-z0-9._-]{1,29}$`; full name max 80; role
+  ADMIN or CASHIER; PIN 4 to 8 digits with confirmation. An admin cannot disable their own
+  account or reset their own PIN (use Change my PIN, which needs the current PIN and rejects
+  the same PIN). PIN reset for another user clears any wrong-PIN block. Disabled users keep
+  their vouchers and audit history and disappear from the login screen. PIN hashes use
+  bcrypt; PIN values are never written to the audit log.
+- **Login screen:** `src/app/login/page.tsx` passes active users (admins first, then by
+  username) to `LoginForm`, so new users appear and disabled users disappear. The static
+  default-PIN hint was removed. Audit actions: `COMPANY_UPDATE`, `USER_CREATE`,
+  `USER_DISABLE`, `USER_ENABLE`, `USER_PIN_CHANGE`, `USER_PIN_RESET`. `src/proxy.ts` no
+  longer redirects `/login` to `/` when a cookie token is present: the login page itself
+  redirects an active signed-in user, so a disabled user with an old valid token is sent by
+  `requireUser()` to `/login` without a redirect loop.
+- **Wrong-PIN block:** `src/lib/auth/throttle.ts` counts `LOGIN_FAILED` audit rows per user.
+  Five failures inside 15 minutes block that user for 15 minutes (`getLoginBlock` reads the last
+  5 failures and the latest clearing event: a successful `LOGIN`, own `USER_PIN_CHANGE`, or a
+  `USER_PIN_RESET` whose `entityId` is the user). While blocked, the login action returns
+  `Too many wrong PINs. Try again in N minute(s).` and writes no new audit row. The helper
+  `loginBlockStatus()` is pure and covered by `scripts/verify-security.ts`.
+- **Audit log viewer:** `/settings/audit` (admin only) lists the latest 200 `AuditLog` rows
+  newest first with Nepal time (`formatNepalDateTime` in `src/lib/dates.ts`), user, action,
+  entity and details. `?q=` searches action, entity, details, user name and username.
+- **Shop profile:** saved details show in the app header (layout revalidated after save),
+  receipts and reports.
+
+## 13. PWA notes
 
 - The service worker registers only in a secure context (HTTPS or `http://localhost`).
   Browsers block service workers and "Install app" on plain `http://<lan-ip>` addresses.
@@ -360,7 +399,7 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   offline shell on other devices, serve the app over HTTPS on the LAN.
 - Bump `CACHE_VERSION` in `public/sw.js` when shell files change.
 
-## 13. Phase Status
+## 14. Phase Status
 
 - [x] **Phase 1 — Foundation, COA & PWA** (done)
   Next.js 16 + TS + Tailwind, Prisma SQLite with WAL, dual AD/BS helper, NFRS COA seeder,
@@ -387,8 +426,13 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   with stock, weighted average cost and till corrections, `REVERSAL` voucher linked to the
   original, report status columns/markers (day book, general ledger, cash flow, MIS, receipt
   banner, list badges), `scripts/verify-reversal.ts`.
+- [x] **Admin security & shop settings** (done)
+  Shop profile form (name, address, phone, PAN, VAT), add user, disable/enable user, change own
+  PIN, admin PIN reset, dynamic login user list, wrong-PIN lockout (5 failures in 15 minutes
+  block for 15 minutes, cleared by sign-in or PIN reset), audit log viewer with search, and
+  `scripts/verify-security.ts` in `npm run check`.
 
-## 14. Change Log
+## 15. Change Log
 
 - Phase 1: created project, Prisma schema (User, CompanyProfile, Account, Voucher, VoucherLine,
   AuditLog), WAL setup, date/money helpers, COA seed, PIN auth + proxy, dashboard + COA pages,
@@ -422,3 +466,11 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   and server action, sidebar link, report status markers (day book Status column, general
   ledger `(reversed)`, cash flow suffixes, MIS excludes reversed bills), REVERSED receipt
   banner and list badges, `scripts/verify-reversal.ts` added to `npm run check`.
+- Admin security & shop settings: `src/lib/security-service.ts`, `src/lib/auth/throttle.ts`,
+  login action block check, login page now lists active users from the DB (hardcoded buttons and
+  default-PIN hint removed), settings page shop profile / Change my PIN / Users & access
+  (add, enable/disable, reset PIN) with server actions and redirect banners, `/settings/audit`
+  viewer with search, shared `formatNepalDateTime` date helper, `scripts/verify-security.ts`
+  added to `npm run check`. Smoke test found and fixed a redirect loop for disabled users with
+  an existing session: removed the proxy's `/login` → `/` redirect (the login page already
+  redirects active users).

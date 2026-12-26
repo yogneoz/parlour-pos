@@ -18,13 +18,9 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  if (session && isLogin) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/";
-    url.search = "";
-    return NextResponse.redirect(url);
-  }
-
+  // Do not redirect /login to / here: a disabled or deleted user can still hold a
+  // signed token, and requireUser() sends them to /login. The login page itself
+  // redirects an active signed-in user to /, so this avoids a redirect loop.
   return NextResponse.next();
 }
 

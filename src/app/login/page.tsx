@@ -15,7 +15,14 @@ export default async function LoginPage({
   const user = await getCurrentUser();
   if (user) redirect("/");
   const { next } = await searchParams;
-  const company = await prisma.companyProfile.findUnique({ where: { id: 1 } });
+  const [company, users] = await Promise.all([
+    prisma.companyProfile.findUnique({ where: { id: 1 } }),
+    prisma.user.findMany({
+      where: { active: true },
+      orderBy: [{ role: "asc" }, { username: "asc" }],
+      select: { username: true, name: true, role: true },
+    }),
+  ]);
 
   return (
     <main className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-rose-50 via-background to-pink-100 px-4 py-10">
@@ -33,7 +40,10 @@ export default async function LoginPage({
           </p>
         </div>
 
-        <LoginForm next={next && next.startsWith("/") && !next.startsWith("//") ? next : "/"} />
+        <LoginForm
+          next={next && next.startsWith("/") && !next.startsWith("//") ? next : "/"}
+          users={users}
+        />
 
         <p className="mt-4 text-center text-xs text-muted-foreground">
           Runs fully offline on your shop Wi-Fi. No internet needed.

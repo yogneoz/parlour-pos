@@ -227,3 +227,17 @@ export function formatBsReadable(bsDate: string): string {
 export function formatDualDate(ad: Date): string {
   return `${formatAdReadable(ad)} (${formatBsReadable(adToBs(ad))} BS)`;
 }
+
+/** Date and time in Nepal time, e.g. "26 Dec 2026, 14:05 NPT". */
+export function formatNepalDateTime(date: Date): string {
+  const text = new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: "Asia/Kathmandu",
+  }).format(date);
+  return `${text} NPT`;
+}

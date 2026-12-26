@@ -7,7 +7,8 @@ retail shop in Nepal. Runs on one Windows PC over the shop Wi-Fi and installs as
 - SQLite through Prisma, WAL mode, database file at `prisma/parlour.db`
 - Dual AD / BS dates with Nepali fiscal year (Shrawan 1 – Ashadh end)
 - Money stored as integer paisa
-- Local username + PIN login (Admin, Cashier). No cloud, no CDN, no third-party auth.
+- Local username + PIN login (Admin, Cashier), wrong-PIN lockout. No cloud, no CDN, no
+  third-party auth.
 
 See [agent.md](agent.md) for the full architecture rules, phase plan and current status.
 
@@ -38,6 +39,9 @@ Open `http://<shop-pc-ip>:3000` from any device on the same Wi-Fi. In Edge or Ch
 | `admin` | `1234` | Admin |
 | `cashier` | `1111` | Cashier |
 
+Change these PINs in **Settings → Change my PIN** after first sign-in. Admin can add or
+disable users and reset PINs in Settings.
+
 ## Status
 
 - Phase 1 — Foundation, COA and PWA: done
@@ -47,3 +51,6 @@ Open `http://<shop-pc-ip>:3000` from any device on the same Wi-Fi. In Edge or Ch
   trading, P&L, balance sheet, cash flow, aging, MIS; CSV/PDF export; backup and restore)
 - Voucher reversal: done (admin-only screen to reverse posted vouchers; stock, average cost and
   till entries are corrected; original and reversal vouchers both stay in reports and net to zero)
+- Admin security & shop settings: done (shop profile edit, add/disable/enable users, change own
+  PIN, reset user PIN, block after 5 wrong PINs in 15 minutes for 15 minutes, audit log viewer
+  with search)

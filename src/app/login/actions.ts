@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { verifyPin } from "@/lib/auth/password";
 import { SESSION_COOKIE, SESSION_TTL_SECONDS, createSessionToken } from "@/lib/auth/session";
+import { getLoginBlock } from "@/lib/auth/throttle";
 
 export type LoginState = { error?: string };
 
@@ -19,6 +20,16 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   }
 
   const user = await prisma.user.findUnique({ where: { username } });
+
+  // Block repeated wrong PINs for the same user before checking the PIN again.
+  if (user && user.active) {
+    const block = await getLoginBlock(prisma, user.id);
+    if (block.blocked) {
+      const unit = block.minutesLeft === 1 ? "minute" : "minutes";
+      return { error: `Too many wrong PINs. Try again in ${block.minutesLeft} ${unit}.` };
+    }
+  }
+
   const pinOk = user ? await verifyPin(pin, user.pinHash) : false;
 
   if (!user || !user.active || !pinOk) {

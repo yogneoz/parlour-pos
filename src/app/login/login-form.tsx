@@ -7,16 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
-const USERS = [
-  { username: "admin", label: "Admin", icon: ShieldCheck },
-  { username: "cashier", label: "Cashier", icon: UserRound },
-];
+export type LoginUser = { username: string; name: string; role: string };
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "clear", "0", "back"];
 
-export function LoginForm({ next }: { next: string }) {
+export function LoginForm({ next, users }: { next: string; users: LoginUser[] }) {
   const [state, formAction, pending] = useActionState<LoginState, FormData>(loginAction, {});
-  const [username, setUsername] = useState("admin");
+  const [username, setUsername] = useState(users[0]?.username ?? "");
   const [pin, setPin] = useState("");
 
   const press = (key: string) => {
@@ -33,31 +30,37 @@ export function LoginForm({ next }: { next: string }) {
           <input type="hidden" name="pin" value={pin} />
           <input type="hidden" name="next" value={next} />
 
-          <div className="grid grid-cols-2 gap-2">
-            {USERS.map((u) => {
-              const Icon = u.icon;
-              const active = username === u.username;
-              return (
-                <button
-                  key={u.username}
-                  type="button"
-                  onClick={() => {
-                    setUsername(u.username);
-                    setPin("");
-                  }}
-                  className={cn(
-                    "flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors cursor-pointer",
-                    active
-                      ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                      : "border-input bg-card text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-                  )}
-                >
-                  <Icon className="h-4 w-4" />
-                  {u.label}
-                </button>
-              );
-            })}
-          </div>
+          {users.length === 0 ? (
+            <p className="rounded-md bg-amber-50 px-3 py-2 text-center text-sm text-amber-900">
+              No active users. Ask an admin to enable a user, or restore a backup.
+            </p>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              {users.map((u) => {
+                const Icon = u.role === "ADMIN" ? ShieldCheck : UserRound;
+                const active = username === u.username;
+                return (
+                  <button
+                    key={u.username}
+                    type="button"
+                    onClick={() => {
+                      setUsername(u.username);
+                      setPin("");
+                    }}
+                    className={cn(
+                      "flex min-w-0 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors cursor-pointer",
+                      active
+                        ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                        : "border-input bg-card text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                    )}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{u.name || u.username}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div className="flex h-14 items-center justify-center gap-3 rounded-lg border border-input bg-muted/50">
             {pin.length === 0 ? (
@@ -99,16 +102,14 @@ export function LoginForm({ next }: { next: string }) {
             </p>
           )}
 
-          <Button type="submit" className="h-11 w-full" disabled={pending || pin.length < 4}>
+          <Button type="submit" className="h-11 w-full" disabled={pending || pin.length < 4 || !username}>
             <LogIn className="h-4 w-4" />
             {pending ? "Signing in..." : "Sign in"}
           </Button>
         </form>
 
         <p className="mt-4 text-center text-[11px] leading-relaxed text-muted-foreground">
-          First run: <span className="font-medium">admin</span> / PIN{" "}
-          <span className="font-medium">1234</span>, <span className="font-medium">cashier</span> /
-          PIN <span className="font-medium">1111</span>
+          Forgot your PIN? Ask an admin to reset it in Settings.
         </p>
       </CardContent>
     </Card>

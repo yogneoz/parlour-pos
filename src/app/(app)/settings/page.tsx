@@ -1,12 +1,27 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { existsSync, statSync } from "node:fs";
-import { CheckCircle2, Database, FolderOpen, ShieldCheck } from "lucide-react";
+import {
+  CheckCircle2,
+  Database,
+  FolderOpen,
+  KeyRound,
+  ScrollText,
+  ShieldCheck,
+  Store,
+  Users,
+} from "lucide-react";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { prisma, ensureWal } from "@/lib/db";
+import { formatNepalDateTime } from "@/lib/dates";
 import { BACKUP_DIR, listBackups, resolveDbFile } from "@/lib/backup-service";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { BackupPanel, type BackupRow } from "./backup-panel";
+import { PinForm } from "./pin-form";
+import { ShopProfileForm } from "./shop-profile-form";
+import { UsersPanel, type SettingsUser } from "./users-panel";
 
 export const metadata: Metadata = { title: "Settings & Backup" };
 export const dynamic = "force-dynamic";
@@ -21,35 +36,31 @@ function formatBytes(bytes: number): string {
   return `${mb} MB`;
 }
 
-function nepalDateTime(d: Date): string {
-  const text = new Intl.DateTimeFormat("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    timeZone: "Asia/Kathmandu",
-  }).format(d);
-  return `${text} NPT`;
-}
-
 export default async function SettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ backed?: string; restored?: string }>;
+  searchParams: Promise<{
+    backed?: string;
+    restored?: string;
+    saved?: string;
+    u?: string;
+  }>;
 }) {
-  await requireAdmin();
-  const { backed, restored } = await searchParams;
+  const user = await requireAdmin();
+  const { backed, restored, saved, u } = await searchParams;
   await ensureWal();
 
   const dbFile = resolveDbFile();
   const dbExists = existsSync(dbFile);
   const dbSize = dbExists ? statSync(dbFile).size : 0;
-  const [journalMode, users, accounts, vouchers, sales, purchases, customers, items] =
+  const [journalMode, company, users, accounts, vouchers, sales, purchases, customers, items] =
     await Promise.all([
       prisma.$queryRawUnsafe<Array<{ journal_mode: string }>>("PRAGMA journal_mode;"),
-      prisma.user.count(),
+      prisma.companyProfile.findUnique({ where: { id: 1 } }),
+      prisma.user.findMany({
+        orderBy: [{ active: "desc" }, { role: "asc" }, { username: "asc" }],
+        select: { id: true, username: true, name: true, role: true, active: true },
+      }),
       prisma.account.count(),
       prisma.voucher.count(),
       prisma.sale.count(),
@@ -62,7 +73,7 @@ export default async function SettingsPage({
   const backups: BackupRow[] = listBackups().map((b) => ({
     name: b.name,
     sizeText: formatBytes(b.sizeBytes),
-    createdText: nepalDateTime(b.createdAt),
+    createdText: formatNepalDateTime(b.createdAt),
   }));
 
   const dbStats: Array<[string, string]> = [
@@ -70,34 +81,129 @@ export default async function SettingsPage({
     ["Sales bills", String(sales)],
     ["Purchase bills", String(purchases)],
     ["Ledger accounts", String(accounts)],
-    ["Users", String(users)],
+    ["Users", String(users.length)],
     ["Customers", String(customers)],
     ["Items", String(items)],
   ];
 
+  const savedUser = (u ?? "").trim().slice(0, 40);
+  const savedText =
+    saved === "profile"
+      ? "Shop profile saved. The header and receipts now use these details."
+      : saved === "pin"
+        ? "Your PIN was changed. Use the new PIN next time you sign in."
+        : saved === "user" && savedUser
+          ? `User ${savedUser} created and can sign in now.`
+          : saved === "enabled" && savedUser
+            ? `User ${savedUser} enabled. They can sign in again.`
+            : saved === "disabled" && savedUser
+              ? `User ${savedUser} disabled. They cannot sign in until enabled again.`
+              : saved === "resetpin" && savedUser
+                ? `PIN reset for ${savedUser}. Share the new PIN with them; it also removes any wrong-PIN block.`
+                : null;
+
+  const settingsUsers: SettingsUser[] = users.map((row) => ({
+    id: row.id,
+    username: row.username,
+    name: row.name,
+    role: row.role,
+    active: row.active,
+  }));
+  const profile = {
+    name: company?.name ?? "Parlour POS",
+    address: company?.address ?? "",
+    phone: company?.phone ?? "",
+    panNo: company?.panNo ?? "",
+    vatNo: company?.vatNo ?? "",
+  };
+
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold tracking-tight">Settings &amp; Backup</h1>
-        <p className="text-sm text-muted-foreground">
-          Admin only. Back up the local SQLite database, download a copy, or restore an earlier
-          backup. Everything stays on this computer.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-bold tracking-tight">Settings &amp; Backup</h1>
+          <p className="max-w-3xl text-sm text-muted-foreground">
+            Admin only. Edit the shop profile, add or disable users, change PINs, read the audit
+            log, and back up the local SQLite database. Everything stays on this computer.
+          </p>
+        </div>
+        <Button asChild variant="outline" size="sm">
+          <Link href="/settings/audit">
+            <ScrollText className="h-4 w-4" /> Audit log
+          </Link>
+        </Button>
       </div>
 
+      {savedText && (
+        <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
+          <CheckCircle2 className="h-4 w-4 shrink-0" /> {savedText}
+        </div>
+      )}
       {backed && (
         <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
-          <CheckCircle2 className="h-4 w-4" />
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
           Backup created: <span className="font-mono text-xs">{backed}</span>
         </div>
       )}
       {restored && (
         <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
-          <CheckCircle2 className="h-4 w-4" />
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
           Database restored from <span className="font-mono text-xs">{restored}</span>. A safety
           copy of the previous database was saved first.
         </div>
       )}
+
+      <div className="grid gap-6 lg:grid-cols-5">
+        <Card className="lg:col-span-3">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Store className="h-4 w-4 text-primary" /> Shop profile
+            </CardTitle>
+            <CardDescription>
+              Shown in the header, on receipts and in reports. Name is required; the other fields
+              are optional.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ShopProfileForm profile={profile} />
+          </CardContent>
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <KeyRound className="h-4 w-4 text-primary" /> Change my PIN
+            </CardTitle>
+            <CardDescription>
+              Change the PIN for your own account. New PIN: 4 to 8 digits, different from the
+              current one. You are signed in as{" "}
+              <span className="font-medium text-foreground">@{user.username}</span>.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <PinForm />
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Users className="h-4 w-4 text-primary" /> Users &amp; access
+            </CardTitle>
+            <Badge variant="secondary">{users.length} users</Badge>
+          </div>
+          <CardDescription>
+            Add users, disable sign-in for a user, or set a new PIN for them. Disabled users keep
+            their old vouchers and audit history. You cannot disable your own account. After 5
+            wrong PINs in 15 minutes, sign-in is blocked for 15 minutes.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-0">
+          <UsersPanel users={settingsUsers} currentUserId={user.id} />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
