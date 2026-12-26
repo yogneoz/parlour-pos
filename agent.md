@@ -30,7 +30,8 @@ parlour and retail shop in Nepal.
 ## 3. Hard Rules (never break these)
 
 1. **No floats for money or stock valuation.** All amounts are integer paisa (`Int` in
-   DB, `10050` = Rs. 100.50). Parse and format with `src/lib/money.ts` only.
+   DB, `10050` = Rs. 100.50). Parse and format with `src/lib/money.ts` only. The largest
+   value is `MAX_PAISA` (Prisma Int limit, about Rs. 2.14 crore).
 2. **Dual date invariant.** Every financial document stores `adDate: DateTime` and
    `bsDate: String "YYYY-MM-DD"` and `bsFiscalYear: String "2083/84"`. Use
    `src/lib/dates.ts`. Stored AD dates are normalized to 12:00 UTC of the Nepal civil day.
@@ -71,7 +72,7 @@ Default logins (change the PIN in Settings once that screen exists):
 | `admin` | `1234` | ADMIN |
 | `cashier` | `1111` | CASHIER |
 
-Overrides: `SEED_ADMIN_PIN`, `SEED_CASHIER_PIN`.
+Overrides: `SEED_ADMIN_PIN`, `SEED_CASHIER_PIN` (must be 4 to 8 digits).
 
 ## 5. Layout
 
@@ -87,9 +88,9 @@ src/lib/auth/               password hash, session token, current user, server a
 src/proxy.ts                route guard (Next 16 proxy = old middleware)
 src/app/login/              PIN login page
 src/app/(app)/              protected shell: dashboard, chart of accounts
-src/app/offline.html?       no — offline fallback is public/offline.html
 public/manifest.json        PWA manifest
 public/sw.js                service worker (shell cache, offline fallback)
+public/offline.html         offline fallback page
 scripts/generate-icons.mjs  writes public/icons/*.png (no external deps)
 scripts/verify-phase1.ts    checks for Phase 1 invariants
 ```
@@ -143,7 +144,15 @@ under 1020 in Phase 2 with `isBank = true`.
 - Stock adjustment / salon consumption: Dr Direct Salon Consumables Used (5100) or loss expense, Cr Inventory.
 - Till over/short: post to 6060 Cash Over/Short.
 
-## 8. Phase Status
+## 8. PWA notes
+
+- The service worker registers only in a secure context (HTTPS or `http://localhost`).
+  Browsers block service workers and "Install app" on plain `http://<lan-ip>` addresses.
+  On a LAN IP over HTTP the app still works while the PC is reachable. For install and
+  offline shell on other devices, serve the app over HTTPS on the LAN.
+- Bump `CACHE_VERSION` in `public/sw.js` when shell files change.
+
+## 9. Phase Status
 
 - [x] **Phase 1 — Foundation, COA & PWA** (done)
   Next.js 16 + TS + Tailwind, Prisma SQLite with WAL, dual AD/BS helper, NFRS COA seeder,
@@ -161,8 +170,13 @@ under 1020 in Phase 2 with `isBank = true`.
   Day book, general ledger, trial balance, trading account, P&L, balance sheet, cash flow,
   aging and MIS reports, CSV/PDF export, SQLite backup and restore.
 
-## 9. Change Log
+## 10. Change Log
 
 - Phase 1: created project, Prisma schema (User, CompanyProfile, Account, Voucher, VoucherLine,
   AuditLog), WAL setup, date/money helpers, COA seed, PIN auth + proxy, dashboard + COA pages,
   PWA files, verification script.
+- Phase 1 review: fixed login keypad digits submitting the form; showed entered PIN dots only;
+  rejected impossible AD dates; rejected money with more than 2 decimals or above the paisa
+  Int limit; simplified dualDate, fiscalYearRange, PWA register and service worker; removed
+  unused helpers and the stub `@types/bcryptjs`; seeded PINs now use the shared hash helper
+  and PIN format check.

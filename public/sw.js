@@ -1,7 +1,8 @@
 // Parlour POS service worker — local shell cache and offline fallback.
 // No external requests. Bump CACHE_VERSION on release to drop old assets.
 
-const CACHE_VERSION = "parlour-pos-v1";
+const CACHE_PREFIX = "parlour-pos-";
+const CACHE_VERSION = `${CACHE_PREFIX}v2`;
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const ASSET_CACHE = `${CACHE_VERSION}-assets`;
 
@@ -30,8 +31,8 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => !k.startsWith(CACHE_VERSION))
-            .map((k) => caches.delete(k)),
+            .filter((key) => key.startsWith(CACHE_PREFIX) && !key.startsWith(CACHE_VERSION))
+            .map((key) => caches.delete(key)),
         ),
       )
       .then(() => self.clients.claim()),
@@ -53,38 +54,24 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // App shell navigations: network first, offline fallback page when the PC is unreachable.
+  // Pages: try the shop PC first. When it is unreachable, show the local offline page.
   if (req.mode === "navigate") {
     event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (url.pathname === "/offline.html" || url.pathname.startsWith("/_next/static/")) {
-            const copy = res.clone();
-            caches.open(SHELL_CACHE).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-        .catch(async () => {
-          const cached = await caches.match(req);
-          if (cached) return cached;
-          if (url.pathname.startsWith("/_next/static/")) {
-            const asset = await caches.match(req);
-            if (asset) return asset;
-          }
-          const offline = await caches.match("/offline.html");
-          return (
-            offline ||
-            new Response("Offline. Start the Parlour POS server on the shop PC and try again.", {
-              status: 503,
-              headers: { "Content-Type": "text/plain; charset=utf-8" },
-            })
-          );
-        }),
+      fetch(req).catch(async () => {
+        const offline = await caches.match("/offline.html");
+        return (
+          offline ||
+          new Response("Offline. Start the Parlour POS server on the shop PC and try again.", {
+            status: 503,
+            headers: { "Content-Type": "text/plain; charset=utf-8" },
+          })
+        );
+      }),
     );
     return;
   }
 
-  // Static build assets and icons: cache first, fill cache on first load.
+  // Static build assets, icons and manifest: cache first, fill the cache on first load.
   if (isStaticAsset(url)) {
     event.respondWith(
       caches.match(req).then((cached) => {
@@ -97,7 +84,7 @@ self.addEventListener("fetch", (event) => {
             }
             return res;
           })
-          .catch(() => cached);
+          .catch(() => Response.error());
       }),
     );
   }

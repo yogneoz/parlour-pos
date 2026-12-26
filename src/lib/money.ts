@@ -1,16 +1,29 @@
 // Money helpers. All amounts are integer paisa. Never use floating point math.
 
-/** Parse a user amount in rupees (e.g. "1,234.5") into integer paisa (123450). */
+/** Largest amount Prisma Int (32-bit signed) can store: Rs. 21,474,836.47. */
+export const MAX_PAISA = 2_147_483_647;
+
+/**
+ * Parse a user amount in rupees (e.g. "1,234.5") into integer paisa (123450).
+ * Rejects malformed input, more than 2 decimal places, and amounts above MAX_PAISA.
+ */
 export function parseRupeesToPaisa(input: string | number): number {
-  const raw = typeof input === "number" ? input.toFixed(2) : String(input);
-  const cleaned = raw.replace(/[,\s]/g, "").trim();
-  const m = /^(-)?(\d*)(?:\.(\d{0,2})\d*)?$/.exec(cleaned);
-  if (!m || (m[2] === "" && (m[3] ?? "") === "")) {
+  if (typeof input === "number" && !Number.isFinite(input)) {
     throw new Error(`Invalid amount: ${input}`);
   }
-  const whole = Number(m[2] || "0");
+  const raw = typeof input === "number" ? input.toFixed(2) : String(input);
+  const cleaned = raw.replace(/[,\s]/g, "").trim();
+  const m = /^(-)?(\d*)(?:\.(\d{1,2}))?$/.exec(cleaned);
+  if (!m || (m[2] === "" && !m[3])) {
+    throw new Error(`Invalid amount: ${input}`);
+  }
+  const whole = BigInt(m[2] || "0");
   const frac = Number(((m[3] ?? "") + "00").slice(0, 2));
-  const paisa = whole * 100 + frac;
+  const total = whole * BigInt(100) + BigInt(frac);
+  if (total > BigInt(MAX_PAISA)) {
+    throw new Error(`Amount is too large: ${input}`);
+  }
+  const paisa = Number(total);
   return m[1] ? -paisa : paisa;
 }
 
@@ -36,8 +49,7 @@ export function paisaToInput(paisa: number): string {
 /** Integer paisa -> "Rs. 1,234.50" (or "-Rs. 1,234.50"). */
 export function formatNPR(paisa: number, opts: { symbol?: boolean; sign?: boolean } = {}): string {
   const { symbol = true, sign = false } = opts;
-  const abs = Math.abs(Math.trunc(paisa));
-  const text = paisaToInput(abs);
+  const text = paisaToInput(Math.abs(Math.trunc(paisa)));
   const prefix = paisa < 0 ? "-" : sign && paisa > 0 ? "+" : "";
   return `${prefix}${symbol ? "Rs. " : ""}${text}`;
 }
@@ -49,7 +61,7 @@ export function sumPaisa(values: number[]): number {
 
 /** Percentage of an integer paisa amount, e.g. VAT 13% -> rounded to nearest paisa. */
 export function percentOfPaisa(paisa: number, percent: number | string): number {
-  // percent may be fractional; convert to basis points with integer math.
+  // percent may be fractional; convert it to basis points so the math stays in integers.
   const bp = Math.round(Number(percent) * 100);
   return Math.round((Math.trunc(paisa) * bp) / 10000);
 }

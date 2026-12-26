@@ -22,7 +22,7 @@ export function LoginForm({ next }: { next: string }) {
   const press = (key: string) => {
     if (key === "clear") setPin("");
     else if (key === "back") setPin((p) => p.slice(0, -1));
-    else if (pin.length < 8) setPin((p) => p + key);
+    else setPin((p) => (p.length < 8 ? p + key : p));
   };
 
   return (
@@ -60,17 +60,12 @@ export function LoginForm({ next }: { next: string }) {
           </div>
 
           <div className="flex h-14 items-center justify-center gap-3 rounded-lg border border-input bg-muted/50">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <span
-                key={i}
-                className={cn(
-                  "h-3 w-3 rounded-full transition-colors",
-                  i < pin.length ? "bg-primary" : "bg-border",
-                )}
-              />
-            ))}
-            {pin.length === 0 && (
-              <span className="absolute text-xs text-muted-foreground">Enter PIN</span>
+            {pin.length === 0 ? (
+              <span className="text-sm text-muted-foreground">Enter PIN</span>
+            ) : (
+              Array.from({ length: pin.length }).map((_, i) => (
+                <span key={i} className="h-3 w-3 rounded-full bg-primary" />
+              ))
             )}
           </div>
 
@@ -78,7 +73,7 @@ export function LoginForm({ next }: { next: string }) {
             {KEYS.map((key) => (
               <button
                 key={key}
-                type={key === "clear" || key === "back" ? "button" : "submit"}
+                type="button"
                 onClick={() => press(key)}
                 disabled={pending}
                 aria-label={key === "back" ? "Backspace" : key === "clear" ? "Clear" : key}

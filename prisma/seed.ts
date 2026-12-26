@@ -1,8 +1,8 @@
 // Idempotent seed: company profile, default users, NFRS/NAS Chart of Accounts, WAL mode.
 
 import { PrismaClient } from "@prisma/client";
-import bcrypt from "bcryptjs";
 import { COA_SEED } from "../src/lib/coa";
+import { hashPin, isValidPin } from "../src/lib/auth/password";
 
 const prisma = new PrismaClient();
 
@@ -46,6 +46,9 @@ async function main() {
     },
   ];
   for (const u of users) {
+    if (!isValidPin(u.pin)) {
+      throw new Error(`Seed PIN for ${u.username} must be 4 to 8 digits.`);
+    }
     const existing = await prisma.user.findUnique({ where: { username: u.username } });
     if (!existing) {
       await prisma.user.create({
@@ -53,7 +56,7 @@ async function main() {
           username: u.username,
           name: u.name,
           role: u.role,
-          pinHash: await bcrypt.hash(u.pin, 10),
+          pinHash: await hashPin(u.pin),
         },
       });
       console.log(`User created: ${u.username} (${u.role})`);

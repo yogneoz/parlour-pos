@@ -16,7 +16,7 @@ export type VoucherInput = {
   lines: VoucherLineInput[];
 };
 
-export function isNonNegativeInt(value: number): boolean {
+function isNonNegativeInt(value: number): boolean {
   return Number.isInteger(value) && value >= 0;
 }
 
@@ -54,11 +54,4 @@ export function assertBalanced(voucher: VoucherInput): { totalDebit: number; tot
   }
 
   return { totalDebit, totalCredit };
-}
-
-/** A posting is immutable once saved. Only reversal is allowed. */
-export function assertMutable(status: string): void {
-  if (status !== "DRAFT") {
-    throw new Error("Posted vouchers cannot be edited or deleted. Use a reversal voucher.");
-  }
 }

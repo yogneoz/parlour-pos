@@ -4,7 +4,7 @@
 // - Stored AD dates are normalized to 12:00 UTC of the Nepal civil day.
 //   This keeps the civil date stable in every server timezone.
 // - BS dates are strings "YYYY-MM-DD".
-// - BS fiscal year runs Shrawan 1 (month index 3) to Ashadh end (month index 2 of next year).
+// - BS fiscal year runs Shrawan 1 (month 4) to Ashadh end (month 3 of the next year).
 //   Label format: "2083/84".
 
 import NepaliDate from "nepali-date-converter";
@@ -43,11 +43,19 @@ export function adDateFromCivil(year: number, month: number, day: number): Date 
   return new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
 }
 
-/** Parse "YYYY-MM-DD" (AD civil) into the stored AD Date. */
+/** Parse "YYYY-MM-DD" (AD civil) into the stored AD Date. Rejects dates like 2026-02-31. */
 export function parseAdDate(input: string): Date {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input.trim());
   if (!m) throw new Error(`Invalid AD date: ${input}`);
-  return adDateFromCivil(Number(m[1]), Number(m[2]), Number(m[3]));
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const date = adDateFromCivil(year, month, day);
+  const c = toNepalCivil(date);
+  if (c.year !== year || c.month !== month || c.day !== day) {
+    throw new Error(`Invalid AD date: ${input}`);
+  }
+  return date;
 }
 
 /** Format a stored AD Date as "YYYY-MM-DD" in the Nepal civil day. */
@@ -70,8 +78,9 @@ export function formatAdReadable(ad: Date): string {
 export type BsParts = { year: number; month: number; day: number };
 
 function civilToBs(c: CivilDate): BsParts {
-  // Explicit local date built from the civil fields: independent of server timezone offset.
-  const nd = new NepaliDate(new Date(c.year, c.month - 1, c.day));
+  // The library reads local date fields, so we pass the civil fields as a local date.
+  // Noon avoids daylight-saving gaps in timezones that change clocks at midnight.
+  const nd = new NepaliDate(new Date(c.year, c.month - 1, c.day, 12));
   return { year: nd.getYear(), month: nd.getMonth() + 1, day: nd.getDate() };
 }
 
@@ -85,11 +94,6 @@ export function parseBsParts(bsDate: string): BsParts {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(bsDate.trim());
   if (!m) throw new Error(`Invalid BS date: ${bsDate}`);
   return { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) };
-}
-
-/** "YYYY-MM-DD" -> { year, month (1-12), day } */
-export function splitBsDate(bsDate: string): BsParts {
-  return parseBsParts(bsDate);
 }
 
 /** AD Date -> BS date string "YYYY-MM-DD". */
@@ -106,12 +110,6 @@ export function adToBsParts(ad: Date): BsParts {
 /** BS date string -> stored AD Date (12:00 UTC of the Nepal civil day). */
 export function bsToAd(bsDate: string): Date {
   const c = bsToCivil(parseBsParts(bsDate));
-  return adDateFromCivil(c.year, c.month, c.day);
-}
-
-/** BS parts -> stored AD Date. */
-export function bsPartsToAd(p: BsParts): Date {
-  const c = bsToCivil(p);
   return adDateFromCivil(c.year, c.month, c.day);
 }
 
@@ -135,7 +133,7 @@ export function isValidBsDate(bsDate: string): boolean {
 // Fiscal year (Shrawan 1 to Ashadh end)
 // ---------------------------------------------------------------------------
 
-/** Fiscal year start (BS year) for BS parts: month index 4 = Shrawan. */
+/** Fiscal year start (BS year) for BS parts: Shrawan is month 4. */
 export function fiscalYearStartYear(p: BsParts): number {
   return p.month >= 4 ? p.year : p.year - 1;
 }
@@ -170,10 +168,9 @@ export function fiscalYearRange(fiscalYear: string): DateRange {
   if (!m) throw new Error(`Invalid fiscal year: ${fiscalYear}`);
   const startYear = Number(m[1]);
   const startBs = `${startYear}-04-01`;
-  const nextShrawan1 = bsToAd(`${startYear + 1}-04-01`);
-  // The last day of Ashadh is one day before Shrawan 1 of the next year.
-  const endAd = new Date(nextShrawan1.getTime() - 24 * 60 * 60 * 1000);
-  endAd.setUTCHours(12, 0, 0, 0);
+  // Ashadh ends the day before Shrawan 1 of the next year. Stored dates are 12:00 UTC,
+  // so one day is exactly 86,400,000 ms.
+  const endAd = new Date(bsToAd(`${startYear + 1}-04-01`).getTime() - 86_400_000);
   return {
     fiscalYear: fiscalYearLabel(startYear),
     startAd: bsToAd(startBs),
@@ -206,13 +203,10 @@ export type DualDate = {
 
 /** Build the dual-date stamp required on every financial record. */
 export function dualDate(adDate: Date): DualDate {
-  const bs = adToBsParts(adDate);
+  const civil = toNepalCivil(adDate);
+  const bs = civilToBs(civil);
   return {
-    adDate: adDateFromCivil(
-      toNepalCivil(adDate).year,
-      toNepalCivil(adDate).month,
-      toNepalCivil(adDate).day,
-    ),
+    adDate: adDateFromCivil(civil.year, civil.month, civil.day),
     bsDate: formatBsParts(bs),
     bsFiscalYear: bsFiscalYear(bs),
   };

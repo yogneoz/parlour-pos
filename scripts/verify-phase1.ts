@@ -19,6 +19,7 @@ import {
   nepalToday,
   formatAdDate,
   isValidBsDate,
+  parseAdDate,
 } from "../src/lib/dates";
 import { parseRupeesToPaisa, formatNPR, paisaToRupeeString, percentOfPaisa } from "../src/lib/money";
 import { assertBalanced } from "../src/lib/accounting/voucher";
@@ -87,6 +88,18 @@ async function main() {
     check("FY 2083/84 end is one day before Shrawan 1 2084", fy.endBs === prevBsDay("2084-04-01"), `end=${fy.endBs}`);
     check("BS invalid date rejected", !isValidBsDate("2083-13-01") && !isValidBsDate("2083-04-32"));
     check("BS valid date accepted", isValidBsDate("2083-09-11"));
+    check("parseAdDate accepts a real date", formatAdDate(parseAdDate("2026-12-26")) === "2026-12-26");
+    check(
+      "parseAdDate rejects 2026-02-31",
+      (() => {
+        try {
+          parseAdDate("2026-02-31");
+          return false;
+        } catch {
+          return true;
+        }
+      })(),
+    );
 
     let roundTripOk = true;
     for (let i = 0; i < 60; i++) {
@@ -104,16 +117,24 @@ async function main() {
       "parse 0.1 + 0.2 == 0.3 exactly",
       parseRupeesToPaisa("0.1") + parseRupeesToPaisa("0.2") === parseRupeesToPaisa("0.3"),
     );
-    check("parse rejects garbage", (() => {
+    const throws = (fn: () => unknown) => {
       try {
-        parseRupeesToPaisa("abc");
+        fn();
         return false;
       } catch {
         return true;
       }
-    })());
+    };
+    check("parse rejects garbage", throws(() => parseRupeesToPaisa("abc")));
+    check("parse rejects 3 decimal places", throws(() => parseRupeesToPaisa("100.999")));
+    check("parse rejects empty fraction 1.", throws(() => parseRupeesToPaisa("1.")));
+    check("parse rejects NaN", throws(() => parseRupeesToPaisa(Number.NaN)));
+    check("parse rejects amount above Int limit", throws(() => parseRupeesToPaisa("999999999")));
+    check("parse negative amount", parseRupeesToPaisa("-25.5") === -2550);
+    check("parse .5 -> 50", parseRupeesToPaisa(".5") === 50);
     check("format NPR 1234567 paisa", formatNPR(1234567) === "Rs. 12,345.67", formatNPR(1234567));
     check("format negative NPR", formatNPR(-500) === "-Rs. 5.00", formatNPR(-500));
+    check("format NPR with plus sign", formatNPR(500, { sign: true }) === "+Rs. 5.00");
     check("paisa string 5 -> 0.05", paisaToRupeeString(5) === "0.05");
     check("VAT 13% of 10000 = 1300", percentOfPaisa(10000, 13) === 1300);
   }
