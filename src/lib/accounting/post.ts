@@ -1,0 +1,129 @@
+// Journal voucher posting service. This is the only path that writes vouchers.
+// Posted vouchers are immutable: there is no update or delete function here.
+
+import type { Prisma } from "@prisma/client";
+import { assertBalanced, type VoucherLineInput } from "@/lib/accounting/voucher";
+import { dualDate } from "@/lib/dates";
+
+export type Tx = Prisma.TransactionClient;
+
+export type PostVoucherInput = {
+  type: string;
+  adDate: Date;
+  narration?: string | null;
+  createdById: string;
+  lines: VoucherLineInput[];
+};
+
+const VOUCHER_PREFIX: Record<string, string> = {
+  SALES: "INV",
+  RECEIPT: "RCP",
+  PAYMENT: "PAY",
+  PURCHASE: "PUR",
+  CONTRA: "CNT",
+  JOURNAL: "JV",
+  REVERSAL: "REV",
+  CREDIT_NOTE: "CRN",
+  DEBIT_NOTE: "DBN",
+  STOCK_ADJUSTMENT: "STK",
+  TILL_CLOSE: "TCL",
+};
+
+/** Next voucher number for a type in a fiscal year, e.g. TCL-2083-0001. */
+export async function nextVoucherNo(tx: Tx, type: string, fiscalYear: string): Promise<string> {
+  const prefix = VOUCHER_PREFIX[type] ?? "VCH";
+  const year = fiscalYear.slice(0, 4);
+  const head = `${prefix}-${year}-`;
+  const existing = await tx.voucher.findMany({
+    where: { type, bsFiscalYear: fiscalYear },
+    select: { voucherNo: true },
+  });
+  let max = 0;
+  for (const v of existing) {
+    if (!v.voucherNo.startsWith(head)) continue;
+    const n = Number(v.voucherNo.slice(head.length));
+    if (Number.isInteger(n) && n > max) max = n;
+  }
+  return `${head}${String(max + 1).padStart(4, "0")}`;
+}
+
+/**
+ * Validate and post a balanced voucher inside the caller's transaction.
+ * Throws on imbalance, group/inactive accounts, or missing accounts.
+ */
+export async function postVoucher(tx: Tx, input: PostVoucherInput) {
+  const { totalDebit } = assertBalanced({
+    type: input.type,
+    narration: input.narration,
+    lines: input.lines,
+  });
+
+  const accountIds = [...new Set(input.lines.map((l) => l.accountId))];
+  const accounts = await tx.account.findMany({
+    where: { id: { in: accountIds } },
+    select: { id: true, isGroup: true, active: true },
+  });
+  if (accounts.length !== accountIds.length) {
+    throw new Error("A voucher line refers to an account that does not exist.");
+  }
+  if (accounts.some((a) => a.isGroup)) {
+    throw new Error("Cannot post to a group account. Choose a ledger account.");
+  }
+  if (accounts.some((a) => !a.active)) {
+    throw new Error("Cannot post to an inactive account.");
+  }
+
+  const { adDate, bsDate, bsFiscalYear } = dualDate(input.adDate);
+  const voucherNo = await nextVoucherNo(tx, input.type, bsFiscalYear);
+
+  return tx.voucher.create({
+    data: {
+      voucherNo,
+      type: input.type,
+      adDate,
+      bsDate,
+      bsFiscalYear,
+      narration: input.narration ?? null,
+      totalPaisa: totalDebit,
+      createdById: input.createdById,
+      lines: {
+        create: input.lines.map((l) => ({
+          accountId: l.accountId,
+          debitPaisa: l.debitPaisa,
+          creditPaisa: l.creditPaisa,
+          partyType: l.partyType ?? null,
+          partyId: l.partyId ?? null,
+          narration: l.narration ?? null,
+        })),
+      },
+    },
+    include: { lines: true },
+  });
+}
+
+export async function audit(
+  tx: Tx,
+  entry: {
+    userId?: string | null;
+    action: string;
+    entity: string;
+    entityId?: string | null;
+    details?: string | null;
+  },
+): Promise<void> {
+  await tx.auditLog.create({
+    data: {
+      userId: entry.userId ?? null,
+      action: entry.action,
+      entity: entry.entity,
+      entityId: entry.entityId ?? null,
+      details: entry.details ?? null,
+    },
+  });
+}
+
+export async function accountIdByCode(tx: Tx, code: string): Promise<string> {
+  const account = await tx.account.findUnique({ where: { code }, select: { id: true } });
+  if (!account) throw new Error(`System account ${code} is missing. Run the seed.`);
+  return account.id;
+}

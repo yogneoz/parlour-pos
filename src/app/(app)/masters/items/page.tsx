@@ -1,0 +1,189 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { CheckCircle2, Package, Pencil, Plus } from "lucide-react";
+import { requireUser } from "@/lib/auth/current-user";
+import { prisma } from "@/lib/db";
+import { formatNPR } from "@/lib/money";
+import { formatQtyFromMilli } from "@/lib/quantity";
+import { ITEM_KIND_LABELS, ITEM_KINDS, tracksStock, type ItemKind } from "@/lib/items";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
+import { ItemForm } from "./item-form";
+
+export const metadata: Metadata = { title: "Items" };
+
+const KIND_BADGE: Record<string, string> = {
+  SERVICE: "bg-accent text-accent-foreground",
+  RETAIL_PRODUCT: "bg-primary/10 text-primary",
+  SALON_CONSUMABLE: "bg-secondary text-secondary-foreground",
+};
+
+export default async function ItemsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ edit?: string; saved?: string; kind?: string }>;
+}) {
+  await requireUser();
+  const { edit, saved, kind: kindFilter } = await searchParams;
+
+  const items = await prisma.item.findMany({ orderBy: [{ kind: "asc" }, { name: "asc" }] });
+  const editingNew = edit === "new";
+  const editing = edit && !editingNew ? items.find((i) => i.id === edit) : undefined;
+  const showForm = editingNew || Boolean(editing);
+  const activeFilter = ITEM_KINDS.includes(kindFilter as ItemKind) ? (kindFilter as ItemKind) : null;
+  const visible = activeFilter ? items.filter((i) => i.kind === activeFilter) : items;
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-bold tracking-tight">Items &amp; Services</h1>
+          <p className="text-sm text-muted-foreground">
+            Services, retail products and salon consumables with SKU/barcode, price and reorder level.
+          </p>
+        </div>
+        {!showForm && (
+          <Button asChild>
+            <Link href="/masters/items?edit=new">
+              <Plus className="h-4 w-4" />
+              Add item
+            </Link>
+          </Button>
+        )}
+      </div>
+
+      {saved && (
+        <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
+          <CheckCircle2 className="h-4 w-4" />
+          Item saved.
+        </div>
+      )}
+
+      {showForm && (
+        <Card id="form">
+          <CardHeader>
+            <CardTitle>{editing ? `Edit ${editing.name}` : "New item"}</CardTitle>
+            <CardDescription>
+              Prices are stored in paisa. Reorder level is used for low stock alerts in Phase 3.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ItemForm
+              item={
+                editing
+                  ? {
+                      id: editing.id,
+                      kind: editing.kind,
+                      name: editing.name,
+                      sku: editing.sku,
+                      barcode: editing.barcode,
+                      unit: editing.unit,
+                      salePricePaisa: editing.salePricePaisa,
+                      purchasePricePaisa: editing.purchasePricePaisa,
+                      reorderLevelMilli: editing.reorderLevelMilli,
+                      notes: editing.notes,
+                      active: editing.active,
+                    }
+                  : null
+              }
+            />
+          </CardContent>
+        </Card>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        <Button asChild variant={activeFilter === null ? "default" : "outline"} size="sm">
+          <Link href="/masters/items">All ({items.length})</Link>
+        </Button>
+        {ITEM_KINDS.map((k) => (
+          <Button key={k} asChild variant={activeFilter === k ? "default" : "outline"} size="sm">
+            <Link href={`/masters/items?kind=${k}`}>
+              {ITEM_KIND_LABELS[k]} ({items.filter((i) => i.kind === k).length})
+            </Link>
+          </Button>
+        ))}
+      </div>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="text-base">Item list</CardTitle>
+            <Badge variant="secondary">{visible.length}</Badge>
+          </div>
+          <CardDescription>Stock quantities and weighted average cost are managed from Phase 3.</CardDescription>
+        </CardHeader>
+        <CardContent className="p-0">
+          {visible.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-sm text-muted-foreground">
+              <Package className="h-8 w-8 text-muted-foreground/50" />
+              No items here yet. Add a service, a retail product or a salon consumable.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                    <th className="px-4 py-2 font-medium">Kind</th>
+                    <th className="px-4 py-2 font-medium">Item</th>
+                    <th className="hidden px-4 py-2 font-medium lg:table-cell">SKU / Barcode</th>
+                    <th className="px-4 py-2 font-medium">Unit</th>
+                    <th className="px-4 py-2 text-right font-medium">Sale price</th>
+                    <th className="hidden px-4 py-2 text-right font-medium sm:table-cell">Cost</th>
+                    <th className="hidden px-4 py-2 text-right font-medium sm:table-cell">Reorder</th>
+                    <th className="px-4 py-2 font-medium">Status</th>
+                    <th className="px-4 py-2 text-right font-medium">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((i) => (
+                    <tr key={i.id} className="border-t last:border-b-0">
+                      <td className="px-4 py-2">
+                        <span
+                          className={cn(
+                            "inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium",
+                            KIND_BADGE[i.kind] ?? "bg-muted",
+                          )}
+                        >
+                          {ITEM_KIND_LABELS[i.kind as ItemKind] ?? i.kind}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2 font-medium">{i.name}</td>
+                      <td className="hidden px-4 py-2 font-mono text-xs text-muted-foreground lg:table-cell">
+                        {[i.sku, i.barcode].filter(Boolean).join(" · ") || "—"}
+                      </td>
+                      <td className="px-4 py-2 text-xs">{i.unit}</td>
+                      <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(i.salePricePaisa)}</td>
+                      <td className="hidden px-4 py-2 text-right font-mono text-xs sm:table-cell">
+                        {formatNPR(i.purchasePricePaisa)}
+                      </td>
+                      <td className="hidden px-4 py-2 text-right font-mono text-xs sm:table-cell">
+                        {tracksStock(i.kind) && i.reorderLevelMilli > 0
+                          ? `${formatQtyFromMilli(i.reorderLevelMilli)} ${i.unit}`
+                          : "—"}
+                      </td>
+                      <td className="px-4 py-2">
+                        <Badge variant={i.active ? "success" : "muted"}>
+                          {i.active ? "Active" : "Inactive"}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-2 text-right">
+                        <Button asChild variant="ghost" size="sm">
+                          <Link href={`/masters/items?edit=${i.id}#form`}>
+                            <Pencil className="h-3.5 w-3.5" />
+                            Edit
+                          </Link>
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

@@ -1,0 +1,164 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { CheckCircle2, Landmark, Pencil, Plus } from "lucide-react";
+import { requireUser } from "@/lib/auth/current-user";
+import { prisma } from "@/lib/db";
+import { BANK_TYPE_LABELS, type BankType } from "@/lib/banks";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { BankForm } from "./bank-form";
+
+export const metadata: Metadata = { title: "Bank Accounts" };
+
+export default async function BanksPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ edit?: string; saved?: string }>;
+}) {
+  const user = await requireUser();
+  const isAdmin = user.role === "ADMIN";
+  const { edit, saved } = await searchParams;
+
+  const banks = await prisma.bankAccount.findMany({
+    orderBy: { createdAt: "asc" },
+    include: { account: { select: { code: true, active: true } } },
+  });
+
+  const editParam = isAdmin ? edit : undefined;
+  const editingNew = editParam === "new";
+  const editing = editParam && !editingNew ? banks.find((b) => b.id === editParam) : undefined;
+  const showForm = editingNew || Boolean(editing);
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-bold tracking-tight">Bank Accounts</h1>
+          <p className="text-sm text-muted-foreground">
+            Current, savings, QR settlement and wallet accounts. Each one gets its own ledger account
+            under 1020 Bank Accounts.
+          </p>
+        </div>
+        {isAdmin && !showForm && (
+          <Button asChild>
+            <Link href="/masters/banks?edit=new">
+              <Plus className="h-4 w-4" />
+              Add bank account
+            </Link>
+          </Button>
+        )}
+      </div>
+
+      {saved && (
+        <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
+          <CheckCircle2 className="h-4 w-4" />
+          Bank account saved.
+        </div>
+      )}
+
+      {!isAdmin && (
+        <p className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">
+          Only an Admin can add or edit bank accounts.
+        </p>
+      )}
+
+      {showForm && isAdmin && (
+        <Card id="form">
+          <CardHeader>
+            <CardTitle>{editing ? `Edit ${editing.name}` : "New bank account"}</CardTitle>
+            <CardDescription>
+              The display name is used on receipts, vouchers and reports.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <BankForm
+              bank={
+                editing
+                  ? {
+                      id: editing.id,
+                      name: editing.name,
+                      bankName: editing.bankName,
+                      accountNumber: editing.accountNumber,
+                      branch: editing.branch,
+                      type: editing.type,
+                      active: editing.active,
+                      notes: editing.notes,
+                      ledgerCode: editing.account.code,
+                    }
+                  : null
+              }
+            />
+          </CardContent>
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="text-base">Bank &amp; wallet accounts</CardTitle>
+            <Badge variant="secondary">{banks.length}</Badge>
+          </div>
+          <CardDescription>Used for QR/card receipts, bank deposits and reconciliation.</CardDescription>
+        </CardHeader>
+        <CardContent className="p-0">
+          {banks.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-sm text-muted-foreground">
+              <Landmark className="h-8 w-8 text-muted-foreground/50" />
+              No bank accounts yet. Add Nabil, NIC Asia, Global IME, eSewa/Fonepay settlement accounts here.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                    <th className="px-4 py-2 font-medium">Ledger</th>
+                    <th className="px-4 py-2 font-medium">Name</th>
+                    <th className="px-4 py-2 font-medium">Type</th>
+                    <th className="hidden px-4 py-2 font-medium md:table-cell">Account number</th>
+                    <th className="hidden px-4 py-2 font-medium md:table-cell">Branch</th>
+                    <th className="px-4 py-2 font-medium">Status</th>
+                    {isAdmin && <th className="px-4 py-2 text-right font-medium">Action</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {banks.map((b) => (
+                    <tr key={b.id} className="border-t last:border-b-0">
+                      <td className="whitespace-nowrap px-4 py-2 font-mono text-xs">{b.account.code}</td>
+                      <td className="px-4 py-2">
+                        <span className="font-medium">{b.name}</span>
+                        <span className="block text-xs text-muted-foreground">{b.bankName}</span>
+                      </td>
+                      <td className="px-4 py-2 text-xs">
+                        {BANK_TYPE_LABELS[b.type as BankType] ?? b.type}
+                      </td>
+                      <td className="hidden px-4 py-2 font-mono text-xs md:table-cell">{b.accountNumber}</td>
+                      <td className="hidden px-4 py-2 text-xs text-muted-foreground md:table-cell">
+                        {b.branch || "—"}
+                      </td>
+                      <td className="px-4 py-2">
+                        <Badge variant={b.active ? "success" : "muted"}>
+                          {b.active ? "Active" : "Inactive"}
+                        </Badge>
+                      </td>
+                      {isAdmin && (
+                        <td className="px-4 py-2 text-right">
+                          <Button asChild variant="ghost" size="sm">
+                            <Link href={`/masters/banks?edit=${b.id}#form`}>
+                              <Pencil className="h-3.5 w-3.5" />
+                              Edit
+                            </Link>
+                          </Button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

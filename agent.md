@@ -82,12 +82,19 @@ prisma/seed.ts              idempotent seed: company, users, COA
 src/lib/db.ts               Prisma singleton; ensures WAL + busy_timeout
 src/lib/dates.ts            AD <-> BS, fiscal year, formatting
 src/lib/money.ts            paisa parse/format (string math, no floats)
-src/lib/coa.ts              NFRS/NAS Chart of Accounts seed data
+src/lib/coa.ts              NFRS/NAS Chart of Accounts seed data + type/class rules
 src/lib/accounting/voucher.ts  balance invariant helper
+src/lib/accounting/post.ts  postVoucher() (only write path), voucher numbering, audit()
+src/lib/till.ts             denominations, movement signs, expected cash formula
+src/lib/till-service.ts     openTill / addTillMovement / closeTill (take a tx)
+src/lib/quantity.ts         quantities as integer milli-units (qty x 1000)
+src/lib/forms.ts            server-action form field parsers + ActionState
 src/lib/auth/               password hash, session token, current user, server actions
 src/proxy.ts                route guard (Next 16 proxy = old middleware)
 src/app/login/              PIN login page
-src/app/(app)/              protected shell: dashboard, chart of accounts
+src/app/(app)/              protected shell: dashboard, chart of accounts, till
+src/app/(app)/till/         open till, cash in/out, close & reconcile
+src/app/(app)/masters/      banks, customers, vendors, items (list + ?edit= form)
 public/manifest.json        PWA manifest
 public/sw.js                service worker (shell cache, offline fallback)
 public/offline.html         offline fallback page
@@ -144,7 +151,38 @@ under 1020 in Phase 2 with `isBank = true`.
 - Stock adjustment / salon consumption: Dr Direct Salon Consumables Used (5100) or loss expense, Cr Inventory.
 - Till over/short: post to 6060 Cash Over/Short.
 
-## 8. PWA notes
+## 8. Phase 2 masters & till
+
+Models added: `BankAccount` (1:1 ledger under 1020, codes 1021–1099), `Customer`,
+`Vendor`, `Item`, `TillSession`, `TillMovement`.
+
+- **Chart of Accounts:** system accounts (`isSystem`) are locked. Custom accounts derive
+  `normalBalance` from classification via `normalBalanceFor()`. An account with voucher lines
+  cannot change type/classification. Admin only.
+- **Bank accounts:** admin only. Creating one auto-creates ledger 10xx under 1020 with
+  `isBank = true`. Editing syncs the ledger name and active flag.
+- **Customers / vendors / items:** admin and cashier. Deactivate with the Active checkbox;
+  no hard delete. Item kinds: `SERVICE`, `RETAIL_PRODUCT`, `SALON_CONSUMABLE`. SKU and
+  barcode are optional and unique. Reorder level stored as `reorderLevelMilli`.
+- **Till:** only one OPEN session at a time. `openTill` stores the business dual date
+  (`adDate`, `bsDate`, `bsFiscalYear`) and session number `TILL-<bsYear>-0001`.
+  Optional denomination counter for Rs. 1000, 500, 100, 50, 20, 10, 5; if counts are
+  entered, the amount must equal their total.
+- **Cash in/out:** each movement posts a voucher in the same transaction against a chosen
+  counterpart account: Contra (cash/bank or petty cash), Payment (expense), Receipt
+  (other). Lines: cash out = Dr counterpart / Cr Cash in Till; cash in = reverse.
+- **Till close:** expected = opening float + CASH_IN + CASH_SALE + DUE_COLLECTION − CASH_OUT
+  − REFUND (`expectedCashPaisa`). Any difference posts a `TILL_CLOSE` voucher against 6060
+  Cash Over/Short (over: Dr Cash in Till / Cr 6060; short: Dr 6060 / Cr Cash in Till).
+  Closed sessions are locked; there is no reopen.
+- **Voucher numbering:** `postVoucher()` in `src/lib/accounting/post.ts` assigns
+  `PREFIX-<bsYear>-NNNN` per type and fiscal year (SALES INV, RECEIPT RCP, PAYMENT PAY,
+  PURCHASE PUR, CONTRA CNT, JOURNAL JV, REVERSAL REV, CREDIT_NOTE CRN, DEBIT_NOTE DBN,
+  STOCK_ADJUSTMENT STK, TILL_CLOSE TCL). Phase 3 must post sales/purchases through it.
+- **Phase 3 hook:** add sales-side movements as `CASH_SALE` / `DUE_COLLECTION` / `REFUND`
+  rows on `TillMovement` so the existing expected-cash formula includes them.
+
+## 9. PWA notes
 
 - The service worker registers only in a secure context (HTTPS or `http://localhost`).
   Browsers block service workers and "Install app" on plain `http://<lan-ip>` addresses.
@@ -152,16 +190,17 @@ under 1020 in Phase 2 with `isBank = true`.
   offline shell on other devices, serve the app over HTTPS on the LAN.
 - Bump `CACHE_VERSION` in `public/sw.js` when shell files change.
 
-## 9. Phase Status
+## 10. Phase Status
 
 - [x] **Phase 1 — Foundation, COA & PWA** (done)
   Next.js 16 + TS + Tailwind, Prisma SQLite with WAL, dual AD/BS helper, NFRS COA seeder,
   local PIN login with ADMIN/CASHIER roles, protected app shell, dashboard, COA viewer,
   PWA manifest + service worker + offline page + icons, `npm run check`.
-- [ ] **Phase 2 — Masters & Till Management** (not started)
-  COA management UI, multiple bank accounts, customers, vendors, item masters
-  (SERVICE / RETAIL_PRODUCT / SALON_CONSUMABLE), till open/close with denomination
-  counter, cash in/out.
+- [x] **Phase 2 — Masters & Till Management** (done)
+  COA add/edit UI with locked system accounts, bank accounts with auto ledger under 1020,
+  customer and vendor directories, item masters (SERVICE / RETAIL_PRODUCT /
+  SALON_CONSUMABLE), till open with denomination counter, cash in/out posting vouchers,
+  close with expected/actual/over-short and TILL_CLOSE voucher, `scripts/verify-phase2.ts`.
 - [ ] **Phase 3 — POS Billing, Purchases & Double-Entry Engine** (not started)
   Atomic journal posting service, POS with split payments and multi-bank QR, 80mm thermal
   and A4 print views, customer due collection and ledger, purchase entry with weighted
@@ -170,7 +209,7 @@ under 1020 in Phase 2 with `isBank = true`.
   Day book, general ledger, trial balance, trading account, P&L, balance sheet, cash flow,
   aging and MIS reports, CSV/PDF export, SQLite backup and restore.
 
-## 10. Change Log
+## 11. Change Log
 
 - Phase 1: created project, Prisma schema (User, CompanyProfile, Account, Voucher, VoucherLine,
   AuditLog), WAL setup, date/money helpers, COA seed, PIN auth + proxy, dashboard + COA pages,
@@ -180,3 +219,7 @@ under 1020 in Phase 2 with `isBank = true`.
   Int limit; simplified dualDate, fiscalYearRange, PWA register and service worker; removed
   unused helpers and the stub `@types/bcryptjs`; seeded PINs now use the shared hash helper
   and PIN format check.
+- Phase 2: migration `phase2_masters_till` (BankAccount, Customer, Vendor, Item, TillSession,
+  TillMovement), posting service with voucher numbering, till service and UI, master pages
+  with add/edit forms, dashboard and sidebar updates, Phase 2 rollback verification script.
+  Fixed a wrong-path write that overwrote `src/lib/dates.ts`; restored it before commit.

@@ -25,8 +25,11 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  vouchers Voucher[]
-  audits   AuditLog[]
+  vouchers      Voucher[]
+  audits        AuditLog[]
+  openedTills   TillSession[]  @relation("TillOpened")
+  closedTills   TillSession[]  @relation("TillClosed")
+  tillMovements TillMovement[]
 }
 
 model CompanyProfile {
@@ -82,9 +85,11 @@ model Account {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
-  parent Account?  @relation("AccountTree", fields: [parentId], references: [id])
-  children Account[] @relation("AccountTree")
-  lines   VoucherLine[]
+  parent        Account?       @relation("AccountTree", fields: [parentId], references: [id])
+  children      Account[]      @relation("AccountTree")
+  lines         VoucherLine[]
+  bankAccount   BankAccount?
+  tillMovements TillMovement[]
 
   @@index([type])
   @@index([classification])
@@ -113,8 +118,10 @@ model Voucher {
   reversedBy   Voucher?  @relation("ReversalLink", fields: [reversedById], references: [id])
   reverses     Voucher?  @relation("ReversalLink")
 
-  createdBy User          @relation(fields: [createdById], references: [id])
-  lines     VoucherLine[]
+  createdBy    User           @relation(fields: [createdById], references: [id])
+  lines        VoucherLine[]
+  tillSession  TillSession?
+  tillMovement TillMovement?
 
   @@index([adDate])
   @@index([bsFiscalYear])
@@ -139,4 +146,125 @@ model VoucherLine {
   @@index([voucherId])
   @@index([accountId])
   @@index([partyType, partyId])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2 — Masters & till management
+// ---------------------------------------------------------------------------
+
+model BankAccount {
+  id            String   @id @default(cuid())
+  name          String // display name, also the ledger account name
+  bankName      String
+  accountNumber String
+  branch        String   @default("")
+  type          String // "CURRENT" | "SAVINGS" | "QR_SETTLEMENT" | "WALLET"
+  accountId     String   @unique
+  active        Boolean  @default(true)
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  account Account @relation(fields: [accountId], references: [id])
+}
+
+model Customer {
+  id               String   @id @default(cuid())
+  name             String
+  phone            String   @default("")
+  address          String   @default("")
+  creditLimitPaisa Int      @default(0)
+  notes            String?
+  active           Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([name])
+}
+
+model Vendor {
+  id            String   @id @default(cuid())
+  name          String
+  contactPerson String   @default("")
+  phone         String   @default("")
+  address       String   @default("")
+  notes         String?
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([name])
+}
+
+model Item {
+  id                 String   @id @default(cuid())
+  kind               String // "SERVICE" | "RETAIL_PRODUCT" | "SALON_CONSUMABLE"
+  name               String
+  sku                String?  @unique
+  barcode            String?  @unique
+  unit               String   @default("pcs")
+  salePricePaisa     Int      @default(0)
+  purchasePricePaisa Int      @default(0)
+  reorderLevelMilli  Int      @default(0) // quantity x 1000, no floats
+  notes              String?
+  active             Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([kind])
+  @@index([name])
+}
+
+model TillSession {
+  id                 String    @id @default(cuid())
+  sessionNo          String    @unique
+  status             String    @default("OPEN") // "OPEN" | "CLOSED"
+  // Business day of the session (dual date invariant)
+  adDate             DateTime
+  bsDate             String
+  bsFiscalYear       String
+  openingFloatPaisa  Int
+  openingDenomsJson  String?
+  openedById         String
+  openedAt           DateTime  @default(now())
+  closedById         String?
+  closedAt           DateTime?
+  expectedCashPaisa  Int?
+  actualCashPaisa    Int?
+  differencePaisa    Int? // actual - expected; positive = over, negative = short
+  closingDenomsJson  String?
+  closeNote          String?
+  closeVoucherId     String?   @unique
+
+  openedBy     User           @relation("TillOpened", fields: [openedById], references: [id])
+  closedBy     User?          @relation("TillClosed", fields: [closedById], references: [id])
+  closeVoucher Voucher?       @relation(fields: [closeVoucherId], references: [id])
+  movements    TillMovement[]
+
+  @@index([status])
+  @@index([adDate])
+  @@index([bsFiscalYear])
+}
+
+model TillMovement {
+  id            String   @id @default(cuid())
+  tillSessionId String
+  type          String // "CASH_IN" | "CASH_OUT" | "CASH_SALE" | "DUE_COLLECTION" | "REFUND"
+  amountPaisa   Int
+  accountId     String // counterpart ledger account
+  voucherId     String?  @unique
+  note          String?
+  adDate        DateTime
+  bsDate        String
+  bsFiscalYear  String
+  createdById   String
+  createdAt     DateTime @default(now())
+
+  tillSession TillSession @relation(fields: [tillSessionId], references: [id])
+  account     Account     @relation(fields: [accountId], references: [id])
+  voucher     Voucher?    @relation(fields: [voucherId], references: [id])
+  createdBy   User        @relation(fields: [createdById], references: [id])
+
+  @@index([tillSessionId])
+  @@index([createdAt])
 }

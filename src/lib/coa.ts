@@ -32,6 +32,15 @@ export type CoaSeedAccount = {
   description?: string;
 };
 
+export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
+  ASSET: "Asset",
+  LIABILITY: "Liability",
+  EQUITY: "Equity",
+  INCOME: "Income",
+  COGS: "Direct Cost (COGS)",
+  EXPENSE: "Expense",
+};
+
 export const ACCOUNT_CLASS_LABELS: Record<AccountClass, string> = {
   CURRENT_ASSET: "Current Assets",
   NON_CURRENT_ASSET: "Non-Current Assets",
@@ -59,6 +68,31 @@ export const ACCOUNT_CLASS_ORDER: AccountClass[] = [
   "DIRECT_COST",
   "OPERATING_EXPENSE",
 ];
+
+/** Which classifications are valid for each account type. */
+export const CLASSIFICATIONS_BY_TYPE: Record<AccountType, AccountClass[]> = {
+  ASSET: ["CURRENT_ASSET", "NON_CURRENT_ASSET", "CONTRA_ASSET"],
+  LIABILITY: ["CURRENT_LIABILITY", "NON_CURRENT_LIABILITY"],
+  EQUITY: ["EQUITY"],
+  INCOME: ["REVENUE", "CONTRA_REVENUE", "OTHER_INCOME"],
+  COGS: ["DIRECT_COST"],
+  EXPENSE: ["OPERATING_EXPENSE"],
+};
+
+/** Normal balance is derived from the classification, never chosen by hand. */
+export function normalBalanceFor(classification: AccountClass): NormalBalance {
+  if (classification === "CONTRA_ASSET") return "CREDIT";
+  if (
+    classification === "CURRENT_ASSET" ||
+    classification === "NON_CURRENT_ASSET" ||
+    classification === "CONTRA_REVENUE" ||
+    classification === "DIRECT_COST" ||
+    classification === "OPERATING_EXPENSE"
+  ) {
+    return "DEBIT";
+  }
+  return "CREDIT";
+}
 
 /** System account codes referenced by the posting engine. Keep in sync with agent.md. */
 export const CODES = {

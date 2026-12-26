@@ -41,6 +41,6 @@ Open `http://<shop-pc-ip>:3000` from any device on the same Wi-Fi. In Edge or Ch
 ## Status
 
 - Phase 1 — Foundation, COA and PWA: done
-- Phase 2 — Masters and till management: not started
+- Phase 2 — Masters and till management: done
 - Phase 3 — POS billing, purchases and double-entry engine: not started
 - Phase 4 — NFRS/NAS reports and backups: not started

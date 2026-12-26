@@ -9,24 +9,27 @@ import {
   Landmark,
   LayoutDashboard,
   Package,
+  Receipt,
   Settings,
+  Truck,
   Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const LINKS = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard, ready: true },
-  { href: "/accounts", label: "Chart of Accounts", icon: BookOpen, ready: true },
+  { href: "/", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/till", label: "Till & Day", icon: CreditCard },
+  { href: "/accounts", label: "Chart of Accounts", icon: BookOpen },
+  { href: "/masters/items", label: "Items & Services", icon: Package },
+  { href: "/masters/customers", label: "Customers", icon: Users },
+  { href: "/masters/vendors", label: "Vendors", icon: Truck },
+  { href: "/masters/banks", label: "Bank Accounts", icon: Landmark },
 ];
 
 const UPCOMING = [
-  { label: "Till & Day", icon: CreditCard },
-  { label: "POS Billing", icon: Package },
-  { label: "Inventory", icon: Package },
-  { label: "Customers & Vendors", icon: Users },
-  { label: "Banking", icon: Landmark },
+  { label: "POS Billing", icon: Receipt },
   { label: "Reports", icon: FileBarChart },
-  { label: "Settings", icon: Settings },
+  { label: "Settings & Backup", icon: Settings },
 ];
 
 export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
@@ -40,6 +43,11 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
         : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
     );
 
+  const isActive = (href: string) =>
+    href === "/"
+      ? pathname === "/"
+      : pathname === href || pathname.startsWith(`${href}/`);
+
   return (
     <nav className="flex flex-col gap-1">
       {LINKS.map((link) => {
@@ -49,7 +57,7 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
             key={link.href}
             href={link.href}
             onClick={onNavigate}
-            className={item(pathname === link.href)}
+            className={item(isActive(link.href))}
           >
             <Icon className="h-4 w-4 shrink-0" />
             {link.label}

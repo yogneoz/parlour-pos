@@ -13,7 +13,7 @@
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "icons": "node scripts/generate-icons.mjs",
-    "check": "tsx scripts/verify-phase1.ts"
+    "check": "tsx scripts/verify-phase1.ts && tsx scripts/verify-phase2.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

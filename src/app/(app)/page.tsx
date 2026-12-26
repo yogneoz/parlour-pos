@@ -4,22 +4,26 @@ import {
   BookOpen,
   CalendarDays,
   CheckCircle2,
+  CreditCard,
   Database,
   FileBarChart,
   Landmark,
-  Wallet,
+  Package,
+  Truck,
+  Users,
 } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
 import { prisma, ensureWal } from "@/lib/db";
 import {
+  adToBs,
+  adToFiscalYear,
+  fiscalYearRange,
   formatAdReadable,
   formatBsReadable,
   formatDualDate,
-  fiscalYearRange,
   nepalToday,
-  adToBs,
-  adToFiscalYear,
 } from "@/lib/dates";
+import { formatNPR } from "@/lib/money";
 import { ACCOUNT_CLASS_LABELS, ACCOUNT_CLASS_ORDER, type AccountClass } from "@/lib/coa";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -36,14 +40,17 @@ export default async function DashboardPage({
   const { denied } = await searchParams;
 
   await ensureWal();
-  const [company, accounts, journalMode, userCount] = await Promise.all([
-    prisma.companyProfile.findUnique({ where: { id: 1 } }),
-    prisma.account.findMany({
-      select: { classification: true, isGroup: true, active: true },
-    }),
-    prisma.$queryRawUnsafe<Array<{ journal_mode: string }>>("PRAGMA journal_mode;"),
-    prisma.user.count({ where: { active: true } }),
-  ]);
+  const [company, accounts, journalMode, customerCount, vendorCount, itemCount, bankCount, openTill] =
+    await Promise.all([
+      prisma.companyProfile.findUnique({ where: { id: 1 } }),
+      prisma.account.findMany({ select: { classification: true, isGroup: true } }),
+      prisma.$queryRawUnsafe<Array<{ journal_mode: string }>>("PRAGMA journal_mode;"),
+      prisma.customer.count(),
+      prisma.vendor.count(),
+      prisma.item.count(),
+      prisma.bankAccount.count(),
+      prisma.tillSession.findFirst({ where: { status: "OPEN" } }),
+    ]);
 
   const today = nepalToday();
   const bsToday = adToBs(today);
@@ -71,16 +78,18 @@ export default async function DashboardPage({
       sub: `${formatBsReadable(fy.startBs)} – ${formatBsReadable(fy.endBs)}`,
     },
     {
-      title: "Chart of Accounts",
-      icon: BookOpen,
-      value: String(accounts.filter((a) => !a.isGroup).length),
-      sub: "NFRS for SMEs / NAS heads",
+      title: "Till",
+      icon: CreditCard,
+      value: openTill ? openTill.sessionNo : "Closed",
+      sub: openTill
+        ? `Open · float ${formatNPR(openTill.openingFloatPaisa)}`
+        : "Open the till to start billing",
     },
     {
-      title: "Active Users",
-      icon: Wallet,
-      value: String(userCount),
-      sub: "Admin & cashier PIN login",
+      title: "Masters",
+      icon: Package,
+      value: String(customerCount + vendorCount + itemCount + bankCount),
+      sub: `${customerCount} customers · ${vendorCount} vendors · ${itemCount} items · ${bankCount} banks`,
     },
   ];
 
@@ -105,15 +114,15 @@ export default async function DashboardPage({
           return (
             <Card key={card.title}>
               <CardContent className="p-5">
-                <div className="flex items-start justify-between">
-                  <div>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                       {card.title}
                     </p>
-                    <p className="mt-2 text-lg font-bold leading-tight">{card.value}</p>
+                    <p className="mt-2 truncate text-lg font-bold leading-tight">{card.value}</p>
                     <p className="mt-1 text-xs text-muted-foreground">{card.sub}</p>
                   </div>
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent text-primary">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
                     <Icon className="h-5 w-5" />
                   </div>
                 </div>
@@ -128,7 +137,7 @@ export default async function DashboardPage({
           <CardHeader>
             <CardTitle>Chart of Accounts Summary</CardTitle>
             <CardDescription>
-              Seeded NFRS for SMEs / NAS account heads. View the full list in Chart of Accounts.
+              Seeded NFRS for SMEs / NAS account heads. View or extend them in Chart of Accounts.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -157,10 +166,49 @@ export default async function DashboardPage({
         <div className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle>System Health</CardTitle>
+              <CardTitle className="text-base">Quick actions</CardTitle>
+              <CardDescription>Masters and till management</CardDescription>
+            </CardHeader>
+            <CardContent className="grid grid-cols-2 gap-2">
+              <Button asChild variant="outline" size="sm" className="justify-start">
+                <Link href="/till">
+                  <CreditCard className="h-4 w-4" /> Till &amp; Day
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="justify-start">
+                <Link href="/masters/customers">
+                  <Users className="h-4 w-4" /> Customers
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="justify-start">
+                <Link href="/masters/vendors">
+                  <Truck className="h-4 w-4" /> Vendors
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="justify-start">
+                <Link href="/masters/items">
+                  <Package className="h-4 w-4" /> Items
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="justify-start">
+                <Link href="/masters/banks">
+                  <Landmark className="h-4 w-4" /> Banks
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="justify-start">
+                <Link href="/accounts">
+                  <BookOpen className="h-4 w-4" /> Accounts
+                </Link>
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">System Health</CardTitle>
               <CardDescription>Offline, local-only setup</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-3 text-sm">
+            <CardContent className="space-y-2 text-sm">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-2 text-muted-foreground">
                   <Database className="h-4 w-4" /> SQLite journal mode
@@ -173,35 +221,13 @@ export default async function DashboardPage({
                   <Badge variant="warning">{journalMode[0]?.journal_mode ?? "unknown"}</Badge>
                 )}
               </div>
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-muted-foreground">
-                  <Landmark className="h-4 w-4" /> Cloud dependency
-                </span>
-                <Badge variant="success">None</Badge>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-muted-foreground">
-                  <BookOpen className="h-4 w-4" /> Currency
-                </span>
-                <Badge variant="secondary">NPR (paisa)</Badge>
-              </div>
               {company && (
-                <p className="border-t pt-3 text-xs leading-relaxed text-muted-foreground">
+                <p className="border-t pt-2 text-xs leading-relaxed text-muted-foreground">
                   {company.name}
                   {company.address ? ` · ${company.address}` : ""}
-                  {company.phone ? ` · ${company.phone}` : ""}
                 </p>
               )}
             </CardContent>
-          </Card>
-
-          <Card className="border-primary/20 bg-gradient-to-br from-accent/60 to-card">
-            <CardHeader>
-              <CardTitle className="text-base">Phase 1 ready</CardTitle>
-              <CardDescription>
-                Foundation, COA and PWA are in place. Next: Phase 2 masters and till management.
-              </CardDescription>
-            </CardHeader>
           </Card>
         </div>
       </div>

@@ -180,7 +180,7 @@ export function fiscalYearRange(fiscalYear: string): DateRange {
   };
 }
 
-/** Fiscal year label -> the year range list, newest first. */
+/** Fiscal year labels, newest first. */
 export function recentFiscalYears(count = 5, today: Date = new Date()): string[] {
   const currentStart = fiscalYearStartYear(adToBsParts(today));
   return Array.from({ length: count }, (_, i) => fiscalYearLabel(currentStart - i));

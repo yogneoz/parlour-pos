@@ -1,0 +1,397 @@
+import type { Metadata } from "next";
+import {
+  AlertTriangle,
+  ArrowDownCircle,
+  ArrowUpCircle,
+  CalendarDays,
+  CheckCircle2,
+  Lock,
+  Wallet,
+} from "lucide-react";
+import { requireUser } from "@/lib/auth/current-user";
+import { prisma } from "@/lib/db";
+import {
+  formatAdReadable,
+  formatBsReadable,
+  formatDualDate,
+  nepalToday,
+} from "@/lib/dates";
+import { formatNPR } from "@/lib/money";
+import {
+  MOVEMENT_LABELS,
+  MOVEMENT_SIGN,
+  expectedCashPaisa,
+  type MovementType,
+} from "@/lib/till";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CloseTillForm, MovementForm, OpenTillForm } from "./till-forms";
+
+export const metadata: Metadata = { title: "Till & Day" };
+
+function nepalTime(date: Date): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Kathmandu",
+  }).format(date);
+}
+
+function movementBadge(type: string) {
+  const positive = (MOVEMENT_SIGN[type as MovementType] ?? -1) > 0;
+  return (
+    <Badge variant={positive ? "success" : "warning"}>
+      {positive ? <ArrowUpCircle className="mr-1 h-3 w-3" /> : <ArrowDownCircle className="mr-1 h-3 w-3" />}
+      {MOVEMENT_LABELS[type as MovementType] ?? type}
+    </Badge>
+  );
+}
+
+function differenceText(diff: number): string {
+  if (diff === 0) return "balanced";
+  return diff > 0 ? `over by ${formatNPR(diff)}` : `short by ${formatNPR(-diff)}`;
+}
+
+export default async function TillPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ opened?: string; closed?: string; movement?: string }>;
+}) {
+  await requireUser();
+  const { opened, closed, movement } = await searchParams;
+
+  const openSession = await prisma.tillSession.findFirst({
+    where: { status: "OPEN" },
+    include: {
+      openedBy: { select: { name: true } },
+      movements: {
+        orderBy: { createdAt: "desc" },
+        include: {
+          account: { select: { code: true, name: true } },
+          voucher: { select: { voucherNo: true } },
+          createdBy: { select: { name: true } },
+        },
+      },
+    },
+  });
+
+  const closedSession = closed
+    ? await prisma.tillSession.findUnique({
+        where: { sessionNo: closed },
+        include: { closeVoucher: { select: { voucherNo: true } } },
+      })
+    : null;
+
+  const recentClosed = await prisma.tillSession.findMany({
+    where: { status: "CLOSED" },
+    orderBy: { closedAt: "desc" },
+    take: 8,
+    include: {
+      openedBy: { select: { name: true } },
+      closedBy: { select: { name: true } },
+      closeVoucher: { select: { voucherNo: true } },
+    },
+  });
+
+  const accounts = await prisma.account.findMany({
+    where: { active: true, isGroup: false, isTill: false },
+    orderBy: { code: "asc" },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      type: true,
+      classification: true,
+      isCash: true,
+      isBank: true,
+    },
+  });
+
+  const expected = openSession
+    ? expectedCashPaisa(openSession.openingFloatPaisa, openSession.movements)
+    : 0;
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-2xl font-bold tracking-tight">Till &amp; Day</h1>
+        <p className="text-sm text-muted-foreground">
+          Open the day with an opening cash float, record cash in/out, then close and reconcile.
+          Today: {formatDualDate(nepalToday())}
+        </p>
+      </div>
+
+      {opened && (
+        <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
+          <CheckCircle2 className="h-4 w-4" />
+          Till {opened} is open. You can record cash movements or close the day.
+        </div>
+      )}
+      {movement && (
+        <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
+          <CheckCircle2 className="h-4 w-4" />
+          Cash movement recorded and its voucher posted.
+        </div>
+      )}
+      {closed && closedSession && (
+        <div className="flex items-start gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-medium">Till {closedSession.sessionNo} closed and locked.</p>
+            <p className="text-xs leading-relaxed">
+              Expected {formatNPR(closedSession.expectedCashPaisa ?? 0)}, actual{" "}
+              {formatNPR(closedSession.actualCashPaisa ?? 0)} —{" "}
+              {differenceText(closedSession.differencePaisa ?? 0)}.
+              {closedSession.closeVoucher
+                ? ` Voucher ${closedSession.closeVoucher.voucherNo} posted to Cash Over/Short.`
+                : " No over/short voucher was needed."}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {openSession ? (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Card>
+              <CardContent className="p-5">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Current till</p>
+                <p className="mt-2 flex items-center gap-2 text-lg font-bold leading-tight">
+                  {openSession.sessionNo}
+                  <Badge variant="success">OPEN</Badge>
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Opened by {openSession.openedBy.name} at {nepalTime(openSession.openedAt)}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-5">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Opening float</p>
+                <p className="mt-2 text-lg font-bold leading-tight">{formatNPR(openSession.openingFloatPaisa)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">Cash placed at day start</p>
+              </CardContent>
+            </Card>
+            <Card className="border-primary/30 bg-accent/40">
+              <CardContent className="p-5">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Expected cash in drawer</p>
+                <p className="mt-2 text-lg font-bold leading-tight text-primary">{formatNPR(expected)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Float + cash in − cash out
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-5">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Business day</p>
+                <p className="mt-2 text-sm font-bold leading-tight">{formatBsReadable(openSession.bsDate)} BS</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {formatAdReadable(openSession.adDate)} · FY {openSession.bsFiscalYear}
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base">Cash movements in this till</CardTitle>
+                <Badge variant="secondary">{openSession.movements.length}</Badge>
+              </div>
+              <CardDescription>
+                Each movement is linked to its posted voucher. Sales and due collections appear here from Phase 3.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-0">
+              {openSession.movements.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-sm text-muted-foreground">
+                  <Wallet className="h-8 w-8 text-muted-foreground/50" />
+                  No cash movements yet today.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                        <th className="px-4 py-2 font-medium">Time</th>
+                        <th className="px-4 py-2 font-medium">Type</th>
+                        <th className="px-4 py-2 font-medium">Against account</th>
+                        <th className="hidden px-4 py-2 font-medium md:table-cell">Note</th>
+                        <th className="px-4 py-2 font-medium">Voucher</th>
+                        <th className="px-4 py-2 text-right font-medium">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {openSession.movements.map((m) => {
+                        const sign = MOVEMENT_SIGN[m.type as MovementType] ?? -1;
+                        return (
+                          <tr key={m.id} className="border-t last:border-b-0">
+                            <td className="whitespace-nowrap px-4 py-2 text-xs text-muted-foreground">
+                              {nepalTime(m.createdAt)}
+                              <span className="block text-[11px]">by {m.createdBy.name}</span>
+                            </td>
+                            <td className="px-4 py-2">{movementBadge(m.type)}</td>
+                            <td className="px-4 py-2 text-xs">
+                              <span className="font-mono">{m.account.code}</span> {m.account.name}
+                            </td>
+                            <td className="hidden px-4 py-2 text-xs text-muted-foreground md:table-cell">
+                              {m.note || "—"}
+                            </td>
+                            <td className="px-4 py-2 font-mono text-xs">{m.voucher?.voucherNo ?? "—"}</td>
+                            <td
+                              className={
+                                sign > 0
+                                  ? "px-4 py-2 text-right font-mono text-xs font-semibold text-success"
+                                  : "px-4 py-2 text-right font-mono text-xs font-semibold text-destructive"
+                              }
+                            >
+                              {sign > 0 ? "+" : "−"}
+                              {formatNPR(m.amountPaisa)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Cash in / cash out</CardTitle>
+                <CardDescription>Mid-day cash drop to bank or petty cash expense against this till.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <MovementForm sessionId={openSession.id} accounts={accounts} />
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Close till &amp; reconcile</CardTitle>
+                <CardDescription>Count the drawer, record over/short, and lock the day.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <CloseTillForm sessionId={openSession.id} expectedPaisa={expected} />
+              </CardContent>
+            </Card>
+          </div>
+        </>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-5">
+          <Card className="lg:col-span-2">
+            <CardHeader>
+              <CardTitle className="text-base">Open till</CardTitle>
+              <CardDescription>
+                No till is open. Enter the opening cash float to start the day. POS billing stays
+                locked until a till is open.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <OpenTillForm />
+            </CardContent>
+          </Card>
+
+          <Card className="lg:col-span-3 border-dashed">
+            <CardContent className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center text-sm text-muted-foreground">
+              <Lock className="h-8 w-8 text-muted-foreground/50" />
+              <p className="font-medium text-foreground">Till closed</p>
+              <p className="max-w-sm text-xs leading-relaxed">
+                Open the till to record cash movements. Closing a till posts any cash over/short to
+                6060 Cash Over/Short and locks the day.
+              </p>
+              <p className="mt-1 flex items-center gap-1 text-xs">
+                <CalendarDays className="h-3.5 w-3.5" /> Business date: {formatDualDate(nepalToday())}
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="text-base">Recent closed tills</CardTitle>
+            <Badge variant="secondary">{recentClosed.length}</Badge>
+          </div>
+          <CardDescription>Reconciliation history. Closed tills are locked and cannot be edited.</CardDescription>
+        </CardHeader>
+        <CardContent className="p-0">
+          {recentClosed.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-sm text-muted-foreground">
+              <AlertTriangle className="h-8 w-8 text-muted-foreground/50" />
+              No closed tills yet.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                    <th className="px-4 py-2 font-medium">Till</th>
+                    <th className="px-4 py-2 font-medium">Business day</th>
+                    <th className="px-4 py-2 font-medium">Closed by</th>
+                    <th className="px-4 py-2 text-right font-medium">Opening</th>
+                    <th className="px-4 py-2 text-right font-medium">Expected</th>
+                    <th className="px-4 py-2 text-right font-medium">Actual</th>
+                    <th className="px-4 py-2 text-right font-medium">Over / (Short)</th>
+                    <th className="hidden px-4 py-2 font-medium md:table-cell">Voucher</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recentClosed.map((s) => {
+                    const diff = s.differencePaisa ?? 0;
+                    return (
+                      <tr key={s.id} className="border-t last:border-b-0">
+                        <td className="whitespace-nowrap px-4 py-2 font-mono text-xs">{s.sessionNo}</td>
+                        <td className="whitespace-nowrap px-4 py-2 text-xs">
+                          {formatBsReadable(s.bsDate)}
+                          <span className="block text-[11px] text-muted-foreground">
+                            {formatAdReadable(s.adDate)}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2 text-xs">
+                          {s.closedBy?.name ?? "—"}
+                          {s.closedAt && (
+                            <span className="block text-[11px] text-muted-foreground">
+                              {nepalTime(s.closedAt)}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2 text-right font-mono text-xs">
+                          {formatNPR(s.openingFloatPaisa)}
+                        </td>
+                        <td className="px-4 py-2 text-right font-mono text-xs">
+                          {formatNPR(s.expectedCashPaisa ?? 0)}
+                        </td>
+                        <td className="px-4 py-2 text-right font-mono text-xs">
+                          {formatNPR(s.actualCashPaisa ?? 0)}
+                        </td>
+                        <td
+                          className={
+                            diff === 0
+                              ? "px-4 py-2 text-right font-mono text-xs text-muted-foreground"
+                              : diff > 0
+                                ? "px-4 py-2 text-right font-mono text-xs font-semibold text-success"
+                                : "px-4 py-2 text-right font-mono text-xs font-semibold text-destructive"
+                          }
+                        >
+                          {diff === 0 ? "—" : diff > 0 ? formatNPR(diff) : `(${formatNPR(-diff)})`}
+                        </td>
+                        <td className="hidden px-4 py-2 font-mono text-xs md:table-cell">
+                          {s.closeVoucher?.voucherNo ?? "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
