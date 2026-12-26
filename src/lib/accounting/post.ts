@@ -3,7 +3,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { assertBalanced, type VoucherLineInput } from "@/lib/accounting/voucher";
-import { dualDate } from "@/lib/dates";
+import { dualDate, nepalToday } from "@/lib/dates";
 
 export type Tx = Prisma.TransactionClient;
 
@@ -126,4 +126,50 @@ export async function accountIdByCode(tx: Tx, code: string): Promise<string> {
   const account = await tx.account.findUnique({ where: { code }, select: { id: true } });
   if (!account) throw new Error(`System account ${code} is missing. Run the seed.`);
   return account.id;
+}
+
+/**
+ * Post a REVERSAL voucher that swaps every debit and credit of an original voucher,
+ * then mark the original as REVERSED. This is the only permitted change to a posted voucher.
+ * Domain side effects (stock, dues, till) must be handled by the caller.
+ */
+export async function reverseVoucher(
+  tx: Tx,
+  input: { voucherId: string; userId: string; adDate?: Date; narration?: string },
+) {
+  const original = await tx.voucher.findUnique({
+    where: { id: input.voucherId },
+    include: { lines: true },
+  });
+  if (!original) throw new Error("Voucher not found.");
+  if (original.status === "REVERSED") throw new Error("This voucher is already reversed.");
+  if (original.type === "REVERSAL") throw new Error("A reversal voucher cannot be reversed.");
+
+  const reversal = await postVoucher(tx, {
+    type: "REVERSAL",
+    adDate: input.adDate ?? nepalToday(),
+    narration: input.narration ?? `Reversal of ${original.voucherNo}`,
+    createdById: input.userId,
+    lines: original.lines.map((l) => ({
+      accountId: l.accountId,
+      debitPaisa: l.creditPaisa,
+      creditPaisa: l.debitPaisa,
+      partyType: l.partyType === "CUSTOMER" || l.partyType === "VENDOR" ? l.partyType : null,
+      partyId: l.partyId,
+      narration: l.narration,
+    })),
+  });
+
+  await tx.voucher.update({
+    where: { id: original.id },
+    data: { status: "REVERSED", reversedById: reversal.id },
+  });
+  await audit(tx, {
+    userId: input.userId,
+    action: "VOUCHER_REVERSE",
+    entity: "Voucher",
+    entityId: original.id,
+    details: `${original.voucherNo} reversed by ${reversal.voucherNo}`,
+  });
+  return reversal;
 }

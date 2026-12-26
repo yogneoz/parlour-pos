@@ -1,0 +1,91 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
+import { requireUser } from "@/lib/auth/current-user";
+import { prisma } from "@/lib/db";
+import { formatAdDate, nepalToday } from "@/lib/dates";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PurchaseForm } from "../purchase-form";
+
+export const metadata: Metadata = { title: "New Purchase" };
+
+export default async function NewPurchasePage() {
+  await requireUser();
+
+  const [vendors, items, banks] = await Promise.all([
+    prisma.vendor.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    prisma.item.findMany({
+      where: { active: true, kind: { in: ["RETAIL_PRODUCT", "SALON_CONSUMABLE"] } },
+      orderBy: [{ kind: "asc" }, { name: "asc" }],
+      select: { id: true, name: true, kind: true, unit: true, purchasePricePaisa: true, stockQtyMilli: true, avgCostPaisa: true },
+    }),
+    prisma.bankAccount.findMany({
+      where: { active: true, account: { active: true } },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true },
+    }),
+  ]);
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-bold tracking-tight">New Purchase</h1>
+          <p className="text-sm text-muted-foreground">
+            Record a vendor bill. Stock and weighted average cost update for products and salon consumables.
+          </p>
+        </div>
+        <Button asChild variant="outline">
+          <Link href="/purchases">
+            <ArrowLeft className="h-4 w-4" />
+            Back to purchases
+          </Link>
+        </Button>
+      </div>
+
+      {vendors.length === 0 ? (
+        <Card className="border-dashed">
+          <CardHeader className="items-center text-center">
+            <CardTitle>Add a vendor first</CardTitle>
+            <CardDescription>A purchase bill needs a vendor from the vendor directory.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex justify-center">
+            <Button asChild>
+              <Link href="/masters/vendors?edit=new">Add vendor</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      ) : items.length === 0 ? (
+        <Card className="border-dashed">
+          <CardHeader className="items-center text-center">
+            <CardTitle>Add a product or salon consumable first</CardTitle>
+            <CardDescription>Services are not purchased into stock. Add a retail product or consumable item.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex justify-center">
+            <Button asChild>
+              <Link href="/masters/items?edit=new">Add item</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Purchase bill</CardTitle>
+            <CardDescription>
+              Credit adds to Accounts Payable (vendor). Cash needs an open till and appears as cash out.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <PurchaseForm
+              vendors={vendors}
+              items={items}
+              banks={banks}
+              defaultDate={formatAdDate(nepalToday())}
+            />
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}

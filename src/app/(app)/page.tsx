@@ -4,13 +4,15 @@ import {
   BookOpen,
   CalendarDays,
   CheckCircle2,
+  ClipboardList,
   CreditCard,
   Database,
   FileBarChart,
-  Landmark,
+  HandCoins,
   Package,
-  Truck,
-  Users,
+  Receipt,
+  ShoppingBag,
+  Wallet,
 } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
 import { prisma, ensureWal } from "@/lib/db";
@@ -40,7 +42,8 @@ export default async function DashboardPage({
   const { denied } = await searchParams;
 
   await ensureWal();
-  const [company, accounts, journalMode, customerCount, vendorCount, itemCount, bankCount, openTill] =
+  const today = nepalToday();
+  const [company, accounts, journalMode, customerCount, vendorCount, itemCount, bankCount, openTill, todaySales] =
     await Promise.all([
       prisma.companyProfile.findUnique({ where: { id: 1 } }),
       prisma.account.findMany({ select: { classification: true, isGroup: true } }),
@@ -50,9 +53,13 @@ export default async function DashboardPage({
       prisma.item.count(),
       prisma.bankAccount.count(),
       prisma.tillSession.findFirst({ where: { status: "OPEN" } }),
+      prisma.sale.aggregate({
+        where: { adDate: today },
+        _count: { _all: true },
+        _sum: { totalPaisa: true },
+      }),
     ]);
 
-  const today = nepalToday();
   const bsToday = adToBs(today);
   const fyLabel = adToFiscalYear(today);
   const fy = fiscalYearRange(fyLabel);
@@ -86,10 +93,16 @@ export default async function DashboardPage({
         : "Open the till to start billing",
     },
     {
+      title: "Today's Sales",
+      icon: Receipt,
+      value: formatNPR(todaySales._sum.totalPaisa ?? 0),
+      sub: `${todaySales._count._all} bills today · ${itemCount} items · ${customerCount} customers`,
+    },
+    {
       title: "Masters",
       icon: Package,
       value: String(customerCount + vendorCount + itemCount + bankCount),
-      sub: `${customerCount} customers · ${vendorCount} vendors · ${itemCount} items · ${bankCount} banks`,
+      sub: `${vendorCount} vendors · ${bankCount} banks`,
     },
   ];
 
@@ -108,7 +121,7 @@ export default async function DashboardPage({
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {summaryCards.map((card) => {
           const Icon = card.icon;
           return (
@@ -167,32 +180,42 @@ export default async function DashboardPage({
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Quick actions</CardTitle>
-              <CardDescription>Masters and till management</CardDescription>
+              <CardDescription>Billing, purchasing, dues and masters</CardDescription>
             </CardHeader>
             <CardContent className="grid grid-cols-2 gap-2">
+              <Button asChild variant="outline" size="sm" className="justify-start">
+                <Link href="/pos">
+                  <Receipt className="h-4 w-4" /> POS Billing
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="justify-start">
+                <Link href="/purchases/new">
+                  <ShoppingBag className="h-4 w-4" /> New Purchase
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="justify-start">
+                <Link href="/dues">
+                  <HandCoins className="h-4 w-4" /> Dues
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="justify-start">
+                <Link href="/vendor-payments">
+                  <Wallet className="h-4 w-4" /> Vendor Pay
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="justify-start">
+                <Link href="/inventory">
+                  <ClipboardList className="h-4 w-4" /> Inventory
+                </Link>
+              </Button>
               <Button asChild variant="outline" size="sm" className="justify-start">
                 <Link href="/till">
                   <CreditCard className="h-4 w-4" /> Till &amp; Day
                 </Link>
               </Button>
               <Button asChild variant="outline" size="sm" className="justify-start">
-                <Link href="/masters/customers">
-                  <Users className="h-4 w-4" /> Customers
-                </Link>
-              </Button>
-              <Button asChild variant="outline" size="sm" className="justify-start">
-                <Link href="/masters/vendors">
-                  <Truck className="h-4 w-4" /> Vendors
-                </Link>
-              </Button>
-              <Button asChild variant="outline" size="sm" className="justify-start">
                 <Link href="/masters/items">
                   <Package className="h-4 w-4" /> Items
-                </Link>
-              </Button>
-              <Button asChild variant="outline" size="sm" className="justify-start">
-                <Link href="/masters/banks">
-                  <Landmark className="h-4 w-4" /> Banks
                 </Link>
               </Button>
               <Button asChild variant="outline" size="sm" className="justify-start">

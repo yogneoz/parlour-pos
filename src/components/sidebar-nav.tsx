@@ -4,30 +4,65 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BookOpen,
+  ClipboardList,
   CreditCard,
   FileBarChart,
+  FileText,
+  HandCoins,
   Landmark,
   LayoutDashboard,
   Package,
   Receipt,
   Settings,
+  ShoppingBag,
   Truck,
   Users,
+  Wallet,
+  type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const LINKS = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/till", label: "Till & Day", icon: CreditCard },
-  { href: "/accounts", label: "Chart of Accounts", icon: BookOpen },
-  { href: "/masters/items", label: "Items & Services", icon: Package },
-  { href: "/masters/customers", label: "Customers", icon: Users },
-  { href: "/masters/vendors", label: "Vendors", icon: Truck },
-  { href: "/masters/banks", label: "Bank Accounts", icon: Landmark },
+type NavLink = { href: string; label: string; icon: LucideIcon };
+
+const SECTIONS: Array<{ title?: string; links: NavLink[] }> = [
+  {
+    links: [{ href: "/", label: "Dashboard", icon: LayoutDashboard }],
+  },
+  {
+    title: "Billing & Customers",
+    links: [
+      { href: "/pos", label: "POS Billing", icon: Receipt },
+      { href: "/sales", label: "Sales & Receipts", icon: FileText },
+      { href: "/dues", label: "Dues Collection", icon: HandCoins },
+    ],
+  },
+  {
+    title: "Purchases & Stock",
+    links: [
+      { href: "/purchases", label: "Purchase Entry", icon: ShoppingBag },
+      { href: "/vendor-payments", label: "Vendor Payments", icon: Wallet },
+      { href: "/inventory", label: "Stock & Inventory", icon: ClipboardList },
+    ],
+  },
+  {
+    title: "Day & Accounts",
+    links: [
+      { href: "/till", label: "Till & Day", icon: CreditCard },
+      { href: "/accounts", label: "Chart of Accounts", icon: BookOpen },
+    ],
+  },
+  {
+    title: "Masters",
+    links: [
+      { href: "/masters/items", label: "Items & Services", icon: Package },
+      { href: "/masters/customers", label: "Customers", icon: Users },
+      { href: "/masters/vendors", label: "Vendors", icon: Truck },
+      { href: "/masters/banks", label: "Bank Accounts", icon: Landmark },
+    ],
+  },
 ];
 
 const UPCOMING = [
-  { label: "POS Billing", icon: Receipt },
   { label: "Reports", icon: FileBarChart },
   { label: "Settings & Backup", icon: Settings },
 ];
@@ -50,20 +85,29 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
 
   return (
     <nav className="flex flex-col gap-1">
-      {LINKS.map((link) => {
-        const Icon = link.icon;
-        return (
-          <Link
-            key={link.href}
-            href={link.href}
-            onClick={onNavigate}
-            className={item(isActive(link.href))}
-          >
-            <Icon className="h-4 w-4 shrink-0" />
-            {link.label}
-          </Link>
-        );
-      })}
+      {SECTIONS.map((section) => (
+        <div key={section.title ?? "main"} className="contents">
+          {section.title && (
+            <p className="mt-5 px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+              {section.title}
+            </p>
+          )}
+          {section.links.map((link) => {
+            const Icon = link.icon;
+            return (
+              <Link
+                key={link.href}
+                href={link.href}
+                onClick={onNavigate}
+                className={item(isActive(link.href))}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                {link.label}
+              </Link>
+            );
+          })}
+        </div>
+      ))}
 
       <p className="mt-5 px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
         Next phases

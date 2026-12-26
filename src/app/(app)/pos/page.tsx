@@ -1,0 +1,116 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { CreditCard, Receipt } from "lucide-react";
+import { requireUser } from "@/lib/auth/current-user";
+import { prisma } from "@/lib/db";
+import { formatDualDate, nepalToday } from "@/lib/dates";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import type { PosBank, PosCustomer, PosItem } from "@/lib/pos-types";
+import { PosTerminal } from "./pos-terminal";
+
+export const metadata: Metadata = { title: "POS Billing" };
+
+export default async function PosPage() {
+  await requireUser();
+
+  const [openTill, itemRows, customerRows, bankRows] = await Promise.all([
+    prisma.tillSession.findFirst({ where: { status: "OPEN" }, select: { sessionNo: true } }),
+    prisma.item.findMany({
+      where: { active: true, kind: { in: ["SERVICE", "RETAIL_PRODUCT"] } },
+      orderBy: [{ kind: "asc" }, { name: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        kind: true,
+        unit: true,
+        salePricePaisa: true,
+        stockQtyMilli: true,
+        sku: true,
+        barcode: true,
+      },
+    }),
+    prisma.customer.findMany({
+      where: { active: true },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, phone: true, creditLimitPaisa: true },
+    }),
+    prisma.bankAccount.findMany({
+      where: { active: true, account: { active: true } },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, bankName: true },
+    }),
+  ]);
+
+  const items: PosItem[] = itemRows.map((i) => ({
+    ...i,
+    kind: i.kind === "RETAIL_PRODUCT" ? "RETAIL_PRODUCT" : "SERVICE",
+  }));
+  const customers: PosCustomer[] = customerRows;
+  const banks: PosBank[] = bankRows;
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-5">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-bold tracking-tight">POS Billing</h1>
+          <p className="text-sm text-muted-foreground">
+            {formatDualDate(nepalToday())} · Services and retail products, with cash, bank/QR,
+            credit or split payments.
+          </p>
+        </div>
+        <Button asChild variant="outline">
+          <Link href="/sales">
+            <Receipt className="h-4 w-4" />
+            Sales &amp; receipts
+          </Link>
+        </Button>
+      </div>
+
+      {!openTill ? (
+        <Card className="border-dashed">
+          <CardHeader className="items-center text-center">
+            <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-accent text-primary">
+              <CreditCard className="h-6 w-6" />
+            </div>
+            <CardTitle>Open the till to start billing</CardTitle>
+            <CardDescription>
+              No till session is open. Enter the opening cash float on the Till &amp; Day page, then
+              come back to bill.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex justify-center">
+            <Button asChild>
+              <Link href="/till">Go to Till &amp; Day</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      ) : items.length === 0 ? (
+        <Card className="border-dashed">
+          <CardHeader className="items-center text-center">
+            <CardTitle>No items to sell yet</CardTitle>
+            <CardDescription>
+              Add services and retail products in Items &amp; Services. Retail products also need a
+              purchase entry so they have stock.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex justify-center gap-2">
+            <Button asChild>
+              <Link href="/masters/items?edit=new">Add item</Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href="/purchases/new">New purchase</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <PosTerminal
+          tillSessionNo={openTill.sessionNo}
+          items={items}
+          customers={customers}
+          banks={banks}
+        />
+      )}
+    </div>
+  );
+}

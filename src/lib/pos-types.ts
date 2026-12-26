@@ -1,0 +1,41 @@
+// Shared types between the POS page and the POS terminal client component.
+
+import type { PaymentMode } from "@/lib/sales";
+
+export type PosItem = {
+  id: string;
+  name: string;
+  kind: "SERVICE" | "RETAIL_PRODUCT";
+  unit: string;
+  salePricePaisa: number;
+  stockQtyMilli: number;
+  sku: string | null;
+  barcode: string | null;
+};
+
+export type PosCustomer = {
+  id: string;
+  name: string;
+  phone: string;
+  creditLimitPaisa: number;
+};
+
+export type PosBank = {
+  id: string;
+  name: string;
+  bankName: string;
+};
+
+export type PosPaymentPayload = {
+  mode: PaymentMode;
+  amountPaisa: number;
+  bankAccountId: string | null;
+};
+
+export type PosCheckoutPayload = {
+  items: Array<{ itemId: string; qtyMilli: number }>;
+  customerId: string | null;
+  discountPaisa: number;
+  payments: PosPaymentPayload[];
+  notes: string | null;
+};

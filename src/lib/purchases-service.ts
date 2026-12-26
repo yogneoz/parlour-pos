@@ -1,0 +1,412 @@
+// Purchases (with weighted average cost), vendor payments and stock adjustments.
+// Every function runs inside the caller's Prisma transaction.
+
+import { CODES } from "@/lib/coa";
+import { dualDate, nepalToday } from "@/lib/dates";
+import { MAX_PAISA, formatNPR } from "@/lib/money";
+import { formatQtyFromMilli } from "@/lib/quantity";
+import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/post";
+import { partyBalancePaisa } from "@/lib/accounting/parties";
+import { nextWeightedAverage, qtyValuePaisa } from "@/lib/accounting/inventory";
+import type { VoucherLineInput } from "@/lib/accounting/voucher";
+import { ADJUSTMENT_TYPE_LABELS, isAdjustmentType } from "@/lib/stock";
+
+async function requireOpenTill(tx: Tx) {
+  const session = await tx.tillSession.findFirst({ where: { status: "OPEN" } });
+  if (!session) throw new Error("Open the till first for a cash transaction.");
+  return session;
+}
+
+async function requireActiveBank(tx: Tx, bankAccountId: string | null | undefined) {
+  if (!bankAccountId) throw new Error("Choose a bank account.");
+  const bank = await tx.bankAccount.findUnique({
+    where: { id: bankAccountId },
+    include: { account: { select: { active: true } } },
+  });
+  if (!bank || !bank.active || !bank.account.active) {
+    throw new Error("Choose an active bank account.");
+  }
+  return bank;
+}
+
+// ---------------------------------------------------------------------------
+// Purchase entry
+// ---------------------------------------------------------------------------
+
+export type PurchaseInput = {
+  vendorId: string;
+  supplierBillNo?: string | null;
+  adDate?: Date;
+  paymentMode: "CREDIT" | "CASH" | "BANK";
+  bankAccountId?: string | null;
+  lines: Array<{ itemId: string; qtyMilli: number; unitCostPaisa: number }>;
+  notes?: string | null;
+  userId: string;
+};
+
+export async function createPurchase(tx: Tx, input: PurchaseInput) {
+  const { vendorId, paymentMode, bankAccountId = null, userId } = input;
+  const dual = dualDate(input.adDate ?? nepalToday());
+
+  const vendor = await tx.vendor.findUnique({ where: { id: vendorId } });
+  if (!vendor) throw new Error("Vendor not found.");
+  if (!vendor.active) throw new Error(`${vendor.name} is inactive.`);
+
+  if (!Array.isArray(input.lines) || input.lines.length === 0) {
+    throw new Error("Add at least one purchase line.");
+  }
+  if (!["CREDIT", "CASH", "BANK"].includes(paymentMode)) {
+    throw new Error("Choose Credit, Cash or Bank as the payment mode.");
+  }
+
+  // Load and validate lines.
+  const itemIds = [...new Set(input.lines.map((l) => l.itemId))];
+  const itemRows = await tx.item.findMany({ where: { id: { in: itemIds } } });
+  const itemById = new Map(itemRows.map((i) => [i.id, i]));
+
+  const prepared: Array<{
+    item: (typeof itemRows)[number];
+    qtyMilli: number;
+    unitCostPaisa: number;
+    lineTotalPaisa: number;
+  }> = [];
+  let totalPaisa = 0;
+
+  for (const line of input.lines) {
+    const item = itemById.get(line.itemId);
+    if (!item) throw new Error("A purchase line refers to an item that no longer exists.");
+    if (item.kind !== "RETAIL_PRODUCT" && item.kind !== "SALON_CONSUMABLE") {
+      throw new Error(`${item.name} is a service. Only products and salon consumables are purchased into stock.`);
+    }
+    if (!Number.isInteger(line.qtyMilli) || line.qtyMilli <= 0) {
+      throw new Error(`Enter a quantity greater than zero for ${item.name}.`);
+    }
+    if (!Number.isInteger(line.unitCostPaisa) || line.unitCostPaisa < 0) {
+      throw new Error(`Enter a valid unit cost for ${item.name}.`);
+    }
+    const lineTotalPaisa = qtyValuePaisa(line.qtyMilli, line.unitCostPaisa);
+    prepared.push({ item, qtyMilli: line.qtyMilli, unitCostPaisa: line.unitCostPaisa, lineTotalPaisa });
+    totalPaisa += lineTotalPaisa;
+  }
+  if (totalPaisa <= 0) throw new Error("Purchase total must be greater than zero.");
+  if (totalPaisa > MAX_PAISA) throw new Error("Purchase total is too large.");
+
+  // Counterpart accounts.
+  const invRetailId = await accountIdByCode(tx, CODES.INVENTORY_RETAIL);
+  const invConsumablesId = await accountIdByCode(tx, CODES.INVENTORY_CONSUMABLES);
+  const tillId = await accountIdByCode(tx, CODES.CASH_TILL);
+  const apId = await accountIdByCode(tx, CODES.PAYABLE);
+
+  let creditAccountId: string;
+  let sessionId: string | null = null;
+  let bankId: string | null = null;
+  if (paymentMode === "CREDIT") {
+    creditAccountId = apId;
+  } else if (paymentMode === "CASH") {
+    const session = await requireOpenTill(tx);
+    sessionId = session.id;
+    creditAccountId = tillId;
+  } else {
+    const bank = await requireActiveBank(tx, bankAccountId);
+    bankId = bank.id;
+    creditAccountId = bank.accountId;
+  }
+
+  const debitByAccount = new Map<string, number>();
+  for (const p of prepared) {
+    const acc = p.item.kind === "RETAIL_PRODUCT" ? invRetailId : invConsumablesId;
+    debitByAccount.set(acc, (debitByAccount.get(acc) ?? 0) + p.lineTotalPaisa);
+  }
+
+  const lines: VoucherLineInput[] = [];
+  for (const [accountId, amount] of debitByAccount) {
+    lines.push({ accountId, debitPaisa: amount, creditPaisa: 0 });
+  }
+  lines.push({
+    accountId: creditAccountId,
+    debitPaisa: 0,
+    creditPaisa: totalPaisa,
+    ...(paymentMode === "CREDIT" ? { partyType: "VENDOR" as const, partyId: vendor.id } : {}),
+  });
+
+  const voucher = await postVoucher(tx, {
+    type: "PURCHASE",
+    adDate: dual.adDate,
+    narration: `Purchase${input.supplierBillNo ? ` bill ${input.supplierBillNo}` : ""} - ${vendor.name}`,
+    createdById: userId,
+    lines,
+  });
+
+  const purchase = await tx.purchase.create({
+    data: {
+      purchaseNo: voucher.voucherNo,
+      supplierBillNo: input.supplierBillNo || null,
+      vendorId: vendor.id,
+      adDate: dual.adDate,
+      bsDate: dual.bsDate,
+      bsFiscalYear: dual.bsFiscalYear,
+      totalPaisa,
+      paymentMode,
+      bankAccountId: paymentMode === "BANK" ? bankId : null,
+      voucherId: voucher.id,
+      notes: input.notes || null,
+      createdById: userId,
+      lines: {
+        create: prepared.map((p) => ({
+          itemId: p.item.id,
+          itemName: p.item.name,
+          kind: p.item.kind,
+          unit: p.item.unit,
+          qtyMilli: p.qtyMilli,
+          unitCostPaisa: p.unitCostPaisa,
+          lineTotalPaisa: p.lineTotalPaisa,
+        })),
+      },
+    },
+    include: { lines: true },
+  });
+
+  // Update stock and weighted average cost line by line (later lines see earlier updates).
+  for (const p of prepared) {
+    const fresh = await tx.item.findUniqueOrThrow({ where: { id: p.item.id } });
+    const next = nextWeightedAverage({
+      stockQtyMilli: fresh.stockQtyMilli,
+      avgCostPaisa: fresh.avgCostPaisa,
+      inQtyMilli: p.qtyMilli,
+      inValuePaisa: p.lineTotalPaisa,
+    });
+    await tx.item.update({
+      where: { id: fresh.id },
+      data: { stockQtyMilli: next.stockQtyMilli, avgCostPaisa: next.avgCostPaisa },
+    });
+  }
+
+  if (paymentMode === "CASH" && sessionId) {
+    await tx.tillMovement.create({
+      data: {
+        tillSessionId: sessionId,
+        type: "CASH_OUT",
+        amountPaisa: totalPaisa,
+        accountId: apId,
+        voucherId: voucher.id,
+        note: `Cash purchase ${voucher.voucherNo} - ${vendor.name}`,
+        adDate: dual.adDate,
+        bsDate: dual.bsDate,
+        bsFiscalYear: dual.bsFiscalYear,
+        createdById: userId,
+      },
+    });
+  }
+
+  await audit(tx, {
+    userId,
+    action: "PURCHASE_POST",
+    entity: "Purchase",
+    entityId: purchase.id,
+    details: `${voucher.voucherNo}: ${vendor.name}, ${totalPaisa} paisa by ${paymentMode}`,
+  });
+
+  return { purchase, voucher };
+}
+
+// ---------------------------------------------------------------------------
+// Vendor payment
+// ---------------------------------------------------------------------------
+
+export type VendorPaymentInput = {
+  vendorId: string;
+  amountPaisa: number;
+  mode: "CASH" | "BANK";
+  bankAccountId?: string | null;
+  note?: string | null;
+  userId: string;
+  adDate?: Date;
+};
+
+export async function payVendor(tx: Tx, input: VendorPaymentInput) {
+  const { vendorId, amountPaisa, mode, bankAccountId = null, userId } = input;
+
+  if (!Number.isInteger(amountPaisa) || amountPaisa <= 0) {
+    throw new Error("Enter an amount greater than zero.");
+  }
+  if (amountPaisa > MAX_PAISA) throw new Error("Amount is too large.");
+
+  const vendor = await tx.vendor.findUnique({ where: { id: vendorId } });
+  if (!vendor) throw new Error("Vendor not found.");
+  if (!vendor.active) throw new Error(`${vendor.name} is inactive.`);
+
+  const payable = await partyBalancePaisa(tx, {
+    accountCode: CODES.PAYABLE,
+    partyType: "VENDOR",
+    partyId: vendorId,
+  });
+  if (payable <= 0) throw new Error(`${vendor.name} has no outstanding payable.`);
+  if (amountPaisa > payable) {
+    throw new Error(`Amount is more than the outstanding payable (${formatNPR(payable)}).`);
+  }
+
+  const apId = await accountIdByCode(tx, CODES.PAYABLE);
+  const tillId = await accountIdByCode(tx, CODES.CASH_TILL);
+
+  let creditAccountId: string;
+  let sessionId: string | null = null;
+  let bankId: string | null = null;
+  if (mode === "CASH") {
+    const session = await requireOpenTill(tx);
+    sessionId = session.id;
+    creditAccountId = tillId;
+  } else if (mode === "BANK") {
+    const bank = await requireActiveBank(tx, bankAccountId);
+    bankId = bank.id;
+    creditAccountId = bank.accountId;
+  } else {
+    throw new Error("Choose Cash or Bank.");
+  }
+
+  const dual = dualDate(input.adDate ?? nepalToday());
+  const voucher = await postVoucher(tx, {
+    type: "PAYMENT",
+    adDate: dual.adDate,
+    narration: `Vendor payment - ${vendor.name}`,
+    createdById: userId,
+    lines: [
+      {
+        accountId: apId,
+        debitPaisa: amountPaisa,
+        creditPaisa: 0,
+        partyType: "VENDOR",
+        partyId: vendorId,
+      },
+      { accountId: creditAccountId, debitPaisa: 0, creditPaisa: amountPaisa },
+    ],
+  });
+
+  const payment = await tx.vendorPayment.create({
+    data: {
+      paymentNo: voucher.voucherNo,
+      vendorId,
+      amountPaisa,
+      mode,
+      bankAccountId: mode === "BANK" ? bankId : null,
+      voucherId: voucher.id,
+      adDate: dual.adDate,
+      bsDate: dual.bsDate,
+      bsFiscalYear: dual.bsFiscalYear,
+      note: input.note || null,
+      createdById: userId,
+    },
+  });
+
+  if (mode === "CASH" && sessionId) {
+    await tx.tillMovement.create({
+      data: {
+        tillSessionId: sessionId,
+        type: "CASH_OUT",
+        amountPaisa,
+        accountId: apId,
+        voucherId: voucher.id,
+        note: `Vendor payment ${voucher.voucherNo} - ${vendor.name}`,
+        adDate: dual.adDate,
+        bsDate: dual.bsDate,
+        bsFiscalYear: dual.bsFiscalYear,
+        createdById: userId,
+      },
+    });
+  }
+
+  await audit(tx, {
+    userId,
+    action: "VENDOR_PAY",
+    entity: "VendorPayment",
+    entityId: payment.id,
+    details: `${voucher.voucherNo}: ${vendor.name} paid ${amountPaisa} paisa by ${mode}`,
+  });
+
+  return { payment, voucher };
+}
+
+// ---------------------------------------------------------------------------
+// Stock adjustment (wastage, expiry, internal salon use)
+// ---------------------------------------------------------------------------
+
+export type StockAdjustmentInput = {
+  itemId: string;
+  type: string;
+  qtyMilli: number;
+  note?: string | null;
+  userId: string;
+  adDate?: Date;
+};
+
+export async function adjustStock(tx: Tx, input: StockAdjustmentInput) {
+  const { itemId, type, qtyMilli, userId } = input;
+
+  if (!isAdjustmentType(type)) throw new Error("Choose a valid adjustment type.");
+  if (!Number.isInteger(qtyMilli) || qtyMilli <= 0) {
+    throw new Error("Enter a quantity greater than zero.");
+  }
+
+  const item = await tx.item.findUnique({ where: { id: itemId } });
+  if (!item) throw new Error("Item not found.");
+  if (item.kind !== "RETAIL_PRODUCT" && item.kind !== "SALON_CONSUMABLE") {
+    throw new Error(`${item.name} is a service. Services do not keep stock.`);
+  }
+  if (qtyMilli > item.stockQtyMilli) {
+    throw new Error(
+      `Not enough stock for ${item.name}. In stock: ${formatQtyFromMilli(item.stockQtyMilli)} ${item.unit}.`,
+    );
+  }
+
+  const valuePaisa = qtyValuePaisa(qtyMilli, item.avgCostPaisa);
+  if (valuePaisa <= 0) {
+    throw new Error(`${item.name} has no stock cost recorded yet. Record a purchase first.`);
+  }
+
+  const isConsumable = item.kind === "SALON_CONSUMABLE";
+  const expenseId = await accountIdByCode(tx, isConsumable ? CODES.COGS_CONSUMABLES : CODES.COGS_RETAIL);
+  const inventoryId = await accountIdByCode(tx, isConsumable ? CODES.INVENTORY_CONSUMABLES : CODES.INVENTORY_RETAIL);
+
+  const dual = dualDate(input.adDate ?? nepalToday());
+  const voucher = await postVoucher(tx, {
+    type: "STOCK_ADJUSTMENT",
+    adDate: dual.adDate,
+    narration: `Stock ${ADJUSTMENT_TYPE_LABELS[type].toLowerCase()} - ${item.name}`,
+    createdById: userId,
+    lines: [
+      { accountId: expenseId, debitPaisa: valuePaisa, creditPaisa: 0 },
+      { accountId: inventoryId, debitPaisa: 0, creditPaisa: valuePaisa },
+    ],
+  });
+
+  const adjustment = await tx.stockAdjustment.create({
+    data: {
+      adjustmentNo: voucher.voucherNo,
+      itemId: item.id,
+      type,
+      qtyMilli,
+      unitCostPaisa: item.avgCostPaisa,
+      valuePaisa,
+      voucherId: voucher.id,
+      adDate: dual.adDate,
+      bsDate: dual.bsDate,
+      bsFiscalYear: dual.bsFiscalYear,
+      note: input.note || null,
+      createdById: userId,
+    },
+  });
+
+  await tx.item.update({
+    where: { id: item.id },
+    data: { stockQtyMilli: { decrement: qtyMilli } },
+  });
+
+  await audit(tx, {
+    userId,
+    action: "STOCK_ADJUST",
+    entity: "StockAdjustment",
+    entityId: adjustment.id,
+    details: `${voucher.voucherNo}: ${item.name} ${formatQtyFromMilli(qtyMilli)} ${item.unit} (${type}), value ${valuePaisa} paisa`,
+  });
+
+  return { adjustment, voucher };
+}

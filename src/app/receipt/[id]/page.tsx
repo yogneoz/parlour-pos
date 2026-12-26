@@ -1,0 +1,179 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { requireUser } from "@/lib/auth/current-user";
+import { prisma } from "@/lib/db";
+import { CODES } from "@/lib/coa";
+import { adToBs, formatAdReadable, formatBsReadable } from "@/lib/dates";
+import { formatNPR } from "@/lib/money";
+import { formatQtyFromMilli } from "@/lib/quantity";
+import { paymentModeLabel } from "@/lib/sales";
+import { ReceiptToolbar } from "./receipt-toolbar";
+
+export const metadata: Metadata = { title: "Receipt" };
+
+export default async function ReceiptPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ size?: string; print?: string }>;
+}) {
+  await requireUser();
+  const { id } = await params;
+  const { size, print } = await searchParams;
+  const isA4 = size === "a4";
+  const autoPrint = print === "1";
+
+  const sale = await prisma.sale.findUnique({
+    where: { id },
+    include: {
+      customer: { select: { name: true, phone: true } },
+      cashier: { select: { name: true } },
+      items: true,
+      payments: { include: { bankAccount: { select: { name: true } } } },
+      voucher: { select: { voucherNo: true } },
+    },
+  });
+  if (!sale) notFound();
+
+  const company = await prisma.companyProfile.findUnique({ where: { id: 1 } });
+
+  let remainingDuePaisa: number | null = null;
+  if (sale.customerId) {
+    const lines = await prisma.voucherLine.findMany({
+      where: {
+        partyType: "CUSTOMER",
+        partyId: sale.customerId,
+        account: { code: CODES.RECEIVABLE },
+      },
+      select: { debitPaisa: true, creditPaisa: true },
+    });
+    remainingDuePaisa = lines.reduce((s, l) => s + l.debitPaisa - l.creditPaisa, 0);
+  }
+
+  const css = `
+    .rcpt-page { min-height: 100vh; background: #eef0f2; padding: 20px 12px 48px; display: flex; flex-direction: column; align-items: center; gap: 14px; font-family: ui-monospace, "Cascadia Mono", "Courier New", monospace; color: #111; }
+    .rcpt-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; font-family: ui-sans-serif, system-ui, sans-serif; }
+    .rcpt-bar a, .rcpt-bar button { font-size: 13px; font-weight: 600; padding: 8px 14px; border-radius: 8px; border: 1px solid #d1d5db; background: #fff; color: #111; cursor: pointer; text-decoration: none; }
+    .rcpt-bar button.primary { background: #9d174d; border-color: #9d174d; color: #fff7f5; }
+    .rcpt { background: #fff; color: #111; width: 80mm; max-width: 100%; padding: 4mm 4mm 6mm; box-shadow: 0 10px 30px rgba(0,0,0,.10); font-size: 11.5px; line-height: 1.45; }
+    .rcpt.a4 { width: 210mm; padding: 14mm 15mm 18mm; font-size: 13px; line-height: 1.55; box-shadow: 0 10px 30px rgba(0,0,0,.12); }
+    .rcpt h1 { font-size: 16px; margin: 0; text-align: center; letter-spacing: .02em; }
+    .rcpt.a4 h1 { font-size: 22px; }
+    .rcpt .shop-meta { text-align: center; font-size: 10.5px; margin-top: 2px; }
+    .rcpt.a4 .shop-meta { font-size: 12px; }
+    .rcpt .doc-title { text-align: center; font-weight: 700; margin: 8px 0 5px; text-transform: uppercase; letter-spacing: .1em; font-size: 12px; }
+    .rcpt.a4 .doc-title { font-size: 14px; }
+    .rcpt .row { display: flex; justify-content: space-between; gap: 10px; }
+    .rcpt .row span:last-child { text-align: right; }
+    .rcpt .sep { border-top: 1px dashed #444; margin: 6px 0; }
+    .rcpt table { width: 100%; border-collapse: collapse; }
+    .rcpt th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid #333; padding: 3px 0; }
+    .rcpt td { padding: 3px 0; vertical-align: top; }
+    .rcpt .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .rcpt .total-row { font-weight: 700; font-size: 13px; }
+    .rcpt.a4 .total-row { font-size: 15px; }
+    .rcpt .muted { color: #555; }
+    .rcpt .foot { text-align: center; margin-top: 10px; font-size: 10.5px; }
+    .rcpt.a4 .foot { font-size: 12px; }
+    @media print {
+      html, body { background: #fff !important; }
+      .rcpt-page { padding: 0 !important; background: #fff !important; display: block !important; min-height: 0 !important; }
+      .no-print { display: none !important; }
+      .rcpt { box-shadow: none !important; width: auto !important; max-width: none !important; padding: 0 !important; margin: 0 !important; font-size: 11px; }
+      .rcpt.a4 { font-size: 12.5px; }
+      @page { size: ${isA4 ? "A4" : "80mm auto"}; margin: ${isA4 ? "12mm" : "3mm"}; }
+    }
+  `;
+
+  return (
+    <div className="rcpt-page">
+      <style>{css}</style>
+      <ReceiptToolbar auto={autoPrint} saleId={sale.id} size={isA4 ? "a4" : "80"} />
+
+      <article className={isA4 ? "rcpt a4" : "rcpt"}>
+        <h1>{company?.name ?? "Parlour POS"}</h1>
+        <div className="shop-meta">
+          {company?.address ? <div>{company.address}</div> : null}
+          {company?.phone ? <div>Phone: {company.phone}</div> : null}
+          {company?.panNo ? <div>PAN: {company.panNo}</div> : null}
+          {company?.vatNo ? <div>VAT No: {company.vatNo}</div> : null}
+        </div>
+
+        <div className="doc-title">Invoice</div>
+
+        <div className="row"><span>Bill No.</span><span>{sale.invoiceNo}</span></div>
+        <div className="row"><span>AD Date</span><span>{formatAdReadable(sale.adDate)}</span></div>
+        <div className="row"><span>BS Date</span><span>{formatBsReadable(adToBs(sale.adDate))}</span></div>
+        <div className="row"><span>Customer</span><span>{sale.customer ? sale.customer.name : "Walk-in"}</span></div>
+        {sale.customer?.phone ? (
+          <div className="row"><span>Phone</span><span>{sale.customer.phone}</span></div>
+        ) : null}
+        <div className="row"><span>Cashier</span><span>{sale.cashier.name}</span></div>
+
+        <div className="sep" />
+
+        <table>
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th className="num">Qty</th>
+              <th className="num">Rate</th>
+              <th className="num">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sale.items.map((item) => (
+              <tr key={item.id}>
+                <td>
+                  {item.itemName}
+                  {item.kind === "SERVICE" ? <span className="muted"> (service)</span> : null}
+                </td>
+                <td className="num">
+                  {formatQtyFromMilli(item.qtyMilli)} {item.unit}
+                </td>
+                <td className="num">{formatNPR(item.unitPricePaisa)}</td>
+                <td className="num">{formatNPR(item.lineTotalPaisa)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <div className="sep" />
+
+        <div className="row"><span>Subtotal</span><span>{formatNPR(sale.subtotalPaisa)}</span></div>
+        {sale.discountPaisa > 0 ? (
+          <div className="row"><span>Discount</span><span>-{formatNPR(sale.discountPaisa)}</span></div>
+        ) : null}
+        <div className="row total-row"><span>Total</span><span>{formatNPR(sale.totalPaisa)}</span></div>
+
+        <div className="sep" />
+
+        <div className="row"><span>Payment</span><span /></div>
+        {sale.payments.map((p) => (
+          <div className="row" key={p.id}>
+            <span>{paymentModeLabel(p.mode, p.bankAccount?.name)}</span>
+            <span>{formatNPR(p.amountPaisa)}</span>
+          </div>
+        ))}
+
+        {sale.customer && remainingDuePaisa !== null ? (
+          <>
+            <div className="sep" />
+            <div className="row">
+              <span>Remaining due</span>
+              <span>{formatNPR(remainingDuePaisa)}</span>
+            </div>
+          </>
+        ) : null}
+
+        <div className="sep" />
+
+        <div className="foot">
+          <div>Thank you! Please visit again.</div>
+          <div className="muted">Voucher: {sale.voucher.voucherNo}</div>
+        </div>
+      </article>
+    </div>
+  );
+}

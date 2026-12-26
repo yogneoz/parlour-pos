@@ -58,7 +58,7 @@ npm run db:generate         # prisma generate
 npm run dev                 # dev server on http://0.0.0.0:3000
 npm run build               # production build
 npm run start               # production server on http://0.0.0.0:3000
-npm run check               # Phase 1 verification script (dates, money, WAL, COA, auth)
+npm run check               # Phase 1-3 verification scripts (all roll back their data)
 npm run icons               # regenerate PWA PNG icons
 ```
 
@@ -84,9 +84,15 @@ src/lib/dates.ts            AD <-> BS, fiscal year, formatting
 src/lib/money.ts            paisa parse/format (string math, no floats)
 src/lib/coa.ts              NFRS/NAS Chart of Accounts seed data + type/class rules
 src/lib/accounting/voucher.ts  balance invariant helper
-src/lib/accounting/post.ts  postVoucher() (only write path), voucher numbering, audit()
+src/lib/accounting/post.ts  postVoucher() (only write path), reverseVoucher(), voucher numbering, audit()
+src/lib/accounting/inventory.ts  qtyValuePaisa, nextWeightedAverage (WAC, integer BigInt math)
+src/lib/accounting/parties.ts    customer / vendor sub-ledger balance from AR / AP lines
 src/lib/till.ts             denominations, movement signs, expected cash formula
 src/lib/till-service.ts     openTill / addTillMovement / closeTill (take a tx)
+src/lib/sales.ts            payment mode labels; src/lib/stock.ts adjustment types; src/lib/pos-types.ts
+src/lib/sales-service.ts    createSale (POS billing, split payments, COGS, stock, till movement)
+src/lib/dues-service.ts     collectCustomerDue (Receipt voucher)
+src/lib/purchases-service.ts  createPurchase (WAC), payVendor, adjustStock
 src/lib/quantity.ts         quantities as integer milli-units (qty x 1000)
 src/lib/forms.ts            server-action form field parsers + ActionState
 src/lib/auth/               password hash, session token, current user, server actions
@@ -94,12 +100,21 @@ src/proxy.ts                route guard (Next 16 proxy = old middleware)
 src/app/login/              PIN login page
 src/app/(app)/              protected shell: dashboard, chart of accounts, till
 src/app/(app)/till/         open till, cash in/out, close & reconcile
+src/app/(app)/pos/          POS terminal (items, cart, discount, customer, split payments)
+src/app/(app)/sales/        recent sales with receipt links
+src/app/receipt/[id]/       printable receipt (80mm thermal or A4) outside the app shell
+src/app/(app)/dues/         customer outstanding dues + due collection
+src/app/(app)/purchases/    purchase bills list + new purchase entry
+src/app/(app)/vendor-payments/  vendor payables + payment vouchers
+src/app/(app)/inventory/    stock on hand at WAC + stock adjustments
 src/app/(app)/masters/      banks, customers, vendors, items (list + ?edit= form)
 public/manifest.json        PWA manifest
 public/sw.js                service worker (shell cache, offline fallback)
 public/offline.html         offline fallback page
 scripts/generate-icons.mjs  writes public/icons/*.png (no external deps)
 scripts/verify-phase1.ts    checks for Phase 1 invariants
+scripts/verify-phase2.ts    checks for Phase 2 masters & till (rolled back)
+scripts/verify-phase3.ts    checks for Phase 3 posting, POS, dues, purchases, stock (rolled back)
 ```
 
 ## 6. NFRS / NAS Chart of Accounts (seed)
@@ -138,18 +153,22 @@ scripts/verify-phase1.ts    checks for Phase 1 invariants
 Bank accounts (e.g. Nabil, NIC Asia, Global IME, eSewa/Fonepay settlement) are created
 under 1020 in Phase 2 with `isBank = true`.
 
-## 7. Posting Rules (Phase 3 target — keep the COA consistent)
+## 7. Posting Rules (implemented in Phase 3, keep the COA consistent)
 
-- POS cash/QR sale: Dr Cash in Till or Bank account, Dr Discount Allowed (4200) if any;
-  Cr Service Revenue (4000) / Retail Product Sales (4100). For retail products also
-  Dr COGS (5000), Cr Inventory - Retail Stock (1200) at weighted average cost.
-- POS credit sale: Dr Accounts Receivable (1100, party = customer); same revenue and COGS lines.
-- Due collection: Dr Cash/Bank, Cr Accounts Receivable (party = customer).
-- Vendor purchase: Dr Inventory (1200/1210) or expense, Cr Cash/Bank or Accounts Payable (2000, party = vendor).
-- Vendor payment: Dr Accounts Payable (2000, party = vendor), Cr Cash/Bank.
+- POS sale (`SALES` voucher, `INV-<bsYear>-NNNN`): Dr Cash in Till (cash part), Dr each
+  bank ledger (bank/QR part), Dr Accounts Receivable 1100 (credit part, party = customer),
+  Dr Discount Allowed 4200 for a bill-level discount; Cr Service Revenue 4000 (services) and
+  Cr Retail Product Sales 4100 (products) at gross line value. Retail products also
+  Dr COGS - Retail 5000, Cr Inventory - Retail Stock 1200 at weighted average cost.
+- Due collection (`RECEIPT`): Dr Cash in Till or Bank, Cr Accounts Receivable 1100 (party = customer).
+- Purchase (`PURCHASE`): Dr Inventory - Retail 1200 (products) / Inventory - Consumables 1210
+  (salon consumables) at line value, Cr Cash in Till, Bank or Accounts Payable 2000 (party = vendor).
+- Vendor payment (`PAYMENT`): Dr Accounts Payable 2000 (party = vendor), Cr Cash in Till or Bank.
+- Stock adjustment (`STOCK_ADJUSTMENT`): Dr Direct Salon Consumables Used 5100 (consumables)
+  or COGS - Retail 5000 (products) at weighted average cost, Cr the matching inventory account.
 - Contra: Dr Bank, Cr Cash in Till (or reverse).
-- Stock adjustment / salon consumption: Dr Direct Salon Consumables Used (5100) or loss expense, Cr Inventory.
 - Till over/short: post to 6060 Cash Over/Short.
+- VAT/TDS calculation is not implemented yet (only account 2200 exists).
 
 ## 8. Phase 2 masters & till
 
@@ -182,7 +201,48 @@ Models added: `BankAccount` (1:1 ledger under 1020, codes 1021–1099), `Custome
 - **Phase 3 hook:** add sales-side movements as `CASH_SALE` / `DUE_COLLECTION` / `REFUND`
   rows on `TillMovement` so the existing expected-cash formula includes them.
 
-## 9. PWA notes
+## 9. Phase 3 sales, dues, purchases & stock
+
+Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePayment`,
+`DueReceipt`, `Purchase`, `PurchaseLine`, `VendorPayment`, `StockAdjustment`. `Item` gained
+`stockQtyMilli` and `avgCostPaisa`. Every service function takes the caller's Prisma `tx`.
+
+- **Posting engine:** `postVoucher()` is the only voucher write path (balanced lines, dual
+dates, per-type/FY numbering, audit). `reverseVoucher()` swaps debit and credit lines,
+posts a `REVERSAL` voucher, marks the original `REVERSED` and links `reversedById`; double
+reversal and reversing a reversal are rejected. Reversal has no UI yet (Phase 4).
+- **Weighted average cost:** `qtyValuePaisa()` and `nextWeightedAverage()` use integer
+  BigInt math with round-half-up. A purchase updates stock and average cost line by line;
+  a sale values COGS at the current average cost and decrements retail stock.
+- **POS (cashier or admin):** services sell in whole quantities with no stock; only
+  `RETAIL_PRODUCT` items keep stock and can be sold; salon consumables cannot be sold at
+  the counter. Bill-level discount only. Payments are CASH, BANK (per bank/QR ledger) or
+  CREDIT and must add up to the bill total exactly (no change/tendered handling). Credit
+  needs a customer; a customer credit limit above 0 is enforced, 0 means no limit. Cash
+  sales add a `CASH_SALE` till movement. An open till is required for every sale.
+  Checkout redirects to `/receipt/<saleId>?print=1`.
+- **Receipts:** `/receipt/[id]?size=80|a4&print=1` is outside the app shell and requires
+  login. Default is 80mm thermal with `@page { size: 80mm auto }`; A4 uses 3mm/12mm margins
+  and `size: A4`. Shows shop profile, dual dates, items, payments with bank names, and the
+  customer's remaining due from AR lines. The client toolbar can reprint and switch size.
+- **Due collection:** `collectCustomerDue()` posts a `RECEIPT` voucher for a partial or
+  full due. Cash needs an open till and adds a `DUE_COLLECTION` movement; bank needs an
+  active bank account. Over-collection is rejected. `/dues` lists dues from AR lines.
+- **Purchases:** `createPurchase()` takes a vendor, optional supplier bill no., purchase AD
+  date, payment mode CREDIT / CASH / BANK, and product or consumable lines with quantity
+  and unit cost. Credit credits Accounts Payable (vendor); cash needs an open till and adds
+  a `CASH_OUT` movement; bank credits the bank ledger. `/purchases` lists bills,
+  `/purchases/new` is the entry form.
+- **Vendor payments:** `payVendor()` posts a `PAYMENT` voucher for a partial or full
+  payable by bank or cash (cash adds `CASH_OUT`, needs open till). Over-payment is rejected.
+- **Stock adjustments:** `adjustStock()` supports `WASTAGE`, `EXPIRED`, `INTERNAL_USE`,
+  `OTHER`; value is quantity at weighted average cost, requires cost > 0, and rejects more
+  than stock on hand or service items.
+- **Inventory page:** stock on hand, average cost, stock value, low-stock alert against
+  `reorderLevelMilli`, adjustment form and recent adjustments.
+- **Not included yet:** VAT/TDS calculation, credit/debit notes, purchase returns, reversal UI.
+
+## 10. PWA notes
 
 - The service worker registers only in a secure context (HTTPS or `http://localhost`).
   Browsers block service workers and "Install app" on plain `http://<lan-ip>` addresses.
@@ -190,7 +250,7 @@ Models added: `BankAccount` (1:1 ledger under 1020, codes 1021–1099), `Custome
   offline shell on other devices, serve the app over HTTPS on the LAN.
 - Bump `CACHE_VERSION` in `public/sw.js` when shell files change.
 
-## 10. Phase Status
+## 11. Phase Status
 
 - [x] **Phase 1 — Foundation, COA & PWA** (done)
   Next.js 16 + TS + Tailwind, Prisma SQLite with WAL, dual AD/BS helper, NFRS COA seeder,
@@ -201,15 +261,16 @@ Models added: `BankAccount` (1:1 ledger under 1020, codes 1021–1099), `Custome
   customer and vendor directories, item masters (SERVICE / RETAIL_PRODUCT /
   SALON_CONSUMABLE), till open with denomination counter, cash in/out posting vouchers,
   close with expected/actual/over-short and TILL_CLOSE voucher, `scripts/verify-phase2.ts`.
-- [ ] **Phase 3 — POS Billing, Purchases & Double-Entry Engine** (not started)
-  Atomic journal posting service, POS with split payments and multi-bank QR, 80mm thermal
-  and A4 print views, customer due collection and ledger, purchase entry with weighted
-  average cost, vendor payments.
+- [x] **Phase 3 — POS Billing, Purchases & Double-Entry Engine** (done)
+  Atomic posting engine with voucher numbering and reversal, POS billing with cash, bank/QR,
+  credit and split payments, 80mm thermal and A4 receipt print views, customer due
+  collection, purchase entry with weighted average cost, vendor payment vouchers, stock
+  adjustments and inventory view, `scripts/verify-phase3.ts`.
 - [ ] **Phase 4 — NFRS/NAS Reports & Backups** (not started)
   Day book, general ledger, trial balance, trading account, P&L, balance sheet, cash flow,
   aging and MIS reports, CSV/PDF export, SQLite backup and restore.
 
-## 11. Change Log
+## 12. Change Log
 
 - Phase 1: created project, Prisma schema (User, CompanyProfile, Account, Voucher, VoucherLine,
   AuditLog), WAL setup, date/money helpers, COA seed, PIN auth + proxy, dashboard + COA pages,
@@ -223,3 +284,9 @@ Models added: `BankAccount` (1:1 ledger under 1020, codes 1021–1099), `Custome
   TillMovement), posting service with voucher numbering, till service and UI, master pages
   with add/edit forms, dashboard and sidebar updates, Phase 2 rollback verification script.
   Fixed a wrong-path write that overwrote `src/lib/dates.ts`; restored it before commit.
+- Phase 3: migration `phase3_sales_purchases` (sales, payments, due receipts, purchases,
+  vendor payments, stock adjustments; stock and WAC fields on Item), posting engine helpers
+  (`inventory.ts`, `parties.ts`, `reverseVoucher`), sales/dues/purchases services, POS
+  terminal, sales list, 80mm/A4 receipt with auto-print, dues, purchase entry, vendor
+  payments and inventory pages, sidebar and dashboard updates, Phase 3 rollback
+  verification script; `npm run check` now runs all three phase scripts.
