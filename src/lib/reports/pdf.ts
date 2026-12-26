@@ -146,7 +146,7 @@ export function documentToPdf(doc: ReportDocument): Uint8Array {
     });
     const sum = natural.reduce((a, b) => a + b, 0);
     // When the table is too wide, keep short columns (dates, voucher numbers,
-    // amounts) at full width and shrink only the long text columns.
+    // amounts) at full width and shrink only the long text columns, down to 60pt each.
     let widths: number[];
     const shortLimit = 100;
     const longCount = natural.filter((w) => w > shortLimit).length;
@@ -155,7 +155,7 @@ export function documentToPdf(doc: ReportDocument): Uint8Array {
     const remaining = CONTENT_W - shortSum;
     if (sum <= CONTENT_W) {
       widths = natural.map((w) => (w / sum) * CONTENT_W);
-    } else if (longCount > 0 && remaining >= longCount * 70) {
+    } else if (longCount > 0 && remaining >= longCount * 60) {
       widths = natural.map((w) => (w > shortLimit ? (w * remaining) / longSum : w));
     } else {
       widths = natural.map((w) => (w / sum) * CONTENT_W);

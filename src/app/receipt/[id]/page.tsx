@@ -31,7 +31,13 @@ export default async function ReceiptPage({
       cashier: { select: { name: true } },
       items: true,
       payments: { include: { bankAccount: { select: { name: true } } } },
-      voucher: { select: { voucherNo: true } },
+      voucher: {
+        select: {
+          voucherNo: true,
+          status: true,
+          reversedBy: { select: { voucherNo: true } },
+        },
+      },
     },
   });
   if (!sale) notFound();
@@ -64,6 +70,7 @@ export default async function ReceiptPage({
     .rcpt.a4 .shop-meta { font-size: 12px; }
     .rcpt .doc-title { text-align: center; font-weight: 700; margin: 8px 0 5px; text-transform: uppercase; letter-spacing: .1em; font-size: 12px; }
     .rcpt.a4 .doc-title { font-size: 14px; }
+    .rcpt .rev-banner { margin: 6px 0 2px; border: 2px solid #b91c1c; color: #b91c1c; text-align: center; font-weight: 700; letter-spacing: .08em; padding: 4px 6px; font-size: 12px; }
     .rcpt .row { display: flex; justify-content: space-between; gap: 10px; }
     .rcpt .row span:last-child { text-align: right; }
     .rcpt .sep { border-top: 1px dashed #444; margin: 6px 0; }
@@ -105,6 +112,11 @@ export default async function ReceiptPage({
         </div>
 
         <div className="doc-title">Invoice</div>
+        {sale.voucher.status === "REVERSED" ? (
+          <div className="rev-banner">
+            REVERSED{sale.voucher.reversedBy ? ` by ${sale.voucher.reversedBy.voucherNo}` : ""}
+          </div>
+        ) : null}
 
         <div className="row"><span>Bill No.</span><span>{sale.invoiceNo}</span></div>
         <div className="row"><span>AD Date</span><span>{formatAdReadable(sale.adDate)}</span></div>

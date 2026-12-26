@@ -45,3 +45,5 @@ Open `http://<shop-pc-ip>:3000` from any device on the same Wi-Fi. In Edge or Ch
 - Phase 3 — POS billing, purchases and double-entry engine: done
 - Phase 4 — NFRS/NAS reports and backups: done (day book, general ledger, trial balance,
   trading, P&L, balance sheet, cash flow, aging, MIS; CSV/PDF export; backup and restore)
+- Voucher reversal: done (admin-only screen to reverse posted vouchers; stock, average cost and
+  till entries are corrected; original and reversal vouchers both stay in reports and net to zero)

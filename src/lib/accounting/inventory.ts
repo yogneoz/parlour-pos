@@ -22,6 +22,20 @@ export function qtyValuePaisa(qtyMilli: number, unitCostPaisa: number): number {
 }
 
 /**
+ * Average cost per whole unit for a stock value and quantity (round half up).
+ * Used when a purchase reversal restates the average cost of the remaining stock.
+ */
+export function averageCostFromValue(valuePaisa: number, qtyMilli: number): number {
+  if (!Number.isInteger(qtyMilli) || qtyMilli <= 0) {
+    throw new Error("Quantity must be greater than zero.");
+  }
+  if (!Number.isInteger(valuePaisa) || valuePaisa < 0) throw new Error("Invalid stock value.");
+  const avg = Number(divRound(BigInt(valuePaisa) * THOUSAND, BigInt(qtyMilli)));
+  if (avg > MAX_PAISA) throw new Error("Average cost is too large.");
+  return avg;
+}
+
+/**
  * New stock quantity and weighted average cost after a purchase.
  * newAvg = (old stock value + purchase value) / (old qty + purchased qty)
  */

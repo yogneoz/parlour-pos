@@ -32,6 +32,7 @@ export default async function PurchasesPage({
       vendor: { select: { name: true } },
       bankAccount: { select: { name: true } },
       createdBy: { select: { name: true } },
+      voucher: { select: { status: true } },
       _count: { select: { lines: true } },
     },
   });
@@ -91,7 +92,14 @@ export default async function PurchasesPage({
                 <tbody>
                   {purchases.map((p) => (
                     <tr key={p.id} className="border-t last:border-b-0">
-                      <td className="whitespace-nowrap px-4 py-2 font-mono text-xs font-semibold">{p.purchaseNo}</td>
+                      <td className="whitespace-nowrap px-4 py-2 font-mono text-xs font-semibold">
+                        {p.purchaseNo}
+                        {p.voucher.status === "REVERSED" ? (
+                          <Badge variant="muted" className="ml-2 align-middle">
+                            Reversed
+                          </Badge>
+                        ) : null}
+                      </td>
                       <td className="hidden px-4 py-2 text-xs text-muted-foreground md:table-cell">
                         {p.supplierBillNo || "—"}
                       </td>

@@ -42,6 +42,13 @@ function sum(rows: BalanceRow[]): number {
   return rows.reduce((acc, r) => acc + r.periodNormal, 0);
 }
 
+/** Status text for reports: Reversal for a reversal voucher, Reversed for the original it cancels. */
+function voucherStatusLabel(v: { type: string; status: string }): string {
+  if (v.type === "REVERSAL") return "Reversal";
+  if (v.status === "REVERSED") return "Reversed";
+  return "Posted";
+}
+
 // ---------------------------------------------------------------------------
 // Day book
 // ---------------------------------------------------------------------------
@@ -73,6 +80,7 @@ export async function buildDayBook(db: Tx, period: ReportPeriod): Promise<Report
         `${l.account.code} ${l.account.name}`,
         l.debitPaisa > 0 ? fmt(l.debitPaisa) : "",
         l.creditPaisa > 0 ? fmt(l.creditPaisa) : "",
+        index === 0 ? voucherStatusLabel(v) : "",
       ]);
     });
   }
@@ -92,15 +100,16 @@ export async function buildDayBook(db: Tx, period: ReportPeriod): Promise<Report
           { label: "Ledger" },
           { label: "Debit", align: "right" },
           { label: "Credit", align: "right" },
+          { label: "Status" },
         ],
         rows,
-        footer: rows.length ? [["", "", "", "", "Total", fmt(totalDr), fmt(totalCr)]] : undefined,
+        footer: rows.length ? [["", "", "", "", "Total", fmt(totalDr), fmt(totalCr), ""]] : undefined,
         emptyText: "No vouchers were posted in this period.",
       },
       {
         kind: "note",
         text: rows.length
-          ? `${vouchers.length} voucher(s) listed. Total debit ${fmt(totalDr)} equals total credit ${fmt(totalCr)}.`
+          ? `${vouchers.length} voucher(s) listed. Total debit ${fmt(totalDr)} equals total credit ${fmt(totalCr)}. Reversed vouchers and their reversal vouchers are both listed and net to zero.`
           : "Post a sale, purchase, receipt or payment to see entries here.",
       },
     ],
@@ -130,7 +139,9 @@ export async function buildGeneralLedger(
         { voucher: { voucherNo: "asc" } },
         { createdAt: "asc" },
       ],
-      include: { voucher: { select: { voucherNo: true, type: true, narration: true, bsDate: true } } },
+      include: {
+        voucher: { select: { voucherNo: true, type: true, status: true, narration: true, bsDate: true } },
+      },
     }),
   ]);
 
@@ -158,7 +169,9 @@ export async function buildGeneralLedger(
     rows.push([
       formatBsReadable(l.voucher.bsDate),
       l.voucher.voucherNo,
-      voucherTypeLabel(l.voucher.type),
+      l.voucher.status === "REVERSED"
+        ? `${voucherTypeLabel(l.voucher.type)} (reversed)`
+        : voucherTypeLabel(l.voucher.type),
       l.narration || l.voucher.narration || "—",
       l.debitPaisa > 0 ? fmt(l.debitPaisa) : "",
       l.creditPaisa > 0 ? fmt(l.creditPaisa) : "",
@@ -190,7 +203,8 @@ export async function buildGeneralLedger(
         text:
           `${lines.length} ledger line(s) in this period. Balance is on the account's normal side ` +
           `(${account.normalBalance === "DEBIT" ? "debit" : "credit"}). ` +
-          "Opening balance includes the account's opening balance and all entries before the period.",
+          "Opening balance includes the account's opening balance and all entries before the period. " +
+          "Reversed vouchers and their reversal vouchers are both listed and net to zero.",
       },
     ],
   };
@@ -555,9 +569,11 @@ export async function buildCashFlow(db: Tx, period: ReportPeriod): Promise<Repor
       }
     }
     if (cashDelta === 0) continue; // internal cash/bank transfers net to zero
+    const statusSuffix =
+      v.status === "REVERSED" ? " (reversed)" : v.type === "REVERSAL" ? " (reversal)" : "";
     const row: CashFlowRow = {
       date: formatBsReadable(v.bsDate),
-      voucher: v.voucherNo,
+      voucher: `${v.voucherNo}${statusSuffix}`,
       description: v.narration || voucherTypeLabel(v.type),
       amount: cashDelta,
     };
@@ -622,7 +638,7 @@ export async function buildCashFlow(db: Tx, period: ReportPeriod): Promise<Repor
       {
         kind: "note",
         text:
-          "Direct method: cash and bank lines are grouped by voucher. Transfers between cash and bank accounts net to zero and are excluded. " +
+          "Direct method: cash and bank lines are grouped by voucher. Transfers between cash and bank accounts net to zero and are excluded. Reversed vouchers and their reversals are listed separately and net to zero. " +
           (closing === closingLedger
             ? "Closing balance agrees with the cash and bank ledgers."
             : `Check: the cash and bank ledgers show ${fmt(closingLedger)}.`),
@@ -789,7 +805,10 @@ export async function buildMis(db: Tx, period: ReportPeriod): Promise<ReportDocu
   const [company, sales, balances] = await Promise.all([
     companyName(db),
     db.sale.findMany({
-      where: { adDate: { gte: period.from, lte: period.to } },
+      where: {
+        adDate: { gte: period.from, lte: period.to },
+        voucher: { status: { not: "REVERSED" } },
+      },
       orderBy: [{ adDate: "asc" }, { createdAt: "asc" }],
       include: {
         payments: { include: { bankAccount: { select: { name: true } } } },
@@ -968,7 +987,7 @@ export async function buildMis(db: Tx, period: ReportPeriod): Promise<ReportDocu
       },
       {
         kind: "note",
-        text: "Revenue figures come from POS bills; COGS uses the weighted average cost stored on each bill. Item revenue is before bill-level discounts.",
+        text: "Revenue figures come from POS bills; reversed bills are excluded. COGS comes from the COGS ledger accounts and includes weighted average cost and salon consumables used. Item revenue is before bill-level discounts.",
       },
     ],
   };

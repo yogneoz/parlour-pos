@@ -39,6 +39,7 @@ export default async function DuesPage({
         customer: { select: { name: true } },
         bankAccount: { select: { name: true } },
         createdBy: { select: { name: true } },
+        voucher: { select: { status: true } },
       },
     }),
   ]);
@@ -176,7 +177,14 @@ export default async function DuesPage({
                 <tbody>
                   {receipts.map((r) => (
                     <tr key={r.id} className="border-t last:border-b-0">
-                      <td className="whitespace-nowrap px-4 py-2 font-mono text-xs">{r.receiptNo}</td>
+                      <td className="whitespace-nowrap px-4 py-2 font-mono text-xs">
+                        {r.receiptNo}
+                        {r.voucher.status === "REVERSED" ? (
+                          <Badge variant="muted" className="ml-2 align-middle">
+                            Reversed
+                          </Badge>
+                        ) : null}
+                      </td>
                       <td className="whitespace-nowrap px-4 py-2 text-xs">{formatBsReadable(r.bsDate)} BS</td>
                       <td className="px-4 py-2 text-xs">{r.customer.name}</td>
                       <td className="px-4 py-2 text-xs">

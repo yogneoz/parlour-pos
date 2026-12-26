@@ -22,6 +22,7 @@ export default async function SalesPage() {
       customer: { select: { name: true } },
       cashier: { select: { name: true } },
       payments: { include: { bankAccount: { select: { name: true } } } },
+      voucher: { select: { status: true } },
     },
   });
 
@@ -48,7 +49,13 @@ export default async function SalesPage() {
             <CardTitle className="text-base">Latest bills</CardTitle>
             <Badge variant="secondary">{sales.length}</Badge>
           </div>
-          <CardDescription>Posted sales cannot be edited. Use a reversal voucher for corrections.</CardDescription>
+          <CardDescription>
+            Posted sales cannot be edited. Use{" "}
+            <Link href="/reversals" className="font-medium text-primary hover:underline">
+              Voucher Reversal
+            </Link>{" "}
+            for corrections.
+          </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
           {sales.length === 0 ? (
@@ -73,7 +80,14 @@ export default async function SalesPage() {
                 <tbody>
                   {sales.map((s) => (
                     <tr key={s.id} className="border-t last:border-b-0">
-                      <td className="whitespace-nowrap px-4 py-2 font-mono text-xs font-semibold">{s.invoiceNo}</td>
+                      <td className="whitespace-nowrap px-4 py-2 font-mono text-xs font-semibold">
+                        {s.invoiceNo}
+                        {s.voucher.status === "REVERSED" ? (
+                          <Badge variant="muted" className="ml-2 align-middle">
+                            Reversed
+                          </Badge>
+                        ) : null}
+                      </td>
                       <td className="whitespace-nowrap px-4 py-2 text-xs">
                         {formatBsReadable(s.bsDate)} BS
                         <span className="block text-[11px] text-muted-foreground">{s.bsFiscalYear}</span>

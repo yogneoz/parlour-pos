@@ -16,6 +16,7 @@ import {
   Settings,
   ShoppingBag,
   Truck,
+  Undo2,
   Users,
   Wallet,
   type LucideIcon,
@@ -48,6 +49,7 @@ const SECTIONS: Array<{ title?: string; links: NavLink[] }> = [
     title: "Day & Accounts",
     links: [
       { href: "/till", label: "Till & Day", icon: CreditCard },
+      { href: "/reversals", label: "Voucher Reversal", icon: Undo2 },
       { href: "/accounts", label: "Chart of Accounts", icon: BookOpen },
     ],
   },

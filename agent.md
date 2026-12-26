@@ -58,7 +58,7 @@ npm run db:generate         # prisma generate
 npm run dev                 # dev server on http://0.0.0.0:3000
 npm run build               # production build
 npm run start               # production server on http://0.0.0.0:3000
-npm run check               # Phase 1-3 verification scripts (all roll back their data)
+npm run check               # verification scripts for all phases + reversal (each rolls back its data)
 npm run icons               # regenerate PWA PNG icons
 ```
 
@@ -85,6 +85,7 @@ src/lib/money.ts            paisa parse/format (string math, no floats)
 src/lib/coa.ts              NFRS/NAS Chart of Accounts seed data + type/class rules
 src/lib/accounting/voucher.ts  balance invariant helper
 src/lib/accounting/post.ts  postVoucher() (only write path), reverseVoucher(), voucher numbering, audit()
+src/lib/reversal-service.ts reversePostedVoucher(): reversal ledger + stock / WAC / till side effects
 src/lib/accounting/inventory.ts  qtyValuePaisa, nextWeightedAverage (WAC, integer BigInt math)
 src/lib/accounting/parties.ts    customer / vendor sub-ledger balance from AR / AP lines
 src/lib/till.ts             denominations, movement signs, expected cash formula
@@ -103,6 +104,7 @@ src/proxy.ts                route guard (Next 16 proxy = old middleware)
 src/app/login/              PIN login page
 src/app/(app)/              protected shell: dashboard, chart of accounts, till
 src/app/(app)/till/         open till, cash in/out, close & reconcile
+src/app/(app)/reversals/    Voucher Reversal list + voucher detail (admin only), reversal action
 src/app/(app)/pos/          POS terminal (items, cart, discount, customer, split payments)
 src/app/(app)/sales/        recent sales with receipt links
 src/app/receipt/[id]/       printable receipt (80mm thermal or A4) outside the app shell
@@ -123,6 +125,7 @@ scripts/verify-phase1.ts    checks for Phase 1 invariants
 scripts/verify-phase2.ts    checks for Phase 2 masters & till (rolled back)
 scripts/verify-phase3.ts    checks for Phase 3 posting, POS, dues, purchases, stock (rolled back)
 scripts/verify-phase4.ts    checks for Phase 4 reports, CSV/PDF export and backups
+scripts/verify-reversal.ts  checks for voucher reversal side effects, guards and reports (rolled back)
 ```
 
 ## 6. NFRS / NAS Chart of Accounts (seed)
@@ -216,9 +219,10 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
 `stockQtyMilli` and `avgCostPaisa`. Every service function takes the caller's Prisma `tx`.
 
 - **Posting engine:** `postVoucher()` is the only voucher write path (balanced lines, dual
-dates, per-type/FY numbering, audit). `reverseVoucher()` swaps debit and credit lines,
-posts a `REVERSAL` voucher, marks the original `REVERSED` and links `reversedById`; double
-reversal and reversing a reversal are rejected. Reversal has no UI yet.
+  dates, per-type/FY numbering, audit). `reverseVoucher()` swaps debit and credit lines,
+  posts a `REVERSAL` voucher, marks the original `REVERSED` and links `reversedById`; double
+  reversal and reversing a reversal are rejected. The UI uses `reversePostedVoucher()` in
+  `src/lib/reversal-service.ts`, which also fixes stock, WAC and the till (see §11).
 - **Weighted average cost:** `qtyValuePaisa()` and `nextWeightedAverage()` use integer
   BigInt math with round-half-up. A purchase updates stock and average cost line by line;
   a sale values COGS at the current average cost and decrements retail stock.
@@ -249,8 +253,8 @@ reversal and reversing a reversal are rejected. Reversal has no UI yet.
   `OTHER`; value is quantity at weighted average cost, requires cost > 0, and rejects more
   than stock on hand or service items.
 - **Inventory page:** stock on hand, average cost, stock value, low-stock alert against
-  `reorderLevelMilli`, adjustment form and recent adjustments.
-- **Not included yet:** VAT/TDS calculation, credit/debit notes, purchase returns, reversal UI.
+  `reorderLevelMilli`, adjustment form   and recent adjustments.
+- **Not included yet:** VAT/TDS calculation, credit/debit notes, purchase returns.
 
 ## 10. Phase 4 NFRS/NAS reports & backups
 
@@ -315,11 +319,40 @@ reversal and reversing a reversal are rejected. Reversal has no UI yet.
 - **Settings & Backup UI:** `/settings` is admin only (cashiers are redirected to
   `/?denied=1`). Create backup, list with Download and Restore (with confirm), and upload &
   restore. `/backups` is gitignored.
-- **Not included:** VAT/TDS calculation, credit/debit notes, voucher reversal UI, closing
-  entries (profit is shown as unclosed earnings on the balance sheet) and indirect-method
-  cash flow.
+- **Not included:** VAT/TDS calculation, credit/debit notes, closing entries (profit is
+  shown as unclosed earnings on the balance sheet) and indirect-method cash flow.
 
-## 11. PWA notes
+## 11. Voucher reversal
+
+- **Screen:** `/reversals` (admin only; cashiers are redirected to `/?denied=1`) lists the
+  latest 100 vouchers with a search box (voucher no. or narration) and status badges
+  (Posted, Reversed, Reversal). `/reversals/[id]` shows the voucher, its ledger lines with
+  party names, the linked reversal or original, and the reversal form (reversal AD date
+  defaulting to today, optional reason, confirm dialog). Server action
+  `reverseVoucherAction` requires admin.
+- **Engine:** `reversePostedVoucher()` (`src/lib/reversal-service.ts`) runs in one
+  transaction. It calls `reverseVoucher()` to swap every debit and credit into a REVERSAL
+  voucher, mark the original REVERSED and write the `VOUCHER_REVERSE` audit entry. The
+  narration is `Reversal of <voucherNo>`, plus ` - <reason>` when a reason is given.
+- **Side effects:** sale reversal puts retail product quantities back into stock and adds a
+  `REFUND` till movement for the cash part; purchase reversal takes the purchased quantity
+  out of stock (rejected when stock on hand is lower), restates the weighted average cost
+  with round-half-up BigInt math (0 when stock reaches 0) and adds a `CASH_IN` till
+  movement for a cash purchase; stock adjustment reversal puts the quantity back. Till
+  movements are posted to the currently OPEN session, so a voucher that moved cash needs an
+  open till. Vouchers with no till movement reverse without one.
+- **Guards:** double reversal, reversing a reversal, and reversing a `TILL_CLOSE` voucher
+  are rejected. The only change to a posted voucher is its `REVERSED` status and link.
+- **Reports:** all posted voucher lines stay in reports, so the original and the reversal
+  both appear and net to zero. Day book adds a Status column (Posted / Reversed / Reversal);
+  general ledger shows `Sales (reversed)` and `Reversal` in the Type column; cash flow adds
+  `(reversed)` / `(reversal)` to the voucher number; their notes say reversals are both
+  listed and net to zero. MIS excludes reversed bills. The receipt prints a REVERSED banner
+  with the reversal voucher number; sales, purchases and due receipt lists show a Reversed
+  badge. `scripts/verify-reversal.ts` checks the side effects, guards and reports inside a
+  rolled-back transaction.
+
+## 12. PWA notes
 
 - The service worker registers only in a secure context (HTTPS or `http://localhost`).
   Browsers block service workers and "Install app" on plain `http://<lan-ip>` addresses.
@@ -327,7 +360,7 @@ reversal and reversing a reversal are rejected. Reversal has no UI yet.
   offline shell on other devices, serve the app over HTTPS on the LAN.
 - Bump `CACHE_VERSION` in `public/sw.js` when shell files change.
 
-## 12. Phase Status
+## 13. Phase Status
 
 - [x] **Phase 1 — Foundation, COA & PWA** (done)
   Next.js 16 + TS + Tailwind, Prisma SQLite with WAL, dual AD/BS helper, NFRS COA seeder,
@@ -349,8 +382,13 @@ reversal and reversing a reversal are rejected. Reversal has no UI yet.
   period filter, CSV and dependency-free PDF export plus A4 print sheet, SQLite backup with
   VACUUM INTO, download, validated restore from a listed file or upload with a safety copy,
   admin-only Settings & Backup page, `scripts/verify-phase4.ts`.
+- [x] **Voucher reversal** (done)
+  Admin-only Voucher Reversal screen (list with search + voucher detail), `reversePostedVoucher`
+  with stock, weighted average cost and till corrections, `REVERSAL` voucher linked to the
+  original, report status columns/markers (day book, general ledger, cash flow, MIS, receipt
+  banner, list badges), `scripts/verify-reversal.ts`.
 
-## 13. Change Log
+## 14. Change Log
 
 - Phase 1: created project, Prisma schema (User, CompanyProfile, Account, Voucher, VoucherLine,
   AuditLog), WAL setup, date/money helpers, COA seed, PIN auth + proxy, dashboard + COA pages,
@@ -379,3 +417,8 @@ reversal and reversing a reversal are rejected. Reversal has no UI yet.
   sidebar and dashboard links, 50 MB server-action body limit, Phase 4 verification script
   (report totals, CSV/PDF structure, backup create/validate/restore round-trip, rollback
   safety); `npm run check` now runs all four phase scripts.
+- Voucher reversal: `src/lib/reversal-service.ts` (`reversePostedVoucher`, `isReversibleVoucher`),
+  `averageCostFromValue` helper, `/reversals` list, `/reversals/[id]` detail with reversal form
+  and server action, sidebar link, report status markers (day book Status column, general
+  ledger `(reversed)`, cash flow suffixes, MIS excludes reversed bills), REVERSED receipt
+  banner and list badges, `scripts/verify-reversal.ts` added to `npm run check`.
