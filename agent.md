@@ -95,6 +95,9 @@ src/lib/dues-service.ts     collectCustomerDue (Receipt voucher)
 src/lib/purchases-service.ts  createPurchase (WAC), payVendor, adjustStock
 src/lib/quantity.ts         quantities as integer milli-units (qty x 1000)
 src/lib/forms.ts            server-action form field parsers + ActionState
+src/lib/reports/            report document model, period, balances, builders, CSV + PDF writer
+src/lib/backup-service.ts   SQLite VACUUM INTO backup, validation, restore with safety copy
+src/components/reports/     period filter, report toolbar, print button, printable sheet
 src/lib/auth/               password hash, session token, current user, server actions
 src/proxy.ts                route guard (Next 16 proxy = old middleware)
 src/app/login/              PIN login page
@@ -108,6 +111,10 @@ src/app/(app)/purchases/    purchase bills list + new purchase entry
 src/app/(app)/vendor-payments/  vendor payables + payment vouchers
 src/app/(app)/inventory/    stock on hand at WAC + stock adjustments
 src/app/(app)/masters/      banks, customers, vendors, items (list + ?edit= form)
+src/app/(app)/reports/      report hub + /reports/[slug] viewer (all 9 reports)
+src/app/api/reports/        GET /api/reports/[slug]/export (CSV or PDF)
+src/app/(app)/settings/     Settings & Backup page (admin) + backup server actions
+src/app/api/backups/        GET /api/backups/[name] backup download (admin)
 public/manifest.json        PWA manifest
 public/sw.js                service worker (shell cache, offline fallback)
 public/offline.html         offline fallback page
@@ -115,6 +122,7 @@ scripts/generate-icons.mjs  writes public/icons/*.png (no external deps)
 scripts/verify-phase1.ts    checks for Phase 1 invariants
 scripts/verify-phase2.ts    checks for Phase 2 masters & till (rolled back)
 scripts/verify-phase3.ts    checks for Phase 3 posting, POS, dues, purchases, stock (rolled back)
+scripts/verify-phase4.ts    checks for Phase 4 reports, CSV/PDF export and backups
 ```
 
 ## 6. NFRS / NAS Chart of Accounts (seed)
@@ -210,7 +218,7 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
 - **Posting engine:** `postVoucher()` is the only voucher write path (balanced lines, dual
 dates, per-type/FY numbering, audit). `reverseVoucher()` swaps debit and credit lines,
 posts a `REVERSAL` voucher, marks the original `REVERSED` and links `reversedById`; double
-reversal and reversing a reversal are rejected. Reversal has no UI yet (Phase 4).
+reversal and reversing a reversal are rejected. Reversal has no UI yet.
 - **Weighted average cost:** `qtyValuePaisa()` and `nextWeightedAverage()` use integer
   BigInt math with round-half-up. A purchase updates stock and average cost line by line;
   a sale values COGS at the current average cost and decrements retail stock.
@@ -244,7 +252,74 @@ reversal and reversing a reversal are rejected. Reversal has no UI yet (Phase 4)
   `reorderLevelMilli`, adjustment form and recent adjustments.
 - **Not included yet:** VAT/TDS calculation, credit/debit notes, purchase returns, reversal UI.
 
-## 10. PWA notes
+## 10. Phase 4 NFRS/NAS reports & backups
+
+- **Report model:** every report is built as a `ReportDocument` (`src/lib/reports/types.ts`:
+  title, subtitle, meta lines, and blocks of heading / lines / table / note). The HTML
+  sheet, CSV export and PDF export all render the same document, so the figures never differ.
+  Money is integer paisa; percentages use BigInt display math (`percentText`).
+- **Periods:** `resolvePeriod()` reads `fy` (BS fiscal year like `2083/84`), `fy=all`
+  (all time from 2000-01-01 AD to today), or a custom AD range (`fy=custom` plus `from` and
+  `to`, or `from`+`to` alone). Invalid or reversed dates fall back to the current fiscal
+  year. Default is the current BS fiscal year. Balance-type reports are cumulative as of the
+  period end (`adDate <= to`); trading, P&L, cash flow and MIS use period movements. All
+  posted voucher lines are included, so reversed originals and their reversals net to zero.
+- **Balances:** `loadBalances()` returns opening, period and cumulative debit/credit nets
+  for each ledger account (opening balance + lines before the period; groups excluded).
+- **Reports** (`src/lib/reports/builders.ts`, registry slugs):
+  - `day-book` — every voucher in the period with ledger lines, footer debit/credit totals.
+  - `general-ledger` — one ledger account (`accountId`): opening balance, lines with running
+    normal-side balance, closing balance. Default is the first account with postings.
+  - `trial-balance` — closing debit/credit balances as of the period end with a balance check.
+  - `trading-account` — sales accounts, less discount allowed (contra-revenue), net sales,
+    COGS accounts, gross profit and GP margin.
+  - `profit-loss` — trading summary, other income, operating expenses, net profit, margin.
+  - `balance-sheet` — assets grouped current / non-current / contra, liabilities current /
+    non-current, equity accounts plus unclosed profit/(loss) (income, COGS and expense
+    accounts are not closed), balance check line and note.
+  - `cash-flow` — direct method. Cash and bank accounts are those flagged isCash / isBank /
+    isTill. Each voucher's net cash change is classified as investing (counter account is a
+    non-current asset), financing (equity or non-current liability counter account) or
+    operating (all other). Internal cash/bank transfers with zero net change are skipped.
+    Opening cash+bank + net change = closing, checked against the ledgers.
+  - `aging` — FIFO settlement per party from AR lines (account 1100, CUSTOMER) and AP lines
+    (account 2000, VENDOR). Receipts and payments settle the oldest invoice first. Buckets
+    0-30 / 31-60 / 61-90 / 90+ days from the invoice voucher date, as of the period end but
+    never later than today (a current fiscal year ends in the future).
+  - `mis` — key figures (bills, gross sales, discounts, net sales, ledger COGS, gross profit,
+    other income, expenses, net profit, margins, average bill) matching the P&L; sales by BS
+    day, payment mix from SalePayment, category split (service vs retail product revenue),
+    top 10 items by revenue, and operating expense breakdown.
+- **Export:** `/api/reports/[slug]/export?format=csv|pdf&fy|from|to[&accountId]` requires a
+  signed-in user (401 text otherwise; `/api/` is exempt from the proxy redirect so route
+  handlers return 401/403 themselves). CSV has a UTF-8 BOM and CRLF line endings. The PDF
+  writer (`src/lib/reports/pdf.ts`) is dependency-free PDF 1.4 on A4 with built-in
+  Helvetica, repeating table headers, page numbers and a valid xref table; non-ASCII
+  characters are mapped to WinAnsi-safe text. The report page also has a Print button; the
+  sheet uses `@page { size: A4; margin: 14mm }` in print.
+- **Backup:** `src/lib/backup-service.ts` writes consistent snapshots with
+  `VACUUM INTO 'backups/parlour-<nepal timestamp>.db'`, lists files, downloads
+  (`/api/backups/[name]`, admin only, strict file-name check) and validates a candidate by
+  opening it with a temporary Prisma client: SQLite header, `PRAGMA integrity_check` = ok,
+  required tables present, then table counts.
+- **Restore:** validates the backup, saves a safety copy `pre-restore-<nepal timestamp>.db`
+  with VACUUM INTO, disconnects Prisma, removes the `-wal` / `-shm` / `-journal` sidecars,
+  copies the backup over `prisma/parlour.db`, reconnects, re-applies
+  `journal_mode = WAL`, `busy_timeout = 5000`, `synchronous = NORMAL` and writes a
+  `BACKUP_RESTORE` audit entry. On error the safety copy is copied back. The Prisma client is
+  a single `globalThis` singleton in every environment (Next can load the module in more than
+  one server bundle) and sidecar deletion retries for a few seconds because Windows can keep
+  the file handle briefly after disconnect. Uploads (max 50 MB)
+  are stored in `backups/` as `uploaded-<timestamp>.db` and validated before restore;
+  `next.config.ts` sets `experimental.serverActions.bodySizeLimit = "50mb"`.
+- **Settings & Backup UI:** `/settings` is admin only (cashiers are redirected to
+  `/?denied=1`). Create backup, list with Download and Restore (with confirm), and upload &
+  restore. `/backups` is gitignored.
+- **Not included:** VAT/TDS calculation, credit/debit notes, voucher reversal UI, closing
+  entries (profit is shown as unclosed earnings on the balance sheet) and indirect-method
+  cash flow.
+
+## 11. PWA notes
 
 - The service worker registers only in a secure context (HTTPS or `http://localhost`).
   Browsers block service workers and "Install app" on plain `http://<lan-ip>` addresses.
@@ -252,7 +327,7 @@ reversal and reversing a reversal are rejected. Reversal has no UI yet (Phase 4)
   offline shell on other devices, serve the app over HTTPS on the LAN.
 - Bump `CACHE_VERSION` in `public/sw.js` when shell files change.
 
-## 11. Phase Status
+## 12. Phase Status
 
 - [x] **Phase 1 — Foundation, COA & PWA** (done)
   Next.js 16 + TS + Tailwind, Prisma SQLite with WAL, dual AD/BS helper, NFRS COA seeder,
@@ -268,11 +343,14 @@ reversal and reversing a reversal are rejected. Reversal has no UI yet (Phase 4)
   credit and split payments, 80mm thermal and A4 receipt print views, customer due
   collection, purchase entry with weighted average cost, vendor payment vouchers, stock
   adjustments and inventory view, `scripts/verify-phase3.ts`.
-- [ ] **Phase 4 — NFRS/NAS Reports & Backups** (not started)
+- [x] **Phase 4 — NFRS/NAS Reports & Backups** (done)
   Day book, general ledger, trial balance, trading account, P&L, balance sheet, cash flow,
-  aging and MIS reports, CSV/PDF export, SQLite backup and restore.
+  aging and MIS reports from one ReportDocument model, BS fiscal year / all-time / custom AD
+  period filter, CSV and dependency-free PDF export plus A4 print sheet, SQLite backup with
+  VACUUM INTO, download, validated restore from a listed file or upload with a safety copy,
+  admin-only Settings & Backup page, `scripts/verify-phase4.ts`.
 
-## 12. Change Log
+## 13. Change Log
 
 - Phase 1: created project, Prisma schema (User, CompanyProfile, Account, Voucher, VoucherLine,
   AuditLog), WAL setup, date/money helpers, COA seed, PIN auth + proxy, dashboard + COA pages,
@@ -295,3 +373,9 @@ reversal and reversing a reversal are rejected. Reversal has no UI yet (Phase 4)
 - Phase 3 browser smoke test: fixed the 80mm receipt layout (item table columns collided;
   now item name with quantity × rate under it and the amount at the right) and the thermal
   page size (`size: 80mm auto` is invalid CSS and Chrome dropped it; now `size: 80mm 297mm`).
+- Phase 4: report core (`src/lib/reports/`: types, period, balances, builders, CSV, PDF
+  writer), backup/restore service (`src/lib/backup-service.ts`), report hub and viewer pages,
+  report export API, Settings & Backup page with server actions and backup download API,
+  sidebar and dashboard links, 50 MB server-action body limit, Phase 4 verification script
+  (report totals, CSV/PDF structure, backup create/validate/restore round-trip, rollback
+  safety); `npm run check` now runs all four phase scripts.

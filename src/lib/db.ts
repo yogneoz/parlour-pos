@@ -11,9 +11,10 @@ export const prisma =
     log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
   });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
-}
+// Cache on globalThis in every environment. Next.js can evaluate this module in more
+// than one server bundle; one client per process keeps SQLite connections (and the WAL
+// sidecar files) under control, which restore needs when it swaps the database file.
+globalForPrisma.prisma = prisma;
 
 /**
  * Enable SQLite WAL mode and a busy timeout for safe concurrent LAN access.

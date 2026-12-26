@@ -60,11 +60,13 @@ const SECTIONS: Array<{ title?: string; links: NavLink[] }> = [
       { href: "/masters/banks", label: "Bank Accounts", icon: Landmark },
     ],
   },
-];
-
-const UPCOMING = [
-  { label: "Reports", icon: FileBarChart },
-  { label: "Settings & Backup", icon: Settings },
+  {
+    title: "Reports & Backup",
+    links: [
+      { href: "/reports", label: "Reports", icon: FileBarChart },
+      { href: "/settings", label: "Settings & Backup", icon: Settings },
+    ],
+  },
 ];
 
 export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
@@ -108,27 +110,6 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           })}
         </div>
       ))}
-
-      <p className="mt-5 px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
-        Next phases
-      </p>
-      {UPCOMING.map((link) => {
-        const Icon = link.icon;
-        return (
-          <span
-            key={link.label}
-            className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-muted-foreground/60"
-          >
-            <span className="flex items-center gap-3">
-              <Icon className="h-4 w-4 shrink-0" />
-              {link.label}
-            </span>
-            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase">
-              Soon
-            </span>
-          </span>
-        );
-      })}
     </nav>
   );
 }

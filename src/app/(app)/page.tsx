@@ -11,6 +11,7 @@ import {
   HandCoins,
   Package,
   Receipt,
+  Settings,
   ShoppingBag,
   Wallet,
 } from "lucide-react";
@@ -221,6 +222,16 @@ export default async function DashboardPage({
               <Button asChild variant="outline" size="sm" className="justify-start">
                 <Link href="/accounts">
                   <BookOpen className="h-4 w-4" /> Accounts
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="justify-start">
+                <Link href="/reports">
+                  <FileBarChart className="h-4 w-4" /> Reports
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="justify-start">
+                <Link href="/settings">
+                  <Settings className="h-4 w-4" /> Backup
                 </Link>
               </Button>
             </CardContent>

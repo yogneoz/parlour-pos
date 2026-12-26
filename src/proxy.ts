@@ -30,7 +30,8 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Everything except static PWA assets, Next internals and the offline fallback page.
-    "/((?!_next/static|_next/image|icons/|manifest.json|sw.js|offline.html|favicon.ico).*)",
+    // Everything except static PWA assets, Next internals, the offline fallback page and
+    // API routes (route handlers check the session themselves and return 401/403).
+    "/((?!_next/static|_next/image|icons/|manifest.json|sw.js|offline.html|favicon.ico|api/).*)",
   ],
 };
