@@ -56,8 +56,8 @@ export function AppHeader({ companyName, dateLabel, userName, userRole }: Props)
             onClick={() => setOpen(false)}
             aria-hidden
           />
-          <aside className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-card p-4 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
+          <aside className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-card shadow-xl">
+            <div className="flex items-center justify-between border-b px-4 py-3">
               <div className="flex items-center gap-2">
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                   <Sparkles className="h-4 w-4" />
@@ -68,7 +68,7 @@ export function AppHeader({ companyName, dateLabel, userName, userRole }: Props)
                 <X className="h-5 w-5" />
               </Button>
             </div>
-            <SidebarNav onNavigate={() => setOpen(false)} />
+            <SidebarNav variant="drawer" onNavigate={() => setOpen(false)} />
           </aside>
         </div>
       )}

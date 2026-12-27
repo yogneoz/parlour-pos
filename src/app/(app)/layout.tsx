@@ -16,8 +16,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex min-h-screen bg-background">
-      <aside className="no-print sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r bg-card/60 p-4 lg:flex">
-        <div className="mb-6 flex items-center gap-3 px-2">
+      <aside className="no-print sticky top-0 z-20 hidden h-screen w-[var(--sidebar-width)] max-w-[85vw] shrink-0 flex-col border-r bg-card lg:flex">
+        <div className="flex items-center gap-3 px-5 pb-4 pt-5">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-md shadow-rose-900/20">
             <Sparkles className="h-5 w-5" />
           </div>
@@ -26,10 +26,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <p className="text-xs text-muted-foreground">Offline · NFRS/NAS</p>
           </div>
         </div>
-        <div className="flex-1 overflow-y-auto">
-          <SidebarNav />
-        </div>
-        <p className="px-2 pt-4 text-[11px] leading-relaxed text-muted-foreground">
+        <SidebarNav variant="rail" />
+        <p className="border-t px-4 py-3 text-[11px] leading-relaxed text-muted-foreground">
           Local-first. Your data stays on this computer.
         </p>
       </aside>

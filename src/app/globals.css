@@ -22,6 +22,7 @@
   --input: #e2d3d4;
   --ring: #be185d;
   --radius: 0.75rem;
+  --sidebar-width: 288px;
 }
 
 @theme inline {

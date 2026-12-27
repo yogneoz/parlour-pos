@@ -2,7 +2,7 @@
 // No external requests. Bump CACHE_VERSION on release to drop old assets.
 
 const CACHE_PREFIX = "parlour-pos-";
-const CACHE_VERSION = `${CACHE_PREFIX}v2`;
+const CACHE_VERSION = `${CACHE_PREFIX}v3`;
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const ASSET_CACHE = `${CACHE_VERSION}-assets`;
 

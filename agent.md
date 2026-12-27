@@ -119,6 +119,7 @@ src/lib/backup-age.ts       pure backup age text + 24-hour stale flag for the da
 src/components/reports/     period filter, report toolbar, print button, printable sheet
 src/components/statements/  party statement screen view
 src/components/voucher-entry-form.tsx  shared voucher entry form (journal, expense, credit/debit notes)
+src/components/sidebar-nav.tsx  grouped menu with search, expand/collapse, saved width, drag resize and mobile drawer
 src/proxy.ts                route guard (Next 16 proxy = old middleware)
 src/app/login/              PIN login page
 src/app/(app)/              protected shell: dashboard, chart of accounts, till
@@ -681,3 +682,8 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   Staff Commission (11 reports); new `LAN_HTTPS.md` and `scripts/https-proxy.mjs`; new
   `scripts/verify-followups.ts` in `npm run check`; docs updated. Existing live database got
   account 2150 added from the seed (no seed rerun).
+- Sidebar upgrade: grouped menu with sections (Chart of Accounts moved under Masters · Setup),
+  menu search (`/` shortcut, multi-word match, highlighted labels, section captions), one-group
+  and expand-all/collapse-all toggles saved in localStorage, default 288 px rail resizable by
+  drag, double-click reset or arrow/Home/End keys (240-520 px, saved width), and the same
+  controls in the mobile drawer with no resize handle. Bumped `public/sw.js` cache to v3.
