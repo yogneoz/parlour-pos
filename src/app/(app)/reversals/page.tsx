@@ -33,6 +33,9 @@ export default async function ReversalsPage({
     take: 100,
     include: {
       reversedBy: { select: { id: true, voucherNo: true } },
+      tillSession: { select: { id: true } },
+      openingTillSession: { select: { id: true } },
+      handoverTillSession: { select: { id: true } },
     },
   });
 
@@ -71,8 +74,8 @@ export default async function ReversalsPage({
           <CardDescription>
             Latest 100 vouchers. Reverse opens the voucher with its ledger lines. Reversing a sale
             puts retail stock back, reversing a purchase takes stock out (if enough is on hand) and
-            sets the average cost again, and any till cash is reversed in the open till. Till close
-            vouchers cannot be reversed.
+            sets the average cost again, and any till cash is reversed in the open till. Till close,
+            opening float and cash handover vouchers cannot be reversed.
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0">

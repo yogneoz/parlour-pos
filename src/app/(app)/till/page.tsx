@@ -9,6 +9,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
+import { CODES } from "@/lib/coa";
 import { prisma } from "@/lib/db";
 import {
   formatAdReadable,
@@ -67,6 +68,8 @@ export default async function TillPage({
     where: { status: "OPEN" },
     include: {
       openedBy: { select: { name: true } },
+      openingAccount: { select: { code: true, name: true } },
+      openingVoucher: { select: { voucherNo: true } },
       movements: {
         orderBy: { createdAt: "desc" },
         include: {
@@ -81,7 +84,11 @@ export default async function TillPage({
   const closedSession = closed
     ? await prisma.tillSession.findUnique({
         where: { sessionNo: closed },
-        include: { closeVoucher: { select: { voucherNo: true } } },
+        include: {
+          closeVoucher: { select: { voucherNo: true } },
+          closingAccount: { select: { code: true, name: true } },
+          handoverVoucher: { select: { voucherNo: true } },
+        },
       })
     : null;
 
@@ -113,6 +120,11 @@ export default async function TillPage({
   const expected = openSession
     ? expectedCashPaisa(openSession.openingFloatPaisa, openSession.movements)
     : 0;
+  const defaultAccountId =
+    accounts.find((a) => a.code === CODES.PETTY_CASH)?.id ??
+    accounts.find((a) => a.isCash || a.isBank)?.id ??
+    accounts[0]?.id ??
+    "";
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -148,6 +160,11 @@ export default async function TillPage({
               {closedSession.closeVoucher
                 ? ` Voucher ${closedSession.closeVoucher.voucherNo} posted to Cash Over/Short.`
                 : " No over/short voucher was needed."}
+              {closedSession.closingAccount && closedSession.handoverVoucher
+                ? ` Cash ${formatNPR(closedSession.actualCashPaisa ?? 0)} handed over to ${closedSession.closingAccount.name} (voucher ${closedSession.handoverVoucher.voucherNo}).`
+                : (closedSession.actualCashPaisa ?? 0) === 0
+                  ? " No cash was handed over."
+                  : ""}
             </p>
           </div>
         </div>
@@ -198,7 +215,12 @@ export default async function TillPage({
               <CardContent className="p-5">
                 <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Opening float</p>
                 <p className="mt-2 text-lg font-bold leading-tight">{formatNPR(openSession.openingFloatPaisa)}</p>
-                <p className="mt-1 text-xs text-muted-foreground">Cash placed at day start</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {openSession.openingAccount
+                    ? `From ${openSession.openingAccount.code} ${openSession.openingAccount.name}`
+                    : "Cash placed at day start"}
+                  {openSession.openingVoucher ? ` · ${openSession.openingVoucher.voucherNo}` : ""}
+                </p>
               </CardContent>
             </Card>
             <Card className="border-primary/30 bg-accent/40">
@@ -302,12 +324,17 @@ export default async function TillPage({
               <CardHeader>
                 <CardTitle className="text-base">Close till &amp; reconcile</CardTitle>
                 <CardDescription>
-                  Count the drawer, record over/short, and lock the day. An automatic backup is
-                  saved when the till closes.
+                  Count the drawer, record over/short, hand over the counted cash to a chosen
+                  account, and lock the day. An automatic backup is saved when the till closes.
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <CloseTillForm sessionId={openSession.id} expectedPaisa={expected} />
+                <CloseTillForm
+                  sessionId={openSession.id}
+                  expectedPaisa={expected}
+                  accounts={accounts}
+                  defaultAccountId={defaultAccountId}
+                />
               </CardContent>
             </Card>
           </div>
@@ -323,7 +350,7 @@ export default async function TillPage({
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <OpenTillForm />
+              <OpenTillForm accounts={accounts} defaultAccountId={defaultAccountId} />
             </CardContent>
           </Card>
 

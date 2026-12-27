@@ -34,6 +34,9 @@ export default async function VoucherDetailPage({
       reversedBy: { select: { id: true, voucherNo: true, adDate: true, bsDate: true } },
       reverses: { select: { id: true, voucherNo: true } },
       tillMovement: { select: { type: true, amountPaisa: true } },
+      tillSession: { select: { sessionNo: true } },
+      openingTillSession: { select: { sessionNo: true } },
+      handoverTillSession: { select: { sessionNo: true } },
       sale: { select: { items: { select: { kind: true } } } },
       purchase: { select: { id: true } },
       stockAdjustment: { select: { qtyMilli: true } },
@@ -69,6 +72,12 @@ export default async function VoucherDetailPage({
   const totalDebit = voucher.lines.reduce((s, l) => s + l.debitPaisa, 0);
   const totalCredit = voucher.lines.reduce((s, l) => s + l.creditPaisa, 0);
   const reversible = isReversibleVoucher(voucher);
+  const tillLockedSessionNo =
+    voucher.tillSession?.sessionNo ??
+    voucher.openingTillSession?.sessionNo ??
+    voucher.handoverTillSession?.sessionNo ??
+    null;
+  const tillLocked = tillLockedSessionNo !== null;
 
   const partyText = (line: (typeof voucher.lines)[number]) => {
     if (line.partyType === "CUSTOMER" && line.partyId) {
@@ -284,22 +293,24 @@ export default async function VoucherDetailPage({
         </Card>
       )}
 
-      {voucher.type === "TILL_CLOSE" && (
+      {tillLocked && (
         <Card className="border-amber-200 bg-amber-50/60">
           <CardContent className="flex items-start gap-3 p-4 text-sm">
             <Lock className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
             <div>
-              <p className="font-medium text-amber-900">Till close vouchers cannot be reversed.</p>
+              <p className="font-medium text-amber-900">Till vouchers cannot be reversed.</p>
               <p className="mt-1 text-xs text-amber-900/80">
-                The till session is closed and its counted cash and over/short difference are
-                locked. Post a journal or expense correction if the difference needs a fix.
+                This voucher belongs to till session {tillLockedSessionNo}. The opening float, cash
+                handover and over/short entries are locked with the till session so the books keep
+                matching the cash drawer. Post a journal or expense correction if something needs
+                a fix.
               </p>
             </div>
           </CardContent>
         </Card>
       )}
 
-      {voucher.type !== "TILL_CLOSE" && !reversible && !voucher.reversedBy && !voucher.reverses && (
+      {!tillLocked && !reversible && !voucher.reversedBy && !voucher.reverses && (
         <Card>
           <CardContent className="flex items-start gap-3 p-4 text-sm">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />

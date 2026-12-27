@@ -91,7 +91,7 @@ src/lib/auth/              password hash, session token, current user, login thr
 src/lib/accounting/inventory.ts  qtyValuePaisa, nextWeightedAverage (WAC, integer BigInt math)
 src/lib/accounting/parties.ts    customer / vendor sub-ledger balance from AR / AP lines
 src/lib/till.ts             denominations, movement signs, expected cash formula
-src/lib/till-service.ts     openTill / addTillMovement / closeTill (take a tx)
+src/lib/till-service.ts     openTill / addTillMovement / closeTill (take a tx; opening float + handover vouchers)
 src/lib/sales.ts            payment mode labels; src/lib/stock.ts adjustment types; src/lib/pos-types.ts
 src/lib/sales-service.ts    createSale (POS billing, split payments, COGS, stock, till movement)
 src/lib/dues-service.ts     collectCustomerDue (Receipt voucher)
@@ -131,6 +131,7 @@ scripts/verify-phase4.ts    checks for Phase 4 reports, CSV/PDF export and backu
 scripts/verify-reversal.ts  checks for voucher reversal side effects, guards and reports (rolled back)
 scripts/verify-security.ts  checks for shop profile, users, PINs, audit entries and login throttle (rolled back)
 scripts/verify-auto-backup.ts  checks for till-close backups, rotation and backup age helper (temp folder, audit cleanup)
+scripts/verify-till-ledger.ts  checks for till opening float / closing handover ledger vouchers (rolled back)
 ```
 
 ## 6. NFRS / NAS Chart of Accounts (seed)
@@ -203,13 +204,26 @@ Models added: `BankAccount` (1:1 ledger under 1020, codes 1021–1099), `Custome
   (`adDate`, `bsDate`, `bsFiscalYear`) and session number `TILL-<bsYear>-0001`.
   Optional denomination counter for Rs. 1000, 500, 100, 50, 20, 10, 5; if counts are
   entered, the amount must equal their total.
+- **Opening float in the ledger:** when the float is above zero, `openTill` requires a
+  source account (active, non-group, not Cash in Till) and posts Dr Cash in Till / Cr source:
+  `CONTRA` if the source is cash or bank, else `RECEIPT`. The session stores
+  `openingAccountId` and `openingVoucherId`. A zero float posts no voucher and needs no source.
+  The till page opens with the float source picker (defaults to 1010 Petty Cash).
 - **Cash in/out:** each movement posts a voucher in the same transaction against a chosen
   counterpart account: Contra (cash/bank or petty cash), Payment (expense), Receipt
   (other). Lines: cash out = Dr counterpart / Cr Cash in Till; cash in = reverse.
 - **Till close:** expected = opening float + CASH_IN + CASH_SALE + DUE_COLLECTION − CASH_OUT
   − REFUND (`expectedCashPaisa`). Any difference posts a `TILL_CLOSE` voucher against 6060
   Cash Over/Short (over: Dr Cash in Till / Cr 6060; short: Dr 6060 / Cr Cash in Till).
-  Closed sessions are locked; there is no reopen.
+  Then the counted cash is handed over: when actual cash is above zero, a destination account
+  is required (same validation as the source) and `closeTill` posts Dr destination /
+  Cr Cash in Till — `CONTRA` if cash/bank, else `PAYMENT` — storing `closingAccountId` and
+  `handoverVoucherId`. Cash in Till is zero after a normal close, and the cash flow statement
+  skips the internal cash/bank transfers. Sessions opened before float posting get the missing
+  opening voucher at close against the handover account. Closed sessions are locked; there is
+  no reopen. Till vouchers (opening float, over/short, cash handover) cannot be reversed.
+  The till page shows the chosen source/destination and voucher numbers, and both forms have an
+  account picker (defaults to 1010 Petty Cash, else the first cash/bank account).
 - **Voucher numbering:** `postVoucher()` in `src/lib/accounting/post.ts` assigns
   `PREFIX-<bsYear>-NNNN` per type and fiscal year (SALES INV, RECEIPT RCP, PAYMENT PAY,
   PURCHASE PUR, CONTRA CNT, JOURNAL JV, REVERSAL REV, CREDIT_NOTE CRN, DEBIT_NOTE DBN,
@@ -455,6 +469,17 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   till page backup banner or failure warning, dashboard card with last-backup age, staleness
   badge and off-PC copy reminder, settings backup panel reminder, `scripts/verify-auto-backup.ts`
   in `npm run check`.
+- [x] **Till opening float and closing cash handover in the ledger** (done)
+  Migration `till_float_handover` adds opening/handover account and voucher links to
+  `TillSession`. `openTill` posts the opening float from a chosen source account
+  (Dr Cash in Till / Cr source; CONTRA for cash/bank, RECEIPT otherwise), and `closeTill` posts
+  over/short first, then hands the counted cash to a chosen destination account
+  (Dr destination / Cr Cash in Till; CONTRA for cash/bank, PAYMENT otherwise). Source and
+  destination pickers on the till forms (default 1010 Petty Cash), source/destination and
+  voucher numbers shown on the till page, legacy open sessions get their opening voucher at
+  close, till opening/handover/close vouchers are locked from reversal, and
+  `scripts/verify-till-ledger.ts` covers validation, vouchers, legacy fallback, cash flow
+  agreement and reversal locks (added to `npm run check`).
 
 ## 15. Change Log
 
@@ -504,3 +529,12 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   till page backup banner/warning, dashboard backup status card with age/badge/off-PC reminder
   and admin link, settings backup panel notes, `scripts/verify-auto-backup.ts` added to
   `npm run check`.
+- Till opening float and closing cash handover: migration `till_float_handover` adds
+  `openingAccountId`, `openingVoucherId`, `closingAccountId`, `handoverVoucherId` (unique) and
+  relations on `TillSession`. `till-service.ts` validates the counterpart account, posts the
+  opening float and handover vouchers, handles legacy open sessions at close, and records
+  source/destination and voucher numbers in the TILL_OPEN/TILL_CLOSE audit details.
+  `till/actions.ts`, `till/till-forms.tsx` (account pickers) and `till/page.tsx` updated;
+  `reversal-service.ts` and the reversals list/detail pages lock all till vouchers;
+  verify-phase2/3/4/reversal scripts updated; new `scripts/verify-till-ledger.ts` added to
+  `npm run check`; README status updated.

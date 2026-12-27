@@ -145,7 +145,12 @@ async function main() {
         ),
       );
 
-      const till = await openTill(tx, { openingFloatPaisa: 100000, openingDenomsJson: null, userId: admin.id });
+      const till = await openTill(tx, {
+        openingFloatPaisa: 100000,
+        openingDenomsJson: null,
+        sourceAccountId: acc(CODES.PETTY_CASH),
+        userId: admin.id,
+      });
 
       // ---- Purchase 1: credit ----
       const p1 = await createPurchase(tx, {

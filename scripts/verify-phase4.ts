@@ -175,7 +175,8 @@ async function main() {
         data: { kind: "SALON_CONSUMABLE", name: "Report Colour", unit: "ml", salePricePaisa: 0, purchasePricePaisa: 200 },
       });
 
-      const till = await openTill(tx, { openingFloatPaisa: 100000, openingDenomsJson: null, userId: admin.id });
+      // No opening float voucher here, so the report figures below stay focused on trading entries.
+      const till = await openTill(tx, { openingFloatPaisa: 0, openingDenomsJson: null, userId: admin.id });
       await createPurchase(tx, {
         vendorId: vendor.id,
         supplierBillNo: "RPT-1",

@@ -150,18 +150,37 @@ async function main() {
 
     try {
       await prisma.$transaction(async (tx) => {
+        const ledgerBalance = async (accountId: string) =>
+          (await tx.voucherLine.findMany({ where: { accountId } })).reduce(
+            (s, l) => s + l.debitPaisa - l.creditPaisa,
+            0,
+          );
+
         // ---- Day 1 ----
         const s1 = await openTill(tx, {
           openingFloatPaisa: 500000,
           openingDenomsJson: JSON.stringify([{ rupees: 500, qty: 10 }]),
+          sourceAccountId: pettyId,
           userId: admin.id,
         });
         check("openTill creates an OPEN session", s1.status === "OPEN");
         check("session number format TILL-YYYY-0001", /^TILL-\d{4}-0001$/.test(s1.sessionNo), s1.sessionNo);
         check("session stores dual date", s1.bsDate.length === 10 && /^\d{4}\/\d{2}$/.test(s1.bsFiscalYear));
+        const openingVoucher1 = s1.openingVoucherId
+          ? await tx.voucher.findUnique({ where: { id: s1.openingVoucherId }, include: { lines: true } })
+          : null;
+        check(
+          "opening float from petty cash posts a CONTRA voucher: Dr Cash in Till / Cr Petty Cash",
+          s1.openingAccountId === pettyId &&
+            openingVoucher1?.type === "CONTRA" &&
+            openingVoucher1.lines.some((l) => l.accountId === tillId && l.debitPaisa === 500000 && l.creditPaisa === 0) &&
+            openingVoucher1.lines.some((l) => l.accountId === pettyId && l.creditPaisa === 500000 && l.debitPaisa === 0) &&
+            (openingVoucher1.narration ?? "").includes(s1.sessionNo),
+        );
+        check("Cash in Till ledger equals the 500000 opening float after open", (await ledgerBalance(tillId)) === 500000);
         check(
           "second openTill rejected while one is open",
-          await throwsAsync(() => openTill(tx, { openingFloatPaisa: 100, openingDenomsJson: null, userId: admin.id })),
+          await throwsAsync(() => openTill(tx, { openingFloatPaisa: 100, openingDenomsJson: null, sourceAccountId: pettyId, userId: admin.id })),
         );
 
         const mvOut = await addTillMovement(tx, {
@@ -234,12 +253,26 @@ async function main() {
           sessionId: s1.id,
           actualCashPaisa: 430000,
           closingDenomsJson: null,
+          destinationAccountId: pettyId,
           closeNote: "Balanced",
           userId: admin.id,
         });
         check("balanced close: expected 430000", closed1.expectedCashPaisa === 430000, String(closed1.expectedCashPaisa));
         check("balanced close: zero difference, no voucher", closed1.differencePaisa === 0 && closed1.closeVoucherId === null);
         check("first till is CLOSED", closed1.session.status === "CLOSED");
+        const handoverVoucher1 = closed1.handoverVoucherId
+          ? await tx.voucher.findUnique({ where: { id: closed1.handoverVoucherId }, include: { lines: true } })
+          : null;
+        check(
+          "closing cash handed over to petty cash posts a CONTRA voucher: Dr Petty Cash / Cr Cash in Till",
+          closed1.handoverVoucherId !== null &&
+            closed1.session.closingAccountId === pettyId &&
+            handoverVoucher1?.type === "CONTRA" &&
+            handoverVoucher1.lines.some((l) => l.accountId === pettyId && l.debitPaisa === 430000 && l.creditPaisa === 0) &&
+            handoverVoucher1.lines.some((l) => l.accountId === tillId && l.creditPaisa === 430000 && l.debitPaisa === 0) &&
+            (handoverVoucher1.narration ?? "").includes(s1.sessionNo),
+        );
+        check("Cash in Till ledger is zero after the balanced close", (await ledgerBalance(tillId)) === 0, String(await ledgerBalance(tillId)));
 
         check(
           "movement on closed till rejected",
@@ -250,19 +283,21 @@ async function main() {
         check(
           "second close rejected",
           await throwsAsync(() =>
-            closeTill(tx, { sessionId: s1.id, actualCashPaisa: 430000, closingDenomsJson: null, userId: admin.id }),
+            closeTill(tx, { sessionId: s1.id, actualCashPaisa: 430000, closingDenomsJson: null, destinationAccountId: pettyId, userId: admin.id }),
           ),
         );
 
         // ---- Day 2: cash short ----
-        const s2 = await openTill(tx, { openingFloatPaisa: 100000, openingDenomsJson: null, userId: admin.id });
+        const s2 = await openTill(tx, { openingFloatPaisa: 100000, openingDenomsJson: null, sourceAccountId: pettyId, userId: admin.id });
         check("new till can open after close", s2.status === "OPEN" && s2.sessionNo !== s1.sessionNo, s2.sessionNo);
         check("second session number increments", /^TILL-\d{4}-0002$/.test(s2.sessionNo), s2.sessionNo);
+        check("second opening float is posted from petty cash", (await ledgerBalance(tillId)) === 100000);
 
         const closed2 = await closeTill(tx, {
           sessionId: s2.id,
           actualCashPaisa: 99700,
           closingDenomsJson: null,
+          destinationAccountId: pettyId,
           closeNote: "Short by Rs. 3",
           userId: admin.id,
         });
@@ -278,13 +313,36 @@ async function main() {
               vShort?.lines.some((l) => l.accountId === tillId && l.creditPaisa === 300),
           ),
         );
+        const handoverVoucher2 = closed2.handoverVoucherId
+          ? await tx.voucher.findUnique({ where: { id: closed2.handoverVoucherId }, include: { lines: true } })
+          : null;
+        check(
+          "short close hands the counted 99700 over to petty cash",
+          closed2.handoverVoucherId !== null &&
+            closed2.session.closingAccountId === pettyId &&
+            handoverVoucher2?.type === "CONTRA" &&
+            handoverVoucher2.lines.some((l) => l.accountId === pettyId && l.debitPaisa === 99700) &&
+            handoverVoucher2.lines.some((l) => l.accountId === tillId && l.creditPaisa === 99700),
+        );
+        check("Cash in Till ledger is zero after the short close", (await ledgerBalance(tillId)) === 0, String(await ledgerBalance(tillId)));
 
-        // ---- Day 3: cash over ----
-        const s3 = await openTill(tx, { openingFloatPaisa: 100000, openingDenomsJson: null, userId: admin.id });
+        // ---- Day 3: cash over, float from and handover to Owner's Capital ----
+        const s3 = await openTill(tx, { openingFloatPaisa: 100000, openingDenomsJson: null, sourceAccountId: capitalId, userId: admin.id });
+        const openingVoucher3 = s3.openingVoucherId
+          ? await tx.voucher.findUnique({ where: { id: s3.openingVoucherId }, include: { lines: true } })
+          : null;
+        check(
+          "opening float from Owner's Capital posts a RECEIPT voucher: Dr Cash in Till / Cr Capital 100000",
+          s3.openingAccountId === capitalId &&
+            openingVoucher3?.type === "RECEIPT" &&
+            openingVoucher3.lines.some((l) => l.accountId === tillId && l.debitPaisa === 100000) &&
+            openingVoucher3.lines.some((l) => l.accountId === capitalId && l.creditPaisa === 100000),
+        );
         const closed3 = await closeTill(tx, {
           sessionId: s3.id,
           actualCashPaisa: 100500,
           closingDenomsJson: null,
+          destinationAccountId: capitalId,
           userId: admin.id,
         });
         const vOver = closed3.closeVoucherId
@@ -298,6 +356,18 @@ async function main() {
               vOver?.lines.some((l) => l.accountId === overShortId && l.creditPaisa === 500),
           ),
         );
+        const handoverVoucher3 = closed3.handoverVoucherId
+          ? await tx.voucher.findUnique({ where: { id: closed3.handoverVoucherId }, include: { lines: true } })
+          : null;
+        check(
+          "cash handover to Owner's Capital posts a PAYMENT voucher: Dr Capital 100500 / Cr Cash in Till",
+          closed3.handoverVoucherId !== null &&
+            closed3.session.closingAccountId === capitalId &&
+            handoverVoucher3?.type === "PAYMENT" &&
+            handoverVoucher3.lines.some((l) => l.accountId === capitalId && l.debitPaisa === 100500) &&
+            handoverVoucher3.lines.some((l) => l.accountId === tillId && l.creditPaisa === 100500),
+        );
+        check("Cash in Till ledger is zero after the over close", (await ledgerBalance(tillId)) === 0, String(await ledgerBalance(tillId)));
 
         // ---- Every posted voucher is balanced and totalPaisa matches ----
         const posted = await tx.voucher.findMany({ include: { lines: true } });

@@ -60,3 +60,6 @@ disable users and reset PINs in Settings.
 - Automatic backups: done (a backup is saved on every till close, the newest 10 automatic
   backups are kept, the dashboard shows the last backup age and reminds you to copy backups
   to a USB drive or another computer)
+- Till float and handover: done (the opening float is posted in the ledger from a chosen source
+  account and the counted closing cash is handed over to a chosen account, so Cash in Till
+  matches the cash drawer and the cash flow statement; till vouchers cannot be reversed)

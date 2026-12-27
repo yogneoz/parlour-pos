@@ -24,6 +24,7 @@ export async function openTillAction(
   try {
     const counts = readDenomCounts((name) => formData.get(name));
     const openingFloatPaisa = paisaField(formData, "openingFloat", "Opening cash float");
+    const sourceAccountId = textField(formData, "sourceAccountId");
     if (hasDenoms(counts) && denomTotalPaisa(counts) !== openingFloatPaisa) {
       throw new Error("Opening float must equal the denomination total.");
     }
@@ -31,6 +32,7 @@ export async function openTillAction(
       openTill(tx, {
         openingFloatPaisa,
         openingDenomsJson: serializeDenoms(counts),
+        sourceAccountId: sourceAccountId || null,
         userId: user.id,
       }),
     );
@@ -76,6 +78,7 @@ export async function closeTillAction(
     const actualCashPaisa = paisaField(formData, "actualCash", "Actual physical cash", {
       required: true,
     });
+    const destinationAccountId = textField(formData, "destinationAccountId");
     if (hasDenoms(counts) && denomTotalPaisa(counts) !== actualCashPaisa) {
       throw new Error("Actual cash must equal the denomination total.");
     }
@@ -84,6 +87,7 @@ export async function closeTillAction(
         sessionId,
         actualCashPaisa,
         closingDenomsJson: serializeDenoms(counts),
+        destinationAccountId: destinationAccountId || null,
         closeNote: optionalField(formData, "closeNote", 300),
         userId: user.id,
       }),

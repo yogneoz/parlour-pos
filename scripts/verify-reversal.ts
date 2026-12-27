@@ -17,7 +17,7 @@ import { expectedCashPaisa } from "../src/lib/till";
 import { createSale } from "../src/lib/sales-service";
 import { createPurchase, adjustStock } from "../src/lib/purchases-service";
 import { averageCostFromValue } from "../src/lib/accounting/inventory";
-import { reversePostedVoucher } from "../src/lib/reversal-service";
+import { isReversibleVoucher, reversePostedVoucher } from "../src/lib/reversal-service";
 import { adToFiscalYear, nepalToday } from "../src/lib/dates";
 import { resolvePeriod } from "../src/lib/reports/period";
 import {
@@ -137,7 +137,12 @@ async function main() {
           where: { partyType: "VENDOR", partyId: vendorId, accountId: acc(CODES.PAYABLE) },
         })).reduce((s, l) => s + l.creditPaisa - l.debitPaisa, 0);
 
-      const till = await openTill(tx, { openingFloatPaisa: 100000, openingDenomsJson: null, userId: admin.id });
+      const till = await openTill(tx, {
+        openingFloatPaisa: 100000,
+        openingDenomsJson: null,
+        sourceAccountId: acc(CODES.PETTY_CASH),
+        userId: admin.id,
+      });
       const p1 = await createPurchase(tx, {
         vendorId: vendor.id,
         supplierBillNo: "REV-1",
@@ -327,8 +332,8 @@ async function main() {
       const tbTable = tb.blocks.find((b) => b.kind === "table");
       const tbFooter = tbTable?.kind === "table" ? tbTable.footer?.[0] : undefined;
       check(
-        "trial balance is balanced after the sale reversal (Rs. 2,600.00 each side)",
-        tbFooter?.[2] === "Rs. 2,600.00" && tbFooter?.[3] === "Rs. 2,600.00",
+        "trial balance is balanced after the sale reversal (Rs. 3,000.00 each side)",
+        tbFooter?.[2] === "Rs. 3,000.00" && tbFooter?.[3] === "Rs. 3,000.00",
         JSON.stringify(tbFooter),
       );
       const bs = await buildBalanceSheet(tx, period);
@@ -427,10 +432,14 @@ async function main() {
       const tbZero = await buildTrialBalance(tx, period);
       const tbZeroTable = tbZero.blocks.find((b) => b.kind === "table");
       const tbZeroFooter = tbZeroTable?.kind === "table" ? tbZeroTable.footer?.[0] : undefined;
+      const tbZeroRows = tbZeroTable?.kind === "table" ? tbZeroTable.rows : [];
       check(
-        "trial balance is zero after every sale, purchase and adjustment is reversed",
-        tbZeroFooter?.[2] === "Rs. 0.00" && tbZeroFooter?.[3] === "Rs. 0.00",
-        JSON.stringify(tbZeroFooter),
+        "trial balance after all reversals holds only the opening float transfer (Rs. 1,000.00 each side)",
+        tbZeroFooter?.[2] === "Rs. 1,000.00" &&
+          tbZeroFooter?.[3] === "Rs. 1,000.00" &&
+          tbZeroRows.find((r) => r[0] === CODES.CASH_TILL)?.[2] === "Rs. 1,000.00" &&
+          tbZeroRows.find((r) => r[0] === CODES.PETTY_CASH)?.[3] === "Rs. 1,000.00",
+        JSON.stringify({ tbZeroFooter, tbZeroRows }),
       );
 
       // ---- Guards ----
@@ -449,22 +458,58 @@ async function main() {
         sessionId: till.id,
         actualCashPaisa: 120000,
         closingDenomsJson: null,
+        destinationAccountId: acc(CODES.PETTY_CASH),
         userId: admin.id,
       });
       check(
-        "fixture: till closes with no over/short (no TILL_CLOSE voucher)",
-        closed.session.status === "CLOSED" && closed.closeVoucherId === null && closed.differencePaisa === 0,
+        "fixture: till closes with no over/short (no TILL_CLOSE voucher), cash handed over",
+        closed.session.status === "CLOSED" &&
+          closed.closeVoucherId === null &&
+          closed.differencePaisa === 0 &&
+          closed.handoverVoucherId !== null,
+      );
+      const tillOpeningVoucher = till.openingVoucherId
+        ? await tx.voucher.findUnique({
+            where: { id: till.openingVoucherId },
+            include: { openingTillSession: true, tillSession: true, handoverTillSession: true },
+          })
+        : null;
+      check(
+        "opening float voucher is linked to the till and marked not reversible",
+        tillOpeningVoucher !== null &&
+          tillOpeningVoucher.openingTillSession?.id === till.id &&
+          !isReversibleVoucher(tillOpeningVoucher),
+      );
+      check(
+        "reversing an opening float voucher is rejected",
+        await rejects(
+          () => reversePostedVoucher(tx, { voucherId: till.openingVoucherId as string, userId: admin.id }),
+          "till",
+        ),
+      );
+      check(
+        "reversing a cash handover voucher is rejected",
+        await rejects(
+          () => reversePostedVoucher(tx, { voucherId: closed.handoverVoucherId as string, userId: admin.id }),
+          "till",
+        ),
       );
       check(
         "reversing a cash voucher with no open till is rejected",
         await rejects(() => reversePostedVoucher(tx, { voucherId: cashSale.voucherId, userId: admin.id }), "open the till"),
       );
 
-      const till2 = await openTill(tx, { openingFloatPaisa: 50000, openingDenomsJson: null, userId: admin.id });
+      const till2 = await openTill(tx, {
+        openingFloatPaisa: 50000,
+        openingDenomsJson: null,
+        sourceAccountId: acc(CODES.PETTY_CASH),
+        userId: admin.id,
+      });
       const till2Close = await closeTill(tx, {
         sessionId: till2.id,
         actualCashPaisa: 45000,
         closingDenomsJson: null,
+        destinationAccountId: acc(CODES.PETTY_CASH),
         userId: admin.id,
       });
       check(
@@ -479,7 +524,12 @@ async function main() {
         ),
       );
 
-      const till3 = await openTill(tx, { openingFloatPaisa: 50000, openingDenomsJson: null, userId: admin.id });
+      const till3 = await openTill(tx, {
+        openingFloatPaisa: 50000,
+        openingDenomsJson: null,
+        sourceAccountId: acc(CODES.PETTY_CASH),
+        userId: admin.id,
+      });
       const revCashSale = await reversePostedVoucher(tx, { voucherId: cashSale.voucherId, userId: admin.id });
       const till3Moves = await tillMoves(till3.id);
       const expectedTill3 = expectedCashPaisa(till3.openingFloatPaisa, till3Moves);
@@ -494,6 +544,7 @@ async function main() {
         sessionId: till3.id,
         actualCashPaisa: 30000,
         closingDenomsJson: null,
+        destinationAccountId: acc(CODES.PETTY_CASH),
         userId: admin.id,
       });
       check("fixture: third till closes with expected 30000", till3Close.differencePaisa === 0);

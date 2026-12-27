@@ -95,6 +95,8 @@ model Account {
   lines         VoucherLine[]
   bankAccount   BankAccount?
   tillMovements TillMovement[]
+  openedTillSessions TillSession[] @relation("TillOpeningAccount")
+  closedTillSessions TillSession[] @relation("TillClosingAccount")
 
   @@index([type])
   @@index([classification])
@@ -125,7 +127,9 @@ model Voucher {
 
   createdBy       User             @relation(fields: [createdById], references: [id])
   lines           VoucherLine[]
-  tillSession     TillSession?
+  tillSession     TillSession?     @relation("TillCloseVoucher")
+  openingTillSession  TillSession? @relation("TillOpeningVoucher")
+  handoverTillSession TillSession? @relation("TillHandoverVoucher")
   tillMovement    TillMovement?
   sale            Sale?
   dueReceipt      DueReceipt?
@@ -261,10 +265,18 @@ model TillSession {
   closingDenomsJson  String?
   closeNote          String?
   closeVoucherId     String?   @unique
+  openingAccountId   String?
+  openingVoucherId   String?   @unique
+  closingAccountId   String?
+  handoverVoucherId  String?   @unique
 
   openedBy     User           @relation("TillOpened", fields: [openedById], references: [id])
   closedBy     User?          @relation("TillClosed", fields: [closedById], references: [id])
-  closeVoucher Voucher?       @relation(fields: [closeVoucherId], references: [id])
+  closeVoucher Voucher?       @relation("TillCloseVoucher", fields: [closeVoucherId], references: [id])
+  openingAccount  Account?    @relation("TillOpeningAccount", fields: [openingAccountId], references: [id])
+  closingAccount  Account?    @relation("TillClosingAccount", fields: [closingAccountId], references: [id])
+  openingVoucher  Voucher?    @relation("TillOpeningVoucher", fields: [openingVoucherId], references: [id])
+  handoverVoucher Voucher?    @relation("TillHandoverVoucher", fields: [handoverVoucherId], references: [id])
   movements    TillMovement[]
   sales        Sale[]
 

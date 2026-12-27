@@ -49,13 +49,64 @@ function DenomCounter({
 }
 
 // ---------------------------------------------------------------------------
+// Account picker for the opening float and closing handover
+// ---------------------------------------------------------------------------
+
+function TillAccountSelect({
+  accounts,
+  name,
+  value,
+  onChange,
+  label,
+  hint,
+}: {
+  accounts: AccountOption[];
+  name: string;
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+  hint: string;
+}) {
+  const isCashLike = (a: AccountOption) => a.isCash || a.isBank;
+  const groups = [
+    { label: "Cash & Bank", items: accounts.filter(isCashLike) },
+    { label: "Other accounts", items: accounts.filter((a) => !isCashLike(a)) },
+  ];
+  return (
+    <Field label={label} hint={hint}>
+      <Select name={name} value={value} onChange={(e) => onChange(e.target.value)} required>
+        <option value="">Choose account</option>
+        {groups
+          .filter((group) => group.items.length > 0)
+          .map((group) => (
+            <optgroup key={group.label} label={group.label}>
+              {group.items.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.code} — {a.name}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+      </Select>
+    </Field>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Open till
 // ---------------------------------------------------------------------------
 
-export function OpenTillForm() {
+export function OpenTillForm({
+  accounts,
+  defaultAccountId,
+}: {
+  accounts: AccountOption[];
+  defaultAccountId: string;
+}) {
   const [state, formAction] = useActionState<ActionState, FormData>(openTillAction, {});
   const [denoms, setDenoms] = useState<Denoms>({});
   const [float, setFloat] = useState("");
+  const [sourceAccountId, setSourceAccountId] = useState(defaultAccountId);
 
   const denomTotal = denomsTotalPaisa(denoms);
   const useDenoms = denomTotal > 0;
@@ -88,6 +139,15 @@ export function OpenTillForm() {
           className={cn(useDenoms && "bg-muted/50")}
         />
       </Field>
+
+      <TillAccountSelect
+        accounts={accounts}
+        name="sourceAccountId"
+        value={sourceAccountId}
+        onChange={setSourceAccountId}
+        label="Opening float comes from"
+        hint="Source account for the float: Cash in Till is debited and this account is credited. No voucher is posted when the float is 0."
+      />
 
       <FormError error={state.error} />
       <SubmitButton pendingText="Opening till...">Open Till</SubmitButton>
@@ -214,14 +274,19 @@ export function MovementForm({
 export function CloseTillForm({
   sessionId,
   expectedPaisa,
+  accounts,
+  defaultAccountId,
 }: {
   sessionId: string;
   expectedPaisa: number;
+  accounts: AccountOption[];
+  defaultAccountId: string;
 }) {
   const [state, formAction] = useActionState<ActionState, FormData>(closeTillAction, {});
   const [denoms, setDenoms] = useState<Denoms>({});
   const [actual, setActual] = useState("");
   const [note, setNote] = useState("");
+  const [destinationAccountId, setDestinationAccountId] = useState(defaultAccountId);
 
   const denomTotal = denomsTotalPaisa(denoms);
   const useDenoms = denomTotal > 0;
@@ -299,6 +364,15 @@ export function CloseTillForm({
           )}
         </div>
       </div>
+
+      <TillAccountSelect
+        accounts={accounts}
+        name="destinationAccountId"
+        value={destinationAccountId}
+        onChange={setDestinationAccountId}
+        label="Closing cash handed over to"
+        hint="The counted cash is posted out of Cash in Till to this account. Over/short, if any, is posted first. No handover voucher is posted when the cash is 0."
+      />
 
       <Field label="Closing note" hint="Optional. Explain any cash difference.">
         <Input

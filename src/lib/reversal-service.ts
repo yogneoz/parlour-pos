@@ -12,9 +12,25 @@ export type ReversePostedVoucherInput = {
   reason?: string | null;
 };
 
-/** A posted voucher can be reversed unless it is a reversal itself or a locked till close. */
-export function isReversibleVoucher(voucher: { type: string; status: string }): boolean {
-  return voucher.status === "POSTED" && voucher.type !== "REVERSAL" && voucher.type !== "TILL_CLOSE";
+/**
+ * A posted voucher can be reversed unless it is a reversal itself or belongs to a locked
+ * till session (opening float, cash handover, over/short close voucher).
+ */
+export function isReversibleVoucher(voucher: {
+  type: string;
+  status: string;
+  tillSession?: unknown;
+  openingTillSession?: unknown;
+  handoverTillSession?: unknown;
+}): boolean {
+  return (
+    voucher.status === "POSTED" &&
+    voucher.type !== "REVERSAL" &&
+    voucher.type !== "TILL_CLOSE" &&
+    !voucher.tillSession &&
+    !voucher.openingTillSession &&
+    !voucher.handoverTillSession
+  );
 }
 
 export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherInput) {
@@ -22,6 +38,9 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
     where: { id: input.voucherId },
     include: {
       tillMovement: true,
+      tillSession: true,
+      openingTillSession: true,
+      handoverTillSession: true,
       sale: { include: { items: true } },
       purchase: { include: { lines: true } },
       stockAdjustment: true,
@@ -30,8 +49,15 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
   if (!original) throw new Error("Voucher not found.");
   if (original.type === "REVERSAL") throw new Error("A reversal voucher cannot be reversed.");
   if (original.status === "REVERSED") throw new Error("This voucher is already reversed.");
-  if (original.type === "TILL_CLOSE") {
-    throw new Error("Till close vouchers cannot be reversed. The till session is already closed.");
+  if (
+    original.type === "TILL_CLOSE" ||
+    original.tillSession ||
+    original.openingTillSession ||
+    original.handoverTillSession
+  ) {
+    throw new Error(
+      "Till close vouchers and till float/handover vouchers cannot be reversed. The till session is locked.",
+    );
   }
 
   // A voucher that moved cash is reversed through the till that is open now.
