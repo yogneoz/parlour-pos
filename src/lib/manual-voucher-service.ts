@@ -1,8 +1,10 @@
-// Manual journal and expense voucher posting. Takes the caller's Prisma transaction.
+// Manual journal, expense, credit note and debit note posting. Takes the caller's transaction.
 //
 // - JOURNAL voucher: any balanced debit/credit lines (prefix JV).
 // - EXPENSE voucher: PAYMENT voucher (prefix PAY) with at least one debit on an expense
 //   or cost-of-sales account.
+// - CREDIT_NOTE (prefix CRN) and DEBIT_NOTE (prefix DBN): balanced vouchers for returns and
+//   adjustments; they do not change stock quantities.
 // - Optional party: attached to the Accounts Receivable (1100) lines for a customer or the
 //   Accounts Payable (2000) lines for a vendor, so party sub-ledgers stay correct.
 // - Cash in Till (1000) is not allowed here: till cash must go through the till service so
@@ -12,7 +14,21 @@ import { postVoucher, audit, type Tx } from "@/lib/accounting/post";
 import { CODES } from "@/lib/coa";
 import { formatNPR, MAX_PAISA } from "@/lib/money";
 
-export type ManualVoucherKind = "JOURNAL" | "EXPENSE";
+export type ManualVoucherKind = "JOURNAL" | "EXPENSE" | "CREDIT_NOTE" | "DEBIT_NOTE";
+
+const VOUCHER_TYPES: Record<ManualVoucherKind, string> = {
+  JOURNAL: "JOURNAL",
+  EXPENSE: "PAYMENT",
+  CREDIT_NOTE: "CREDIT_NOTE",
+  DEBIT_NOTE: "DEBIT_NOTE",
+};
+
+const KIND_LABELS: Record<ManualVoucherKind, string> = {
+  JOURNAL: "Journal",
+  EXPENSE: "Expense",
+  CREDIT_NOTE: "Credit Note",
+  DEBIT_NOTE: "Debit Note",
+};
 
 export type ManualVoucherParty = {
   type: "CUSTOMER" | "VENDOR";
@@ -37,8 +53,8 @@ export type PostManualVoucherInput = {
 export async function postManualVoucher(tx: Tx, input: PostManualVoucherInput) {
   const { kind, adDate, narration, party = null, lines, userId } = input;
 
-  if (kind !== "JOURNAL" && kind !== "EXPENSE") {
-    throw new Error("Choose Journal or Expense voucher.");
+  if (!(kind in VOUCHER_TYPES)) {
+    throw new Error("Choose Journal, Expense, Credit Note or Debit Note voucher.");
   }
   const text = (narration ?? "").trim();
   if (!text) throw new Error("Narration is required.");
@@ -164,9 +180,8 @@ export async function postManualVoucher(tx: Tx, input: PostManualVoucherInput) {
     }
   }
 
-  const voucherType = kind === "JOURNAL" ? "JOURNAL" : "PAYMENT";
   const voucher = await postVoucher(tx, {
-    type: voucherType,
+    type: VOUCHER_TYPES[kind],
     adDate,
     narration: text,
     createdById: userId,
@@ -179,13 +194,12 @@ export async function postManualVoucher(tx: Tx, input: PostManualVoucherInput) {
     })),
   });
 
-  const kindLabel = kind === "JOURNAL" ? "Journal" : "Expense";
   await audit(tx, {
     userId,
     action: "VOUCHER_POST",
     entity: "Voucher",
     entityId: voucher.id,
-    details: `${voucher.voucherNo}: ${kindLabel} voucher ${totalDebit} paisa posted${
+    details: `${voucher.voucherNo}: ${KIND_LABELS[kind]} voucher ${totalDebit} paisa posted${
       partyName ? `, party ${partyName}` : ""
     }`,
   });

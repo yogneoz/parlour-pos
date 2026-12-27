@@ -8,7 +8,8 @@ import { formatNPR } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { JournalForm } from "./journal-form";
+import { VoucherEntryForm } from "@/components/voucher-entry-form";
+import { createManualVoucherAction } from "./actions";
 
 export const metadata: Metadata = { title: "Journal & Expense" };
 
@@ -130,7 +131,25 @@ export default async function JournalsPage({
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <JournalForm
+          <VoucherEntryForm
+            action={createManualVoucherAction}
+            kinds={[
+              {
+                value: "JOURNAL",
+                label: "Journal voucher (JV)",
+                button: "Post journal voucher",
+                summary: "Posts a balanced JOURNAL voucher (JV).",
+              },
+              {
+                value: "EXPENSE",
+                label: "Expense voucher (PAY)",
+                button: "Post expense voucher",
+                summary:
+                  "Posts an expense PAYMENT voucher (PAY) with at least one expense or cost debit.",
+              },
+            ]}
+            defaultKind="JOURNAL"
+            kindHint="Journal JV, or Expense PAY"
             accounts={accounts}
             customers={customers}
             vendors={vendors}

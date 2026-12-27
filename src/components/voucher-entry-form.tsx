@@ -2,7 +2,6 @@
 
 import { useActionState, useRef, useState } from "react";
 import { Plus, Scale, Trash2 } from "lucide-react";
-import { createManualVoucherAction } from "./actions";
 import { Field, FormError } from "@/components/form-field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,6 +11,15 @@ import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
 import { formatNPR, parseRupeesToPaisa } from "@/lib/money";
+
+export type VoucherEntryKind = "JOURNAL" | "EXPENSE" | "CREDIT_NOTE" | "DEBIT_NOTE";
+
+export type VoucherKindConfig = {
+  value: VoucherEntryKind;
+  label: string;
+  button: string;
+  summary: string;
+};
 
 type AccountOption = { id: string; code: string; name: string; type: string };
 type PartyOption = { id: string; name: string };
@@ -40,7 +48,7 @@ const ACCOUNT_TYPE_ORDER = ["ASSET", "LIABILITY", "EQUITY", "INCOME", "COGS", "E
 function buildEntry(
   lines: Line[],
   accountById: Map<string, AccountOption>,
-  kind: "JOURNAL" | "EXPENSE",
+  kind: VoucherEntryKind,
   partyType: string,
 ) {
   let lineError: string | null = null;
@@ -99,19 +107,27 @@ function buildEntry(
   return { lineError, totalDebit, totalCredit, prepared };
 }
 
-export function JournalForm({
+export function VoucherEntryForm({
+  action,
+  kinds,
+  defaultKind,
+  kindHint,
   accounts,
   customers,
   vendors,
   defaultDate,
 }: {
+  action: (state: ActionState, formData: FormData) => Promise<ActionState>;
+  kinds: VoucherKindConfig[];
+  defaultKind: VoucherEntryKind;
+  kindHint: string;
   accounts: AccountOption[];
   customers: PartyOption[];
   vendors: PartyOption[];
   defaultDate: string;
 }) {
-  const [state, formAction] = useActionState<ActionState, FormData>(createManualVoucherAction, {});
-  const [kind, setKind] = useState<"JOURNAL" | "EXPENSE">("JOURNAL");
+  const [state, formAction] = useActionState<ActionState, FormData>(action, {});
+  const [kind, setKind] = useState<VoucherEntryKind>(defaultKind);
   const [date, setDate] = useState(defaultDate);
   const [narration, setNarration] = useState("");
   const [party, setParty] = useState("");
@@ -152,6 +168,12 @@ export function JournalForm({
   const difference = totalDebit - totalCredit;
   const canSubmit = narration.trim() !== "" && date.trim() !== "" && !lineError;
   const payload = JSON.stringify(prepared);
+  const currentKind = kinds.find((k) => k.value === kind) ?? {
+    value: kind,
+    label: kind,
+    button: "Post voucher",
+    summary: "",
+  };
 
   const groupedAccounts = ACCOUNT_TYPE_ORDER.map((type) => ({
     type,
@@ -164,14 +186,17 @@ export function JournalForm({
       <input type="hidden" name="lines" value={payload} />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="Voucher type" hint="Journal JV, or Expense PAY">
+        <Field label="Voucher type" hint={kindHint}>
           <Select
             name="kind"
             value={kind}
-            onChange={(e) => setKind(e.target.value as "JOURNAL" | "EXPENSE")}
+            onChange={(e) => setKind(e.target.value as VoucherEntryKind)}
           >
-            <option value="JOURNAL">Journal voucher (JV)</option>
-            <option value="EXPENSE">Expense voucher (PAY)</option>
+            {kinds.map((k) => (
+              <option key={k.value} value={k.value}>
+                {k.label}
+              </option>
+            ))}
           </Select>
         </Field>
         <Field label="Voucher date (AD)" hint="Format YYYY-MM-DD">
@@ -317,10 +342,8 @@ export function JournalForm({
             )}
           </div>
           <p className="text-xs text-muted-foreground">
-            {kind === "JOURNAL"
-              ? "Posts a balanced JOURNAL voucher (JV)."
-              : "Posts an expense PAYMENT voucher (PAY) with at least one expense or cost debit."}{" "}
-            Cash in Till is not available here: use Till → Cash in / cash out for drawer cash.
+            {currentKind.summary} Cash in Till is not available here: use Till → Cash in / cash out
+            for drawer cash.
           </p>
           {lineError && <p className="text-xs text-destructive">{lineError}</p>}
         </div>
@@ -329,7 +352,7 @@ export function JournalForm({
           disabled={!canSubmit}
           pendingText="Posting voucher..."
         >
-          {kind === "JOURNAL" ? "Post journal voucher" : "Post expense voucher"}
+          {currentKind.button}
         </SubmitButton>
       </div>
       <FormError error={state.error} />

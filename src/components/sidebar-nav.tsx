@@ -8,6 +8,7 @@ import {
   ClipboardList,
   CreditCard,
   FileBarChart,
+  FileMinus,
   FileText,
   HandCoins,
   Landmark,
@@ -51,6 +52,7 @@ const SECTIONS: Array<{ title?: string; links: NavLink[] }> = [
     links: [
       { href: "/till", label: "Till & Day", icon: CreditCard },
       { href: "/journals", label: "Journal & Expense", icon: BookPlus },
+      { href: "/notes", label: "Credit & Debit Notes", icon: FileMinus },
       { href: "/reversals", label: "Voucher Reversal", icon: Undo2 },
       { href: "/accounts", label: "Chart of Accounts", icon: BookOpen },
     ],

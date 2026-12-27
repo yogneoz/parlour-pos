@@ -461,7 +461,7 @@ async function main() {
                   ],
                   userId: admin.id,
                 }),
-              "Choose Journal or Expense",
+              "Choose Journal",
             )),
         );
         check(

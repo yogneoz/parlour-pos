@@ -66,3 +66,6 @@ disable users and reset PINs in Settings.
 - Manual journals and expenses: done (admin-only Journal & Expense screen posts balanced
   JOURNAL (JV) and expense PAYMENT (PAY) vouchers with an optional customer or vendor party;
   Cash in Till entries still go through the till screen)
+- Credit and debit notes: done (admin-only Credit & Debit Notes screen posts balanced CREDIT_NOTE
+  (CRN) and DEBIT_NOTE (DBN) vouchers for returns and adjustments with an optional customer or
+  vendor party; notes do not change stock quantities)

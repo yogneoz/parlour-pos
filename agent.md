@@ -96,18 +96,21 @@ src/lib/sales.ts            payment mode labels; src/lib/stock.ts adjustment typ
 src/lib/sales-service.ts    createSale (POS billing, split payments, COGS, stock, till movement)
 src/lib/dues-service.ts     collectCustomerDue (Receipt voucher)
 src/lib/purchases-service.ts  createPurchase (WAC), payVendor, adjustStock
-src/lib/manual-voucher-service.ts  postManualVoucher: balanced JOURNAL / expense PAYMENT vouchers with optional party
+src/lib/manual-voucher-service.ts  postManualVoucher: balanced JOURNAL / expense PAYMENT / CREDIT_NOTE / DEBIT_NOTE vouchers with optional party
+src/lib/manual-voucher-input.ts    parseManualVoucherForm helper for voucher entry server actions
 src/lib/quantity.ts         quantities as integer milli-units (qty x 1000)
 src/lib/forms.ts            server-action form field parsers + ActionState
 src/lib/reports/            report document model, period, balances, builders, CSV + PDF writer
 src/lib/backup-service.ts   SQLite VACUUM INTO backup, till-close auto backup + rotation, validation, restore with safety copy
 src/lib/backup-age.ts       pure backup age text + 24-hour stale flag for the dashboard
 src/components/reports/     period filter, report toolbar, print button, printable sheet
+src/components/voucher-entry-form.tsx  shared voucher entry form (journal, expense, credit/debit notes)
 src/proxy.ts                route guard (Next 16 proxy = old middleware)
 src/app/login/              PIN login page
 src/app/(app)/              protected shell: dashboard, chart of accounts, till
 src/app/(app)/till/         open till, cash in/out, close & reconcile
 src/app/(app)/journals/     admin manual journal & expense voucher entry + recent manual vouchers
+src/app/(app)/notes/        admin credit & debit note entry + recent notes
 src/app/(app)/reversals/    Voucher Reversal list + voucher detail (admin only), reversal action
 src/app/(app)/pos/          POS terminal (items, cart, discount, customer, split payments)
 src/app/(app)/sales/        recent sales with receipt links
@@ -135,6 +138,7 @@ scripts/verify-security.ts  checks for shop profile, users, PINs, audit entries 
 scripts/verify-auto-backup.ts  checks for till-close backups, rotation and backup age helper (temp folder, audit cleanup)
 scripts/verify-till-ledger.ts  checks for till opening float / closing handover ledger vouchers (rolled back)
 scripts/verify-manual-voucher.ts  checks for manual journal/expense vouchers, optional party, validation and reversal (rolled back)
+scripts/verify-credit-debit-notes.ts  checks for credit/debit notes, optional party, validation and reversal (rolled back)
 ```
 
 ## 6. NFRS / NAS Chart of Accounts (seed)
@@ -289,7 +293,8 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   manual vouchers are reversible from `/reversals`. The screen has dynamic debit/credit lines,
   live debit/credit/difference totals, an optional party picker, a success banner with a link
   to view the voucher, and a latest-20 manual voucher list.
-- **Not included yet:** VAT/TDS calculation, credit/debit notes, purchase returns.
+- **Credit and debit notes:** `/notes` (admin only; cashiers are redirected to `/?denied=1`) posts `CREDIT_NOTE` (`CRN-<bsYear>-NNNN`) and `DEBIT_NOTE` (`DBN-<bsYear>-NNNN`) vouchers through `postManualVoucher()` for returns and adjustments. Both use balanced debit/credit lines (at least two lines, one side per line, total > 0, paisa Int limit), an optional party (customer → AR 1100 lines, vendor → AP 2000 lines; active; matching control line required), no cash-in-Till lines, and a `VOUCHER_POST` audit row. Notes do not change stock quantities: use Voucher Reversal for a full sale/purchase return or Stock & Inventory for quantity adjustments. The screen has the same dynamic line form (shared `VoucherEntryForm` client component with `/journals`), live balance totals, posted banner linking to `/reversals/[id]`, and a latest-20 notes list; notes are reversible.
+- **Not included yet:** VAT/TDS calculation, purchase returns with automatic stock movement.
 
 ## 10. Phase 4 NFRS/NAS reports & backups
 
@@ -370,8 +375,8 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
 - **Settings & Backup UI:** `/settings` is admin only (cashiers are redirected to
   `/?denied=1`). Create backup, list with Download and Restore (with confirm), and upload &
   restore. `/backups` is gitignored.
-- **Not included:** VAT/TDS calculation, credit/debit notes, closing entries (profit is
-  shown as unclosed earnings on the balance sheet) and indirect-method cash flow.
+- **Not included:** VAT/TDS calculation, closing entries (profit is shown as unclosed
+  earnings on the balance sheet) and indirect-method cash flow.
 
 ## 11. Voucher reversal
 
@@ -503,6 +508,13 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   expense-account and Cash-in-Till guards, `VOUCHER_POST` audit, recent manual vouchers list
   with links to view/reverse, sidebar link, and `scripts/verify-manual-voucher.ts` (40 checks)
   in `npm run check`.
+- [x] **Credit and debit notes** (done)
+  Admin-only `/notes` screen and `postManualVoucher()` support for `CREDIT_NOTE` (CRN) and
+  `DEBIT_NOTE` (DBN) balanced vouchers for returns and adjustments, optional customer/vendor
+  party linked to AR 1100 / AP 2000 lines, Cash-in-Till guard, `VOUCHER_POST` audit, recent
+  notes list with view/reverse links, shared `VoucherEntryForm` and
+  `parseManualVoucherForm`, sidebar "Credit & Debit Notes" link, and
+  `scripts/verify-credit-debit-notes.ts` (30 checks) in `npm run check`.
 
 ## 15. Change Log
 
@@ -568,3 +580,12 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   debit/credit totals and balance badge, party picker, recent manual voucher list, posted
   banner), sidebar "Journal & Expense" link, `scripts/verify-manual-voucher.ts` added to
   `npm run check`, and README status updated.
+- Credit and debit notes: extended `postManualVoucher()` and `ManualVoucherKind` with
+  `CREDIT_NOTE` (CRN) and `DEBIT_NOTE` (DBN) balanced vouchers for returns and adjustments,
+  keeping the optional party rule (customer on AR lines, vendor on AP lines), Cash-in-Till
+  guard and `VOUCHER_POST` audit. Extracted the voucher entry form into the shared
+  `src/components/voucher-entry-form.tsx` (used by `/journals` and the new `/notes` page) and
+  shared action parsing into `src/lib/manual-voucher-input.ts`; removed the old
+  journal-only form. Added admin-only `/notes` page with `createNoteAction`, recent notes list
+  and posted banner, sidebar "Credit & Debit Notes" link, `scripts/verify-credit-debit-notes.ts`
+  (30 checks) in `npm run check`, and updated README and agent docs.
