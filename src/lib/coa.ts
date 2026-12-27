@@ -106,6 +106,7 @@ export const CODES = {
   ACC_DEPRECIATION: "1510",
   PAYABLE: "2000",
   CUSTOMER_ADVANCES: "2100",
+  COMMISSION_PAYABLE: "2150",
   TAX_PAYABLE: "2200",
   CAPITAL: "3000",
   RETAINED_EARNINGS: "3100",
@@ -140,6 +141,7 @@ export const COA_SEED: CoaSeedAccount[] = [
   // ---------------- Liabilities ----------------
   { code: "2000", name: "Accounts Payable", type: "LIABILITY", classification: "CURRENT_LIABILITY", normalBalance: "CREDIT", description: "Vendor dues" },
   { code: "2100", name: "Customer Advances & Package Liabilities", type: "LIABILITY", classification: "CURRENT_LIABILITY", normalBalance: "CREDIT", description: "Unearned revenue: prepaid packages and customer advances" },
+  { code: "2150", name: "Staff Commission Payable", type: "LIABILITY", classification: "CURRENT_LIABILITY", normalBalance: "CREDIT", description: "Commissions earned by staff and not yet paid" },
   { code: "2200", name: "Duties & Taxes Payable (VAT/TDS)", type: "LIABILITY", classification: "CURRENT_LIABILITY", normalBalance: "CREDIT", description: "VAT and TDS payable to the government" },
 
   // ---------------- Equity ----------------

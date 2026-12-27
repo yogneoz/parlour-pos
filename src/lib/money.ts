@@ -65,3 +65,36 @@ export function percentOfPaisa(paisa: number, percent: number | string): number 
   const bp = Math.round(Number(percent) * 100);
   return Math.round((Math.trunc(paisa) * bp) / 10000);
 }
+
+/**
+ * Integer percentage in basis points of a paisa amount, rounded half up.
+ * 100% = 10000 bp, 13% = 1300 bp. Uses BigInt only.
+ */
+export function percentBpOfPaisa(paisa: number, bp: number): number {
+  if (!Number.isInteger(paisa) || paisa < 0) throw new Error("Invalid amount.");
+  if (!Number.isInteger(bp) || bp < 0) throw new Error("Invalid percentage.");
+  const value = Number((BigInt(paisa) * BigInt(bp) + BigInt(5000)) / BigInt(10000));
+  if (value > MAX_PAISA) throw new Error("Amount is too large.");
+  return value;
+}
+
+/** Parse a percentage like "10" or "12.5" into basis points (1000, 1250). Max 100%. */
+export function parsePercentToBp(input: string | number): number {
+  const raw = typeof input === "number" ? String(input) : input;
+  const m = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(raw.trim());
+  if (!m) throw new Error("Enter a valid percentage with up to 2 decimals.");
+  const whole = Number(m[1]);
+  const frac = Number(((m[2] ?? "") + "00").slice(0, 2));
+  const bp = whole * 100 + frac;
+  if (bp > 10000) throw new Error("Percentage cannot be more than 100.");
+  return bp;
+}
+
+/** Round-half-up share: amount * part / whole. Used to split discounts on partial returns. */
+export function allocateProportional(amountPaisa: number, part: number, whole: number): number {
+  if (!Number.isInteger(amountPaisa) || amountPaisa <= 0 || part <= 0 || whole <= 0) return 0;
+  const value = Number(
+    (BigInt(amountPaisa) * BigInt(part) * BigInt(2) + BigInt(whole)) / (BigInt(whole) * BigInt(2)),
+  );
+  return Math.min(amountPaisa, value);
+}

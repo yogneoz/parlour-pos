@@ -43,6 +43,10 @@ export const VOUCHER_TYPE_LABELS: Record<string, string> = {
   DEBIT_NOTE: "Debit Note",
   STOCK_ADJUSTMENT: "Stock Adjustment",
   TILL_CLOSE: "Till Close",
+  SALES_RETURN: "Sales Return",
+  PURCHASE_RETURN: "Purchase Return",
+  CLOSING: "Year-end Closing",
+  OPENING: "Opening Balance",
 };
 
 export function voucherTypeLabel(type: string): string {

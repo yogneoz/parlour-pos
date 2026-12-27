@@ -6,48 +6,68 @@ import { prisma } from "@/lib/db";
 import { formatDualDate, nepalToday } from "@/lib/dates";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import type { PosBank, PosCustomer, PosItem } from "@/lib/pos-types";
+import type { PosBank, PosCustomer, PosItem, PosStaff } from "@/lib/pos-types";
 import { PosTerminal } from "./pos-terminal";
 
 export const metadata: Metadata = { title: "POS Billing" };
 
 export default async function PosPage() {
-  await requireUser();
+  const user = await requireUser();
 
-  const [openTill, itemRows, customerRows, bankRows] = await Promise.all([
-    prisma.tillSession.findFirst({ where: { status: "OPEN" }, select: { sessionNo: true } }),
-    prisma.item.findMany({
-      where: { active: true, kind: { in: ["SERVICE", "RETAIL_PRODUCT"] } },
-      orderBy: [{ kind: "asc" }, { name: "asc" }],
-      select: {
-        id: true,
-        name: true,
-        kind: true,
-        unit: true,
-        salePricePaisa: true,
-        stockQtyMilli: true,
-        sku: true,
-        barcode: true,
-      },
-    }),
-    prisma.customer.findMany({
-      where: { active: true },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, phone: true, creditLimitPaisa: true },
-    }),
-    prisma.bankAccount.findMany({
-      where: { active: true, account: { active: true } },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, bankName: true },
-    }),
-  ]);
+  const [openTill, itemRows, customerRows, bankRows, staffRows, walletRows, company] =
+    await Promise.all([
+      prisma.tillSession.findFirst({ where: { status: "OPEN" }, select: { sessionNo: true } }),
+      prisma.item.findMany({
+        where: { active: true, kind: { in: ["SERVICE", "RETAIL_PRODUCT"] } },
+        orderBy: [{ kind: "asc" }, { name: "asc" }],
+        select: {
+          id: true,
+          name: true,
+          kind: true,
+          unit: true,
+          salePricePaisa: true,
+          stockQtyMilli: true,
+          sku: true,
+          barcode: true,
+        },
+      }),
+      prisma.customer.findMany({
+        where: { active: true },
+        orderBy: { name: "asc" },
+        select: { id: true, name: true, phone: true, creditLimitPaisa: true },
+      }),
+      prisma.bankAccount.findMany({
+        where: { active: true, account: { active: true } },
+        orderBy: { name: "asc" },
+        select: { id: true, name: true, bankName: true },
+      }),
+      prisma.staff.findMany({
+        where: { active: true },
+        orderBy: { name: "asc" },
+        select: { id: true, name: true, commissionRateBp: true },
+      }),
+      prisma.customerWallet.findMany({ select: { customerId: true, balancePaisa: true } }),
+      prisma.companyProfile.findUnique({
+        where: { id: 1 },
+        select: { vatEnabled: true, vatRatePercent: true },
+      }),
+    ]);
 
   const items: PosItem[] = itemRows.map((i) => ({
     ...i,
     kind: i.kind === "RETAIL_PRODUCT" ? "RETAIL_PRODUCT" : "SERVICE",
   }));
-  const customers: PosCustomer[] = customerRows;
+  const walletByCustomer = new Map(walletRows.map((w) => [w.customerId, w.balancePaisa]));
+  const customers: PosCustomer[] = customerRows.map((c) => ({
+    ...c,
+    walletBalancePaisa: walletByCustomer.get(c.id) ?? 0,
+  }));
   const banks: PosBank[] = bankRows;
+  const staff: PosStaff[] = staffRows;
+  const vat = {
+    enabled: company?.vatEnabled ?? false,
+    ratePercent: company?.vatRatePercent ?? 0,
+  };
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
@@ -56,7 +76,8 @@ export default async function PosPage() {
           <h1 className="text-2xl font-bold tracking-tight">POS Billing</h1>
           <p className="text-sm text-muted-foreground">
             {formatDualDate(nepalToday())} · Services and retail products, with cash, bank/QR,
-            credit or split payments.
+            credit, wallet or split payments.
+            {vat.enabled ? ` Prices are before VAT (${vat.ratePercent}%).` : ""}
           </p>
         </div>
         <Button asChild variant="outline">
@@ -109,6 +130,9 @@ export default async function PosPage() {
           items={items}
           customers={customers}
           banks={banks}
+          staff={staff}
+          vat={vat}
+          isAdmin={user.role === "ADMIN"}
         />
       )}
     </div>

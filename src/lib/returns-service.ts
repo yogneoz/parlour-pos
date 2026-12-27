@@ -1,0 +1,627 @@
+// Partial sales returns and purchase returns.
+// Sales return: restocks products at their original sale cost, refunds cash / bank / customer due,
+// reverses revenue, discount, output VAT and COGS for the returned quantity.
+// Purchase return: takes stock out at purchase cost, restates weighted average cost, reduces
+// vendor payable and reverses input VAT. Every function runs inside the caller's transaction.
+
+import { CODES } from "@/lib/coa";
+import { dualDate, nepalToday } from "@/lib/dates";
+import { allocateProportional, formatNPR, MAX_PAISA } from "@/lib/money";
+import { formatQtyFromMilli } from "@/lib/quantity";
+import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/post";
+import { averageCostFromValue, nextWeightedAverage, qtyValuePaisa } from "@/lib/accounting/inventory";
+import type { VoucherLineInput } from "@/lib/accounting/voucher";
+import { consumeBatchesFifo } from "@/lib/batches";
+
+// ---------------------------------------------------------------------------
+// Sales return
+// ---------------------------------------------------------------------------
+
+export type SalesReturnInput = {
+  saleId: string;
+  lines: Array<{ saleItemId: string; qtyMilli: number }>;
+  refundMode: "CASH" | "BANK" | "DUE";
+  bankAccountId?: string | null;
+  note?: string | null;
+  adDate?: Date;
+  userId: string;
+};
+
+export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
+  const { saleId, refundMode, bankAccountId = null, userId } = input;
+  const dual = dualDate(input.adDate ?? nepalToday());
+
+  if (!["CASH", "BANK", "DUE"].includes(refundMode)) {
+    throw new Error("Choose Cash, Bank or Due as the refund mode.");
+  }
+  if (!Array.isArray(input.lines) || input.lines.length === 0) {
+    throw new Error("Choose at least one item to return.");
+  }
+
+  const sale = await tx.sale.findUnique({
+    where: { id: saleId },
+    include: { items: true, voucher: { select: { voucherNo: true, status: true } } },
+  });
+  if (!sale) throw new Error("Sale not found.");
+  if (sale.voucher.status === "REVERSED") {
+    throw new Error("This sale was reversed. Post a new sale instead of a return.");
+  }
+
+  // Previous returns of this sale define how much can still be returned.
+  const priorReturns = await tx.salesReturn.findMany({
+    where: { saleId, voucher: { status: { not: "REVERSED" } } },
+    include: { lines: true },
+  });
+  const priorQtyBySaleItem = new Map<string, number>();
+  let priorGross = 0;
+  let priorDiscount = 0;
+  let priorVat = 0;
+  let priorTotal = 0;
+  for (const r of priorReturns) {
+    priorGross += r.subtotalPaisa;
+    priorDiscount += r.discountPaisa;
+    priorVat += r.vatPaisa;
+    priorTotal += r.totalPaisa;
+    for (const l of r.lines) {
+      priorQtyBySaleItem.set(l.saleItemId, (priorQtyBySaleItem.get(l.saleItemId) ?? 0) + l.qtyMilli);
+    }
+  }
+
+  // Merge duplicate sale item lines in the request.
+  const requested = new Map<string, number>();
+  for (const l of input.lines) {
+    if (!l.saleItemId) throw new Error("A return line is missing its sale item.");
+    if (!Number.isInteger(l.qtyMilli) || l.qtyMilli <= 0) {
+      throw new Error("Return quantity must be greater than zero.");
+    }
+    requested.set(l.saleItemId, (requested.get(l.saleItemId) ?? 0) + l.qtyMilli);
+  }
+
+  const saleItems = new Map(sale.items.map((i) => [i.id, i]));
+  const currentQtyBySaleItem = new Map<string, number>();
+  for (const [saleItemId, qtyMilli] of requested) {
+    const item = saleItems.get(saleItemId);
+    if (!item) throw new Error("A return line does not belong to this sale.");
+    const already = priorQtyBySaleItem.get(saleItemId) ?? 0;
+    const remaining = item.qtyMilli - already;
+    if (qtyMilli > remaining) {
+      throw new Error(
+        `Cannot return ${formatQtyFromMilli(qtyMilli)} ${item.unit} of ${item.itemName}. Only ${formatQtyFromMilli(remaining)} can still be returned.`,
+      );
+    }
+    currentQtyBySaleItem.set(saleItemId, qtyMilli);
+  }
+
+  // Cumulative return values from the sale, so a full return matches the bill exactly.
+  const saleLineDiscountTotal = sale.items.reduce((s, i) => s + i.discountPaisa, 0);
+  const saleNetBeforeBill = sale.subtotalPaisa - saleLineDiscountTotal;
+  const saleTaxable = sale.totalPaisa - sale.vatPaisa;
+
+  let cumGross = 0;
+  let cumLineDiscount = 0;
+  for (const item of sale.items) {
+    const cumQty = (priorQtyBySaleItem.get(item.id) ?? 0) + (currentQtyBySaleItem.get(item.id) ?? 0);
+    if (cumQty <= 0) continue;
+    cumGross += qtyValuePaisa(cumQty, item.unitPricePaisa);
+    cumLineDiscount +=
+      cumQty === item.qtyMilli
+        ? item.discountPaisa
+        : allocateProportional(item.discountPaisa, cumQty, item.qtyMilli);
+  }
+  const cumNetBeforeBill = cumGross - cumLineDiscount;
+  const cumBillDiscount = allocateProportional(sale.discountPaisa, cumNetBeforeBill, saleNetBeforeBill);
+  const cumDiscount = cumLineDiscount + cumBillDiscount;
+  const cumTaxable = cumNetBeforeBill - cumBillDiscount;
+  const cumVat = allocateProportional(sale.vatPaisa, cumTaxable, saleTaxable);
+
+  const refundGross = cumGross - priorGross;
+  const refundDiscount = cumDiscount - priorDiscount;
+  const refundVat = cumVat - priorVat;
+  const refundTotal = cumTaxable + cumVat - priorTotal;
+
+  if (refundGross < 0 || refundDiscount < 0 || refundVat < 0 || refundTotal <= 0) {
+    throw new Error("Could not calculate the return value. Refresh the bill and try again.");
+  }
+  if (refundTotal > MAX_PAISA) throw new Error("Refund total is too large.");
+
+  // Per-line breakdown. Sale-level totals are allocated across returned lines.
+  type LineDraft = {
+    saleItem: (typeof sale.items)[number];
+    qtyMilli: number;
+    grossPaisa: number;
+    discountPaisa: number;
+    vatPaisa: number;
+    netPaisa: number;
+    restockQtyMilli: number;
+    unitCostPaisa: number;
+    restockCostPaisa: number;
+  };
+  const drafts: LineDraft[] = [];
+  let lineDiscountBeforeBillSum = 0;
+  for (const [saleItemId, qtyMilli] of currentQtyBySaleItem) {
+    const item = saleItems.get(saleItemId)!;
+    const priorQty = priorQtyBySaleItem.get(saleItemId) ?? 0;
+    const cumQty = priorQty + qtyMilli;
+    const priorLineDisc =
+      priorQty === 0
+        ? 0
+        : priorQty === item.qtyMilli
+          ? item.discountPaisa
+          : allocateProportional(item.discountPaisa, priorQty, item.qtyMilli);
+    const cumLineDisc =
+      cumQty === item.qtyMilli
+        ? item.discountPaisa
+        : allocateProportional(item.discountPaisa, cumQty, item.qtyMilli);
+    const gross = qtyValuePaisa(qtyMilli, item.unitPricePaisa);
+    const lineDisc = Math.max(0, Math.min(gross, cumLineDisc - priorLineDisc));
+    const restockQty = item.kind === "RETAIL_PRODUCT" ? qtyMilli : 0;
+    const unitCost = restockQty > 0 ? item.unitCostPaisa : 0;
+    drafts.push({
+      saleItem: item,
+      qtyMilli,
+      grossPaisa: gross,
+      discountPaisa: lineDisc,
+      vatPaisa: 0,
+      netPaisa: 0,
+      restockQtyMilli: restockQty,
+      unitCostPaisa: unitCost,
+      restockCostPaisa: restockQty > 0 ? qtyValuePaisa(restockQty, unitCost) : 0,
+    });
+    lineDiscountBeforeBillSum += lineDisc;
+  }
+
+  // Add bill-level discount share.
+  const billDiscountDelta = refundDiscount - lineDiscountBeforeBillSum;
+  const lineDiscountBaseSum = drafts.reduce((s, d) => s + (d.grossPaisa - d.discountPaisa), 0);
+  let allocatedBill = 0;
+  for (let i = 0; i < drafts.length; i++) {
+    const d = drafts[i];
+    let share = 0;
+    if (i === drafts.length - 1) {
+      share = Math.max(0, billDiscountDelta - allocatedBill);
+    } else {
+      share = allocateProportional(
+        Math.max(0, billDiscountDelta),
+        d.grossPaisa - d.discountPaisa,
+        lineDiscountBaseSum,
+      );
+      share = Math.min(share, Math.max(0, billDiscountDelta - allocatedBill));
+      allocatedBill += share;
+    }
+    const room = d.grossPaisa - d.discountPaisa;
+    d.discountPaisa += Math.min(room, share);
+    d.netPaisa = d.grossPaisa - d.discountPaisa;
+  }
+  // VAT share by taxable value.
+  const netSum = drafts.reduce((s, d) => s + d.netPaisa, 0);
+  let allocatedVat = 0;
+  for (let i = 0; i < drafts.length; i++) {
+    const d = drafts[i];
+    let share = 0;
+    if (i === drafts.length - 1) {
+      share = Math.max(0, refundVat - allocatedVat);
+    } else if (refundVat > 0) {
+      share = netSum > 0 ? allocateProportional(refundVat, d.netPaisa, netSum) : 0;
+      share = Math.min(share, Math.max(0, refundVat - allocatedVat));
+      allocatedVat += share;
+    }
+    d.vatPaisa = share;
+  }
+  // Safety: make the line sum equal the sale-level refund total.
+  let diff = refundTotal - drafts.reduce((s, d) => s + d.netPaisa + d.vatPaisa, 0);
+  if (diff !== 0 && drafts.length > 0) {
+    const first = drafts[0];
+    if (diff > 0) {
+      first.vatPaisa += diff;
+    } else {
+      const cut = Math.min(first.vatPaisa, -diff);
+      first.vatPaisa -= cut;
+      diff += cut;
+    }
+  }
+  const lineTotalSum = drafts.reduce((s, d) => s + d.netPaisa + d.vatPaisa, 0);
+  if (lineTotalSum !== refundTotal) {
+    throw new Error("Could not split the refund across lines. Try returning all items together.");
+  }
+
+  // ---- Refund destination validation ----
+  let openTill: { id: string } | null = null;
+  if (refundMode === "CASH") {
+    openTill = await tx.tillSession.findFirst({ where: { status: "OPEN" }, select: { id: true } });
+    if (!openTill) throw new Error("Open the till before a cash refund.");
+  }
+  let bank:
+    | { id: string; name: string; accountId: string }
+    | null = null;
+  if (refundMode === "BANK") {
+    if (!bankAccountId) throw new Error("Choose a bank account for the refund.");
+    const row = await tx.bankAccount.findUnique({
+      where: { id: bankAccountId },
+      include: { account: { select: { active: true } } },
+    });
+    if (!row || !row.active || !row.account.active) {
+      throw new Error("Choose an active bank account for the refund.");
+    }
+    bank = { id: row.id, name: row.name, accountId: row.accountId };
+  }
+  let customer: { id: string; name: string } | null = null;
+  if (refundMode === "DUE") {
+    if (!sale.customerId) {
+      throw new Error("This bill has no customer, so the refund cannot go to due. Refund by cash or bank.");
+    }
+    const c = await tx.customer.findUnique({
+      where: { id: sale.customerId },
+      select: { id: true, name: true },
+    });
+    if (!c) throw new Error("Customer not found.");
+    customer = c;
+  }
+
+  // ---- Accounts and voucher ----
+  const tillId = await accountIdByCode(tx, CODES.CASH_TILL);
+  const arId = await accountIdByCode(tx, CODES.RECEIVABLE);
+  const discountId = await accountIdByCode(tx, CODES.DISCOUNT_ALLOWED);
+  const serviceRevId = await accountIdByCode(tx, CODES.SERVICE_REVENUE);
+  const productRevId = await accountIdByCode(tx, CODES.PRODUCT_SALES);
+  const vatId = refundVat > 0 ? await accountIdByCode(tx, CODES.TAX_PAYABLE) : null;
+  const cogsId = await accountIdByCode(tx, CODES.COGS_RETAIL);
+  const invRetailId = await accountIdByCode(tx, CODES.INVENTORY_RETAIL);
+
+  const serviceReturned = drafts
+    .filter((d) => d.saleItem.kind === "SERVICE")
+    .reduce((s, d) => s + d.grossPaisa, 0);
+  const productReturned = drafts
+    .filter((d) => d.saleItem.kind === "RETAIL_PRODUCT")
+    .reduce((s, d) => s + d.grossPaisa, 0);
+  const restockCostTotal = drafts.reduce((s, d) => s + d.restockCostPaisa, 0);
+
+  const lines: VoucherLineInput[] = [];
+  if (serviceReturned > 0) lines.push({ accountId: serviceRevId, debitPaisa: serviceReturned, creditPaisa: 0 });
+  if (productReturned > 0) lines.push({ accountId: productRevId, debitPaisa: productReturned, creditPaisa: 0 });
+  if (refundVat > 0 && vatId) lines.push({ accountId: vatId, debitPaisa: refundVat, creditPaisa: 0 });
+  if (refundDiscount > 0) {
+    lines.push({ accountId: discountId, debitPaisa: 0, creditPaisa: refundDiscount });
+  }
+  if (refundMode === "CASH") {
+    lines.push({ accountId: tillId, debitPaisa: 0, creditPaisa: refundTotal });
+  } else if (refundMode === "BANK" && bank) {
+    lines.push({ accountId: bank.accountId, debitPaisa: 0, creditPaisa: refundTotal });
+  } else if (refundMode === "DUE" && customer) {
+    lines.push({
+      accountId: arId,
+      debitPaisa: 0,
+      creditPaisa: refundTotal,
+      partyType: "CUSTOMER",
+      partyId: customer.id,
+    });
+  }
+  if (restockCostTotal > 0) {
+    lines.push({ accountId: invRetailId, debitPaisa: restockCostTotal, creditPaisa: 0 });
+    lines.push({ accountId: cogsId, debitPaisa: 0, creditPaisa: restockCostTotal });
+  }
+
+  const voucher = await postVoucher(tx, {
+    type: "SALES_RETURN",
+    adDate: dual.adDate,
+    narration: `Sales return of ${sale.invoiceNo}${customer ? ` - ${customer.name}` : ""}`,
+    createdById: userId,
+    lines,
+  });
+
+  const salesReturn = await tx.salesReturn.create({
+    data: {
+      returnNo: voucher.voucherNo,
+      saleId: sale.id,
+      customerId: sale.customerId,
+      adDate: dual.adDate,
+      bsDate: dual.bsDate,
+      bsFiscalYear: dual.bsFiscalYear,
+      subtotalPaisa: refundGross,
+      discountPaisa: refundDiscount,
+      vatPaisa: refundVat,
+      totalPaisa: refundTotal,
+      restockCostPaisa: restockCostTotal,
+      refundMode,
+      bankAccountId: bank?.id ?? null,
+      voucherId: voucher.id,
+      note: input.note?.trim() || null,
+      createdById: userId,
+      lines: {
+        create: drafts.map((d) => ({
+          saleItemId: d.saleItem.id,
+          itemId: d.saleItem.itemId,
+          itemName: d.saleItem.itemName,
+          kind: d.saleItem.kind,
+          unit: d.saleItem.unit,
+          qtyMilli: d.qtyMilli,
+          unitPricePaisa: d.saleItem.unitPricePaisa,
+          grossPaisa: d.grossPaisa,
+          discountPaisa: d.discountPaisa,
+          vatPaisa: d.vatPaisa,
+          netPaisa: d.netPaisa,
+          restockQtyMilli: d.restockQtyMilli,
+          unitCostPaisa: d.unitCostPaisa,
+          restockCostPaisa: d.restockCostPaisa,
+        })),
+      },
+    },
+    include: { lines: true },
+  });
+
+  // Restock products at their original cost (weighted average updated).
+  const restockByItem = new Map<string, { qtyMilli: number; valuePaisa: number }>();
+  for (const d of drafts) {
+    if (d.restockQtyMilli <= 0) continue;
+    const cur = restockByItem.get(d.saleItem.itemId) ?? { qtyMilli: 0, valuePaisa: 0 };
+    cur.qtyMilli += d.restockQtyMilli;
+    cur.valuePaisa += d.restockCostPaisa;
+    restockByItem.set(d.saleItem.itemId, cur);
+  }
+  for (const [itemId, r] of restockByItem) {
+    const fresh = await tx.item.findUniqueOrThrow({ where: { id: itemId } });
+    const next = nextWeightedAverage({
+      stockQtyMilli: fresh.stockQtyMilli,
+      avgCostPaisa: fresh.avgCostPaisa,
+      inQtyMilli: r.qtyMilli,
+      inValuePaisa: r.valuePaisa,
+    });
+    await tx.item.update({
+      where: { id: itemId },
+      data: { stockQtyMilli: next.stockQtyMilli, avgCostPaisa: next.avgCostPaisa },
+    });
+  }
+
+  if (refundMode === "CASH" && openTill) {
+    await tx.tillMovement.create({
+      data: {
+        tillSessionId: openTill.id,
+        type: "REFUND",
+        amountPaisa: refundTotal,
+        accountId: tillId,
+        voucherId: voucher.id,
+        note: `Sales return ${voucher.voucherNo} - ${sale.invoiceNo}`,
+        adDate: dual.adDate,
+        bsDate: dual.bsDate,
+        bsFiscalYear: dual.bsFiscalYear,
+        createdById: userId,
+      },
+    });
+  }
+
+  await audit(tx, {
+    userId,
+    action: "SALES_RETURN_POST",
+    entity: "SalesReturn",
+    entityId: salesReturn.id,
+    details: `${voucher.voucherNo}: return of ${sale.invoiceNo}, refund ${formatNPR(refundTotal)} by ${refundMode}${refundVat > 0 ? `, VAT ${refundVat}` : ""}, restock cost ${restockCostTotal} paisa`,
+  });
+
+  return salesReturn;
+}
+
+// ---------------------------------------------------------------------------
+// Purchase return
+// ---------------------------------------------------------------------------
+
+export type PurchaseReturnInput = {
+  purchaseId: string;
+  lines: Array<{ purchaseLineId: string; qtyMilli: number }>;
+  note?: string | null;
+  adDate?: Date;
+  userId: string;
+};
+
+export async function createPurchaseReturn(tx: Tx, input: PurchaseReturnInput) {
+  const { purchaseId, userId } = input;
+  const dual = dualDate(input.adDate ?? nepalToday());
+
+  if (!Array.isArray(input.lines) || input.lines.length === 0) {
+    throw new Error("Choose at least one item to return to the vendor.");
+  }
+
+  const purchase = await tx.purchase.findUnique({
+    where: { id: purchaseId },
+    include: {
+      lines: true,
+      vendor: true,
+      voucher: { select: { status: true } },
+    },
+  });
+  if (!purchase) throw new Error("Purchase not found.");
+  if (purchase.voucher.status === "REVERSED") {
+    throw new Error("This purchase was reversed. Post a new purchase instead of a return.");
+  }
+
+  const priorReturns = await tx.purchaseReturn.findMany({
+    where: { purchaseId, voucher: { status: { not: "REVERSED" } } },
+    include: { lines: true },
+  });
+  const priorQtyByLine = new Map<string, number>();
+  let priorNet = 0;
+  let priorVat = 0;
+  for (const r of priorReturns) {
+    priorNet += r.netPaisa;
+    priorVat += r.vatPaisa;
+    for (const l of r.lines) {
+      priorQtyByLine.set(l.purchaseLineId, (priorQtyByLine.get(l.purchaseLineId) ?? 0) + l.qtyMilli);
+    }
+  }
+
+  const requested = new Map<string, number>();
+  for (const l of input.lines) {
+    if (!l.purchaseLineId) throw new Error("A return line is missing its purchase line.");
+    if (!Number.isInteger(l.qtyMilli) || l.qtyMilli <= 0) {
+      throw new Error("Return quantity must be greater than zero.");
+    }
+    requested.set(l.purchaseLineId, (requested.get(l.purchaseLineId) ?? 0) + l.qtyMilli);
+  }
+
+  const purchaseLines = new Map(purchase.lines.map((l) => [l.id, l]));
+  type Draft = {
+    purchaseLine: (typeof purchase.lines)[number];
+    qtyMilli: number;
+    netPaisa: number;
+    vatPaisa: number;
+    totalPaisa: number;
+  };
+  const drafts: Draft[] = [];
+  let netTotal = 0;
+  for (const [purchaseLineId, qtyMilli] of requested) {
+    const line = purchaseLines.get(purchaseLineId);
+    if (!line) throw new Error("A return line does not belong to this purchase.");
+    const remaining = line.qtyMilli - (priorQtyByLine.get(purchaseLineId) ?? 0);
+    if (qtyMilli > remaining) {
+      throw new Error(
+        `Cannot return ${formatQtyFromMilli(qtyMilli)} ${line.unit} of ${line.itemName}. Only ${formatQtyFromMilli(remaining)} can still be returned.`,
+      );
+    }
+    const netPaisa = qtyValuePaisa(qtyMilli, line.unitCostPaisa);
+    drafts.push({ purchaseLine: line, qtyMilli, netPaisa, vatPaisa: 0, totalPaisa: netPaisa });
+    netTotal += netPaisa;
+  }
+  if (netTotal <= 0) throw new Error("Return value must be greater than zero.");
+  if (netTotal > MAX_PAISA) throw new Error("Return value is too large.");
+
+  const purchaseNetTotal = purchase.lines.reduce((s, l) => s + l.lineTotalPaisa, 0);
+  const cumNet = priorNet + netTotal;
+  const cumVat = allocateProportional(purchase.vatPaisa, cumNet, purchaseNetTotal);
+  const vatDelta = Math.max(0, cumVat - priorVat);
+  const totalPaisa = netTotal + vatDelta;
+  if (totalPaisa > MAX_PAISA) throw new Error("Return total is too large.");
+
+  // Split VAT across lines proportionally.
+  let allocatedVat = 0;
+  for (let i = 0; i < drafts.length; i++) {
+    const d = drafts[i];
+    if (i === drafts.length - 1) {
+      d.vatPaisa = Math.max(0, vatDelta - allocatedVat);
+    } else {
+      d.vatPaisa = Math.min(
+        Math.max(0, vatDelta - allocatedVat),
+        allocateProportional(vatDelta, d.netPaisa, netTotal),
+      );
+      allocatedVat += d.vatPaisa;
+    }
+    d.totalPaisa = d.netPaisa + d.vatPaisa;
+  }
+
+  // Validate stock on hand and compute weighted average restatement.
+  const effects = new Map<string, { qtyMilli: number; valuePaisa: number }>();
+  for (const d of drafts) {
+    const cur = effects.get(d.purchaseLine.itemId) ?? { qtyMilli: 0, valuePaisa: 0 };
+    cur.qtyMilli += d.qtyMilli;
+    cur.valuePaisa += d.netPaisa;
+    effects.set(d.purchaseLine.itemId, cur);
+  }
+  const itemRows = await tx.item.findMany({ where: { id: { in: [...effects.keys()] } } });
+  const itemById = new Map(itemRows.map((i) => [i.id, i]));
+  const updates: Array<{ id: string; stockQtyMilli: number; avgCostPaisa: number }> = [];
+  for (const [itemId, effect] of effects) {
+    const item = itemById.get(itemId);
+    if (!item) throw new Error("An item in this purchase no longer exists.");
+    if (item.stockQtyMilli < effect.qtyMilli) {
+      throw new Error(
+        `Cannot return this purchase: ${item.name} has less stock on hand than the return quantity.`,
+      );
+    }
+    const remainingQty = item.stockQtyMilli - effect.qtyMilli;
+    let avgCostPaisa = 0;
+    if (remainingQty > 0) {
+      const remainingValue = qtyValuePaisa(item.stockQtyMilli, item.avgCostPaisa) - effect.valuePaisa;
+      if (remainingValue < 0) {
+        throw new Error(
+          `Cannot return this purchase: the stock value of ${item.name} would become negative.`,
+        );
+      }
+      avgCostPaisa = averageCostFromValue(remainingValue, remainingQty);
+    }
+    updates.push({ id: itemId, stockQtyMilli: remainingQty, avgCostPaisa });
+  }
+
+  // ---- Accounts and voucher ----
+  const apId = await accountIdByCode(tx, CODES.PAYABLE);
+  const invRetailId = await accountIdByCode(tx, CODES.INVENTORY_RETAIL);
+  const invConsumablesId = await accountIdByCode(tx, CODES.INVENTORY_CONSUMABLES);
+  const vatId = vatDelta > 0 ? await accountIdByCode(tx, CODES.TAX_PAYABLE) : null;
+
+  let retailNet = 0;
+  let consumablesNet = 0;
+  for (const d of drafts) {
+    if (d.purchaseLine.kind === "RETAIL_PRODUCT") retailNet += d.netPaisa;
+    else consumablesNet += d.netPaisa;
+  }
+  const lines: VoucherLineInput[] = [
+    {
+      accountId: apId,
+      debitPaisa: totalPaisa,
+      creditPaisa: 0,
+      partyType: "VENDOR",
+      partyId: purchase.vendorId,
+    },
+  ];
+  if (retailNet > 0) lines.push({ accountId: invRetailId, debitPaisa: 0, creditPaisa: retailNet });
+  if (consumablesNet > 0) {
+    lines.push({ accountId: invConsumablesId, debitPaisa: 0, creditPaisa: consumablesNet });
+  }
+  if (vatDelta > 0 && vatId) lines.push({ accountId: vatId, debitPaisa: 0, creditPaisa: vatDelta });
+
+  const voucher = await postVoucher(tx, {
+    type: "PURCHASE_RETURN",
+    adDate: dual.adDate,
+    narration: `Purchase return of ${purchase.purchaseNo} - ${purchase.vendor.name}`,
+    createdById: userId,
+    lines,
+  });
+
+  const purchaseReturn = await tx.purchaseReturn.create({
+    data: {
+      returnNo: voucher.voucherNo,
+      purchaseId: purchase.id,
+      vendorId: purchase.vendorId,
+      adDate: dual.adDate,
+      bsDate: dual.bsDate,
+      bsFiscalYear: dual.bsFiscalYear,
+      netPaisa: netTotal,
+      vatPaisa: vatDelta,
+      totalPaisa,
+      voucherId: voucher.id,
+      note: input.note?.trim() || null,
+      createdById: userId,
+      lines: {
+        create: drafts.map((d) => ({
+          purchaseLineId: d.purchaseLine.id,
+          itemId: d.purchaseLine.itemId,
+          itemName: d.purchaseLine.itemName,
+          kind: d.purchaseLine.kind,
+          unit: d.purchaseLine.unit,
+          qtyMilli: d.qtyMilli,
+          unitCostPaisa: d.purchaseLine.unitCostPaisa,
+          netPaisa: d.netPaisa,
+          vatPaisa: d.vatPaisa,
+          totalPaisa: d.totalPaisa,
+        })),
+      },
+    },
+    include: { lines: true },
+  });
+
+  for (const u of updates) {
+    await tx.item.update({
+      where: { id: u.id },
+      data: { stockQtyMilli: u.stockQtyMilli, avgCostPaisa: u.avgCostPaisa },
+    });
+  }
+  for (const [itemId, effect] of effects) {
+    await consumeBatchesFifo(tx, { itemId, qtyMilli: effect.qtyMilli });
+  }
+
+  await audit(tx, {
+    userId,
+    action: "PURCHASE_RETURN_POST",
+    entity: "PurchaseReturn",
+    entityId: purchaseReturn.id,
+    details: `${voucher.voucherNo}: return of ${purchase.purchaseNo} to ${purchase.vendor.name}, net ${netTotal} paisa${vatDelta > 0 ? `, VAT ${vatDelta} paisa` : ""}, total ${totalPaisa} paisa`,
+  });
+
+  return purchaseReturn;
+}

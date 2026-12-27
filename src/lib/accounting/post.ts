@@ -27,6 +27,10 @@ const VOUCHER_PREFIX: Record<string, string> = {
   DEBIT_NOTE: "DBN",
   STOCK_ADJUSTMENT: "STK",
   TILL_CLOSE: "TCL",
+  SALES_RETURN: "SRN",
+  PURCHASE_RETURN: "PRN",
+  CLOSING: "CLS",
+  OPENING: "OPN",
 };
 
 /** Next voucher number for a type in a fiscal year, e.g. TCL-2083-0001. */
@@ -74,6 +78,15 @@ export async function postVoucher(tx: Tx, input: PostVoucherInput) {
   }
 
   const { adDate, bsDate, bsFiscalYear } = dualDate(input.adDate);
+  const closed = await tx.fiscalYearClose.findUnique({
+    where: { fiscalYear: bsFiscalYear },
+    select: { fiscalYear: true },
+  });
+  if (closed) {
+    throw new Error(
+      `Fiscal year ${closed.fiscalYear} is closed. Post this entry in the current open fiscal year instead.`,
+    );
+  }
   const voucherNo = await nextVoucherNo(tx, input.type, bsFiscalYear);
 
   return tx.voucher.create({
@@ -144,6 +157,14 @@ export async function reverseVoucher(
   if (!original) throw new Error("Voucher not found.");
   if (original.status === "REVERSED") throw new Error("This voucher is already reversed.");
   if (original.type === "REVERSAL") throw new Error("A reversal voucher cannot be reversed.");
+  if (original.type === "CLOSING") throw new Error("A year-end closing voucher cannot be reversed.");
+  const lockedYear = await tx.fiscalYearClose.findUnique({
+    where: { fiscalYear: original.bsFiscalYear },
+    select: { fiscalYear: true },
+  });
+  if (lockedYear) {
+    throw new Error(`Cannot reverse ${original.voucherNo}: fiscal year ${lockedYear.fiscalYear} is closed.`);
+  }
 
   const reversal = await postVoucher(tx, {
     type: "REVERSAL",

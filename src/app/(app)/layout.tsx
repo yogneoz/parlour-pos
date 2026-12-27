@@ -3,10 +3,14 @@ import { requireUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatDualDate, nepalToday } from "@/lib/dates";
 import { AppHeader } from "@/components/app-header";
+import { IdleLock } from "@/components/idle-lock";
 import { SidebarNav } from "@/components/sidebar-nav";
+import { ensureDailyBackup } from "@/lib/backup-service";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
+  // Runs at most once per Nepal day; failures are saved and shown as warnings.
+  await ensureDailyBackup(user.id);
   const company = await prisma.companyProfile.findUnique({ where: { id: 1 } });
   const companyName = company?.name ?? "Parlour POS";
 
@@ -39,6 +43,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         />
         <main className="flex-1 p-4 lg:p-8">{children}</main>
       </div>
+      <IdleLock />
     </div>
   );
 }

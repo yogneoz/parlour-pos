@@ -8,7 +8,9 @@ import {
   FileBarChart,
   FileText,
   Landmark,
+  Percent,
   Receipt,
+  Users,
   Scale,
   TrendingUp,
   Wallet,
@@ -32,6 +34,8 @@ const REPORT_ICONS: Record<string, LucideIcon> = {
   "cash-flow": Wallet,
   aging: Clock,
   mis: FileBarChart,
+  vat: Percent,
+  "staff-commission": Users,
 };
 
 export default async function ReportsPage() {

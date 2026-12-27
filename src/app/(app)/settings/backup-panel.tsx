@@ -2,7 +2,13 @@
 
 import { useActionState } from "react";
 import { Download, HardDriveUpload, RefreshCw, RotateCcw, Upload } from "lucide-react";
-import { createBackupAction, restoreBackupAction, uploadRestoreAction } from "./actions";
+import {
+  createBackupAction,
+  restoreBackupAction,
+  runDailyBackupAction,
+  updateBackupConfigAction,
+  uploadRestoreAction,
+} from "./actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,6 +18,17 @@ import { FormError } from "@/components/form-field";
 import type { ActionState } from "@/lib/forms";
 
 export type BackupRow = { name: string; sizeText: string; createdText: string };
+
+export type BackupSettingsView = {
+  dailyEnabled: boolean;
+  secondaryDir: string;
+  lastDailyText: string;
+  lastDailyStatus: string;
+  lastDailyMessage: string;
+  lastOffsiteText: string;
+  lastOffsiteStatus: string;
+  lastOffsiteMessage: string;
+};
 
 function RestoreRowButton({ name }: { name: string }) {
   const [state, formAction] = useActionState<ActionState, FormData>(restoreBackupAction, {});
@@ -37,20 +54,120 @@ function RestoreRowButton({ name }: { name: string }) {
   );
 }
 
-export function BackupPanel({ backups }: { backups: BackupRow[] }) {
+export function BackupPanel({
+  backups,
+  settings,
+  warnings,
+}: {
+  backups: BackupRow[];
+  settings: BackupSettingsView;
+  warnings: string[];
+}) {
   const [createState, createAction] = useActionState<ActionState, FormData>(createBackupAction, {});
   const [uploadState, uploadAction] = useActionState<ActionState, FormData>(uploadRestoreAction, {});
+  const [configState, configAction] = useActionState<ActionState, FormData>(
+    updateBackupConfigAction,
+    {},
+  );
+  const [dailyState, dailyAction] = useActionState<ActionState, FormData>(runDailyBackupAction, {});
 
   return (
     <div className="space-y-6">
       <Card>
         <CardHeader>
+          <CardTitle className="text-base">Daily backup &amp; second copy</CardTitle>
+          <CardDescription>
+            A daily backup (<code>daily-YYYYMMDD-HHMMSS.db</code>) runs once a day when the app is
+            opened and keeps the newest 10 copies. Set a second folder on a USB drive or network
+            folder to get a copy outside this PC, and you get a warning here and on the dashboard
+            when a backup or copy fails.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {warnings.length > 0 && (
+            <div className="space-y-1 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-900">
+              {warnings.map((w) => (
+                <p key={w} className="font-medium">
+                  Warning: {w}
+                </p>
+              ))}
+            </div>
+          )}
+          <form action={configAction} className="space-y-3">
+            <label className="flex items-start gap-3 rounded-lg border bg-background/60 p-3 text-sm">
+              <input
+                type="checkbox"
+                name="dailyEnabled"
+                defaultChecked={settings.dailyEnabled}
+                className="mt-0.5 h-4 w-4 accent-rose-700"
+              />
+              <span>
+                <span className="font-medium">Daily backup</span>
+                <span className="block text-xs text-muted-foreground">
+                  Runs automatically once per day (Nepal date) when any page is opened. A failed run
+                  is retried on the next page load.
+                </span>
+              </span>
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium">Second copy folder (USB drive or network folder)</span>
+              <Input
+                name="secondaryDir"
+                defaultValue={settings.secondaryDir}
+                maxLength={500}
+                placeholder="e.g. E:\\ParlourBackups or \\\\server\\share\\parlour-backups"
+              />
+              <span className="text-xs text-muted-foreground">
+                Leave empty to keep backups on this PC only. The folder must be writable; each manual
+                backup and daily backup is copied there, and daily copies are rotated to 10.
+              </span>
+            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              <SubmitButton pendingText="Saving...">Save backup settings</SubmitButton>
+            </div>
+            <FormError error={configState.error} />
+          </form>
+          <div className="grid gap-2 text-xs sm:grid-cols-2">
+            <div className="rounded-lg border bg-background/60 px-3 py-2">
+              <p className="font-medium">Last daily backup</p>
+              <p className="mt-0.5 text-muted-foreground">
+                {settings.lastDailyText || "Not run yet"}
+                {settings.lastDailyStatus ? ` · ${settings.lastDailyStatus}` : ""}
+              </p>
+              {settings.lastDailyMessage && (
+                <p className="mt-0.5 break-words text-muted-foreground">{settings.lastDailyMessage}</p>
+              )}
+            </div>
+            <div className="rounded-lg border bg-background/60 px-3 py-2">
+              <p className="font-medium">Last second copy</p>
+              <p className="mt-0.5 text-muted-foreground">
+                {settings.secondaryDir
+                  ? `${settings.lastOffsiteText || "Not run yet"}${settings.lastOffsiteStatus ? ` · ${settings.lastOffsiteStatus}` : ""}`
+                  : "Second folder not set"}
+              </p>
+              {settings.lastOffsiteMessage && settings.secondaryDir && (
+                <p className="mt-0.5 break-words text-muted-foreground">{settings.lastOffsiteMessage}</p>
+              )}
+            </div>
+          </div>
+          <form action={dailyAction} className="flex flex-wrap items-center gap-3">
+            <SubmitButton variant="outline" pendingText="Creating daily backup...">
+              Run daily backup now
+            </SubmitButton>
+            <FormError error={dailyState.error} />
+          </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <CardTitle className="text-base">Create a backup</CardTitle>
           <CardDescription>
             Saves a complete copy of the SQLite database into the <code>backups</code> folder on
-            this computer. You can keep working while the backup runs. A backup is also saved
-            automatically each time a till is closed; the newest 10 automatic backups
-            (<code>auto-close-*.db</code>) are kept, and manual backups are never removed.
+            this computer and copies it to the second folder when one is set. You can keep working
+            while the backup runs. A backup is also saved automatically each time a till is closed
+            (<code>auto-close-*.db</code>, newest 10 kept) and once a day
+            (<code>daily-*.db</code>, newest 10 kept). Manual backups are never removed.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -63,11 +180,12 @@ export function BackupPanel({ backups }: { backups: BackupRow[] }) {
             </span>
           </form>
           <FormError error={createState.error} />
-          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
-            Keep a copy off this PC. Backups stay on this computer only, so copy the newest backup
-            to a USB drive or another computer often. If this PC is lost or broken, backups on its
-            disk are lost too.
-          </p>
+          {!settings.secondaryDir && (
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
+              Keep a copy off this PC. Set a second folder on a USB drive or network folder above so
+              a lost or broken PC does not take every backup with it.
+            </p>
+          )}
         </CardContent>
       </Card>
 

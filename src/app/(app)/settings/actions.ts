@@ -9,8 +9,10 @@ import type { ActionState } from "@/lib/forms";
 import {
   backupPathFor,
   createBackup,
+  createDailyBackup,
   restoreBackup,
   saveUploadedBackup,
+  updateBackupConfig,
   validateBackup,
 } from "@/lib/backup-service";
 
@@ -33,6 +35,42 @@ export async function createBackupAction(
   revalidatePath("/settings");
   revalidatePath("/");
   redirect(`/settings?backed=${encodeURIComponent(name)}`);
+}
+
+export async function updateBackupConfigAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const user = await requireAdmin();
+  try {
+    const dailyEnabled = formData.get("dailyEnabled") === "on";
+    const secondaryDir = String(formData.get("secondaryDir") ?? "");
+    await updateBackupConfig({ dailyEnabled, secondaryDir, userId: user.id });
+  } catch (err) {
+    return { error: friendlyError(err, "Could not save the backup settings.") };
+  }
+  revalidatePath("/settings");
+  revalidatePath("/");
+  redirect("/settings?saved=backup");
+}
+
+export async function runDailyBackupAction(
+  _prev: ActionState,
+  _formData: FormData,
+): Promise<ActionState> {
+  void _prev;
+  void _formData;
+  const user = await requireAdmin();
+  let name = "";
+  try {
+    const result = await createDailyBackup(user.id);
+    name = result.backup.name;
+  } catch (err) {
+    return { error: friendlyError(err, "Could not create the daily backup.") };
+  }
+  revalidatePath("/settings");
+  revalidatePath("/");
+  redirect(`/settings?daily=${encodeURIComponent(name)}`);
 }
 
 export async function restoreBackupAction(

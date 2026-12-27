@@ -51,10 +51,14 @@ export default async function SalesPage() {
           </div>
           <CardDescription>
             Posted sales cannot be edited. Use{" "}
+            <Link href="/returns" className="font-medium text-primary hover:underline">
+              Return items
+            </Link>{" "}
+            for a partial or full return, or{" "}
             <Link href="/reversals" className="font-medium text-primary hover:underline">
               Voucher Reversal
             </Link>{" "}
-            for corrections.
+            to cancel a whole bill.
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
@@ -75,6 +79,7 @@ export default async function SalesPage() {
                     <th className="hidden px-4 py-2 font-medium lg:table-cell">Payment</th>
                     <th className="px-4 py-2 text-right font-medium">Total</th>
                     <th className="px-4 py-2 text-right font-medium">Receipt</th>
+                    <th className="px-4 py-2 text-right font-medium">Return</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -107,6 +112,15 @@ export default async function SalesPage() {
                         <Button asChild variant="ghost" size="sm">
                           <Link href={`/receipt/${s.id}?size=a4`}>A4</Link>
                         </Button>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2 text-right text-xs">
+                        {s.voucher.status !== "REVERSED" ? (
+                          <Button asChild variant="outline" size="sm">
+                            <Link href={`/returns/sales/new?saleId=${s.id}`}>Return items</Link>
+                          </Button>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
                       </td>
                     </tr>
                   ))}

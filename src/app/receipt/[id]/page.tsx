@@ -43,6 +43,8 @@ export default async function ReceiptPage({
   if (!sale) notFound();
 
   const company = await prisma.companyProfile.findUnique({ where: { id: 1 } });
+  const lineDiscountTotal = sale.items.reduce((s, i) => s + i.discountPaisa, 0);
+  const taxablePaisa = sale.totalPaisa - sale.vatPaisa;
 
   let remainingDuePaisa: number | null = null;
   if (sale.customerId) {
@@ -111,7 +113,7 @@ export default async function ReceiptPage({
           {company?.vatNo ? <div>VAT No: {company.vatNo}</div> : null}
         </div>
 
-        <div className="doc-title">Invoice</div>
+        <div className="doc-title">{sale.vatPaisa > 0 || company?.vatEnabled ? "Tax Invoice" : "Invoice"}</div>
         {sale.voucher.status === "REVERSED" ? (
           <div className="rev-banner">
             REVERSED{sale.voucher.reversedBy ? ` by ${sale.voucher.reversedBy.voucherNo}` : ""}
@@ -144,6 +146,10 @@ export default async function ReceiptPage({
                 <td>
                   {item.itemName}
                   {item.kind === "SERVICE" ? <span className="muted"> (service)</span> : null}
+                  {item.staffName ? <span className="muted"> · {item.staffName}</span> : null}
+                  {item.discountPaisa > 0 ? (
+                    <span className="item-sub">Less discount: {formatNPR(item.discountPaisa)}</span>
+                  ) : null}
                   <span className="item-sub">
                     {formatQtyFromMilli(item.qtyMilli)} {item.unit} × {formatNPR(item.unitPricePaisa)}
                   </span>
@@ -152,7 +158,7 @@ export default async function ReceiptPage({
                   {formatQtyFromMilli(item.qtyMilli)} {item.unit}
                 </td>
                 <td className="num col-rate">{formatNPR(item.unitPricePaisa)}</td>
-                <td className="num">{formatNPR(item.lineTotalPaisa)}</td>
+                <td className="num">{formatNPR(item.lineTotalPaisa - item.discountPaisa)}</td>
               </tr>
             ))}
           </tbody>
@@ -161,8 +167,17 @@ export default async function ReceiptPage({
         <div className="sep" />
 
         <div className="row"><span>Subtotal</span><span>{formatNPR(sale.subtotalPaisa)}</span></div>
+        {lineDiscountTotal > 0 ? (
+          <div className="row"><span>Line discounts</span><span>-{formatNPR(lineDiscountTotal)}</span></div>
+        ) : null}
         {sale.discountPaisa > 0 ? (
           <div className="row"><span>Discount</span><span>-{formatNPR(sale.discountPaisa)}</span></div>
+        ) : null}
+        {sale.vatPaisa > 0 ? (
+          <>
+            <div className="row"><span>Taxable value</span><span>{formatNPR(taxablePaisa)}</span></div>
+            <div className="row"><span>VAT ({sale.vatRatePercent}%)</span><span>{formatNPR(sale.vatPaisa)}</span></div>
+          </>
         ) : null}
         <div className="row total-row"><span>Total</span><span>{formatNPR(sale.totalPaisa)}</span></div>
 

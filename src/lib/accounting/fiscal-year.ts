@@ -1,0 +1,114 @@
+// Fiscal year closing and lock. A closed fiscal year rejects new vouchers, reversals and
+// backdated entries through postVoucher()/reverseVoucher(). Closing entries move all
+// income, COGS and expense balances to Retained Earnings (3100) at the year end.
+
+import { CODES } from "@/lib/coa";
+import { formatBsReadable, fiscalYearRange, nepalToday } from "@/lib/dates";
+import { formatNPR } from "@/lib/money";
+import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/post";
+import type { VoucherLineInput } from "@/lib/accounting/voucher";
+import { loadBalances } from "@/lib/reports/balances";
+
+export async function isFiscalYearClosed(tx: Tx, fiscalYear: string): Promise<boolean> {
+  const row = await tx.fiscalYearClose.findUnique({
+    where: { fiscalYear },
+    select: { id: true },
+  });
+  return Boolean(row);
+}
+
+export async function closeFiscalYear(
+  tx: Tx,
+  input: { fiscalYear: string; userId: string },
+) {
+  const fy = input.fiscalYear.trim();
+  if (!/^\d{4}\/\d{2}$/.test(fy)) throw new Error("Choose a valid fiscal year.");
+  const range = fiscalYearRange(fy);
+  const today = nepalToday();
+  if (range.endAd.getTime() >= today.getTime()) {
+    throw new Error(
+      `Fiscal year ${fy} ends on ${formatBsReadable(range.endBs)} BS. You can close it only after it ends.`,
+    );
+  }
+
+  const existing = await tx.fiscalYearClose.findUnique({ where: { fiscalYear: fy } });
+  if (existing) throw new Error(`Fiscal year ${fy} is already closed.`);
+
+  const balances = await loadBalances(tx, { from: range.startAd, to: range.endAd });
+  const lines: VoucherLineInput[] = [];
+  let totalIncome = 0;
+  let totalExpense = 0;
+
+  for (const b of balances.rows) {
+    if (b.type !== "INCOME" && b.type !== "COGS" && b.type !== "EXPENSE") continue;
+    if (b.closingNormal === 0) continue;
+    if (b.type === "INCOME") {
+      totalIncome += b.normalBalance === "CREDIT" ? b.closingNormal : -b.closingNormal;
+    } else {
+      totalExpense += b.normalBalance === "DEBIT" ? b.closingNormal : -b.closingNormal;
+    }
+    // Closing line sits on the opposite side of the account's normal balance.
+    const debit = b.normalBalance === "CREDIT" ? b.closingNormal : -b.closingNormal;
+    if (debit > 0) {
+      lines.push({ accountId: b.id, debitPaisa: debit, creditPaisa: 0 });
+    } else if (debit < 0) {
+      lines.push({ accountId: b.id, debitPaisa: 0, creditPaisa: -debit });
+    }
+  }
+
+  const netProfitPaisa = totalIncome - totalExpense;
+  let voucher: Awaited<ReturnType<typeof postVoucher>> | null = null;
+
+  if (lines.length > 0) {
+    const netDebit = lines.reduce((s, l) => s + l.debitPaisa - l.creditPaisa, 0);
+    const retainedId = await accountIdByCode(tx, CODES.RETAINED_EARNINGS);
+    if (netDebit > 0) {
+      lines.push({ accountId: retainedId, debitPaisa: 0, creditPaisa: netDebit });
+    } else if (netDebit < 0) {
+      lines.push({ accountId: retainedId, debitPaisa: -netDebit, creditPaisa: 0 });
+    }
+    if (lines.length < 2) {
+      throw new Error("There are no income or expense balances to close.");
+    }
+    voucher = await postVoucher(tx, {
+      type: "CLOSING",
+      adDate: range.endAd,
+      narration: `Year-end closing ${fy}`,
+      createdById: input.userId,
+      lines,
+    });
+  }
+
+  const close = await tx.fiscalYearClose.create({
+    data: {
+      fiscalYear: fy,
+      fromAd: range.startAd,
+      toAd: range.endAd,
+      closedById: input.userId,
+      closingVoucherId: voucher?.id ?? null,
+      netProfitPaisa,
+      totalIncomePaisa: totalIncome,
+      totalExpensePaisa: totalExpense,
+    },
+    include: { closingVoucher: true, closedBy: { select: { name: true } } },
+  });
+
+  await audit(tx, {
+    userId: input.userId,
+    action: "FISCAL_YEAR_CLOSE",
+    entity: "FiscalYearClose",
+    entityId: close.id,
+    details: `${fy} closed: income ${totalIncome} paisa, expenses ${totalExpense} paisa, net profit ${netProfitPaisa} paisa${voucher ? `, voucher ${voucher.voucherNo}` : ", no balances"}`,
+  });
+
+  return { close, voucher, netProfitPaisa };
+}
+
+/** Human summary used in admin screens. */
+export function closeSummaryText(close: {
+  netProfitPaisa: number;
+  totalIncomePaisa: number;
+  totalExpensePaisa: number;
+}): string {
+  return `Income ${formatNPR(close.totalIncomePaisa)}, expenses ${formatNPR(close.totalExpensePaisa)}, profit ${formatNPR(close.netProfitPaisa)}`;
+}

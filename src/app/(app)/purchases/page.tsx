@@ -87,6 +87,7 @@ export default async function PurchasesPage({
                     <th className="px-4 py-2 font-medium">Payment</th>
                     <th className="hidden px-4 py-2 text-right font-medium sm:table-cell">Lines</th>
                     <th className="px-4 py-2 text-right font-medium">Total</th>
+                    <th className="px-4 py-2 text-right font-medium">Return</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -115,6 +116,15 @@ export default async function PurchasesPage({
                       </td>
                       <td className="hidden px-4 py-2 text-right text-xs sm:table-cell">{p._count.lines}</td>
                       <td className="px-4 py-2 text-right font-mono text-xs font-semibold">{formatNPR(p.totalPaisa)}</td>
+                      <td className="whitespace-nowrap px-4 py-2 text-right text-xs">
+                        {p.voucher.status !== "REVERSED" ? (
+                          <Button asChild variant="outline" size="sm">
+                            <Link href={`/returns/purchases/new?purchaseId=${p.id}`}>Return items</Link>
+                          </Button>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { adToBs, nepalToday } from "@/lib/dates";
 
 export const BACKUP_DIR = path.join(process.cwd(), "backups");
 
@@ -12,6 +13,9 @@ export const BACKUP_DIR = path.join(process.cwd(), "backups");
 export const AUTO_BACKUP_PREFIX = "auto-close";
 /** Number of automatic till-close backups to keep; older ones are removed. */
 export const AUTO_BACKUP_KEEP = 10;
+/** Daily backup file prefix and how many daily copies are kept on each folder. */
+export const DAILY_BACKUP_PREFIX = "daily";
+export const DAILY_BACKUP_KEEP = 10;
 
 const REQUIRED_TABLES = [
   "User",
@@ -128,7 +132,280 @@ export async function createBackup(userId?: string | null): Promise<BackupInfo> 
       details: `Backup created: ${name} (${stat.size} bytes)`,
     },
   });
+  const config = await getBackupConfig();
+  if (config.secondaryDir) {
+    const offsite = await mirrorToSecondary(name, dest, config.secondaryDir, "MANUAL", userId);
+    if (!offsite.ok) {
+      // The local copy is safe. The dashboard shows the second-copy warning.
+    }
+  }
   return { name, sizeBytes: stat.size, createdAt: stat.mtime };
+}
+
+// ---------------------------------------------------------------------------
+// Daily backup and second copy (USB drive / network folder)
+// ---------------------------------------------------------------------------
+
+export async function getBackupConfig() {
+  return prisma.backupConfig.upsert({
+    where: { id: 1 },
+    update: {},
+    create: { id: 1 },
+  });
+}
+
+/** Validate and save the daily backup and second-copy settings. */
+export async function updateBackupConfig(
+  input: { dailyEnabled: boolean; secondaryDir: string; userId: string },
+) {
+  const dailyEnabled = Boolean(input.dailyEnabled);
+  const rawDir = input.secondaryDir.trim();
+  if (rawDir.length > 500) throw new Error("Folder path must be at most 500 characters.");
+  let secondaryDir = "";
+  if (rawDir) {
+    if (rawDir.includes("\0")) throw new Error("Enter a valid folder path.");
+    const resolved = path.resolve(rawDir);
+    if (path.resolve(BACKUP_DIR) === resolved) {
+      throw new Error("Choose a folder other than the local backups folder.");
+    }
+    try {
+      fs.mkdirSync(resolved, { recursive: true });
+      const probe = path.join(resolved, `.write-test-${process.pid}-${Date.now()}`);
+      fs.writeFileSync(probe, "ok");
+      fs.unlinkSync(probe);
+    } catch {
+      throw new Error(
+        "Cannot write to that folder. Check that the USB drive or network folder is connected and the path is correct.",
+      );
+    }
+    secondaryDir = resolved;
+  }
+  const config = await prisma.backupConfig.upsert({
+    where: { id: 1 },
+    update: { dailyEnabled, secondaryDir },
+    create: { id: 1, dailyEnabled, secondaryDir },
+  });
+  await prisma.auditLog.create({
+    data: {
+      userId: input.userId,
+      action: "BACKUP_CONFIG_UPDATE",
+      entity: "BackupConfig",
+      entityId: "1",
+      details: `Daily backup ${dailyEnabled ? "on" : "off"}; second copy folder: ${secondaryDir || "not set"}`,
+    },
+  });
+  return config;
+}
+
+function prunePrefixedBackups(prefix: string, keep: number, dir: string): string[] {
+  const keepCount = Math.max(1, Math.trunc(keep));
+  if (!fs.existsSync(dir)) return [];
+  const names = fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.startsWith(`${prefix}-`) && entry.name.endsWith(".db"))
+    .map((entry) => entry.name)
+    .sort((a, b) => b.localeCompare(a));
+  const removed: string[] = [];
+  for (const name of names.slice(keepCount)) {
+    try {
+      fs.unlinkSync(/*turbopackIgnore: true*/ path.join(dir, name));
+      removed.push(name);
+    } catch {
+      // Locked file: the next run tries again.
+    }
+  }
+  return removed;
+}
+
+/** Copy a backup file to the second folder. Never throws; returns the result. */
+async function mirrorToSecondary(
+  name: string,
+  sourcePath: string,
+  secondaryDir: string,
+  kind: "DAILY" | "MANUAL",
+  userId?: string | null,
+): Promise<{ ok: boolean; error: string | null }> {
+  const now = new Date();
+  try {
+    fs.mkdirSync(secondaryDir, { recursive: true });
+    const dest = path.join(secondaryDir, name);
+    const temp = path.join(secondaryDir, `.${name}.tmp`);
+    fs.copyFileSync(sourcePath, temp);
+    fs.renameSync(temp, dest);
+    const srcSize = fs.statSync(sourcePath).size;
+    const destSize = fs.statSync(dest).size;
+    if (srcSize !== destSize) throw new Error("Copied file size does not match.");
+    await prisma.backupConfig.upsert({
+      where: { id: 1 },
+      update: { lastOffsiteAt: now, lastOffsiteStatus: "OK", lastOffsiteMessage: `${name} copied to ${secondaryDir}` },
+      create: { id: 1, lastOffsiteAt: now, lastOffsiteStatus: "OK", lastOffsiteMessage: `${name} copied to ${secondaryDir}` },
+    });
+    return { ok: true, error: null };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unknown copy error";
+    const text = `Could not copy ${name} to ${secondaryDir}: ${message}`;
+    try {
+      await prisma.backupConfig.upsert({
+        where: { id: 1 },
+        update: { lastOffsiteAt: now, lastOffsiteStatus: "FAILED", lastOffsiteMessage: text },
+        create: { id: 1, lastOffsiteAt: now, lastOffsiteStatus: "FAILED", lastOffsiteMessage: text },
+      });
+      await prisma.auditLog.create({
+        data: {
+          userId: userId ?? null,
+          action: "BACKUP_OFFSITE_FAIL",
+          entity: "Database",
+          entityId: name,
+          details: `${kind} second-copy failed: ${text}`,
+        },
+      });
+    } catch {
+      // Recording the warning is best effort.
+    }
+    return { ok: false, error: text };
+  }
+}
+
+/**
+ * Create daily-<timestamp>.db in the backups folder, rotate to the newest 10 daily files,
+ * copy it to the configured second folder, and record the result in BackupConfig.
+ */
+export async function createDailyBackup(
+  userId?: string | null,
+  options: { dir?: string; now?: Date } = {},
+): Promise<{
+  backup: BackupInfo;
+  removed: string[];
+  offsiteOk: boolean | null;
+  offsiteError: string | null;
+}> {
+  const dir = options.dir ?? BACKUP_DIR;
+  const now = options.now ?? new Date();
+  const todayBs = adToBs(nepalToday(now));
+  const config = await getBackupConfig();
+  let name = "";
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    name = uniqueName(DAILY_BACKUP_PREFIX, backupTimestamp(now), dir);
+    const dest = path.join(dir, name);
+    await vacuumInto(dest);
+    const stat = fs.statSync(dest);
+    const removed = prunePrefixedBackups(DAILY_BACKUP_PREFIX, DAILY_BACKUP_KEEP, dir);
+    await prisma.backupConfig.upsert({
+      where: { id: 1 },
+      update: {
+        lastDailyDateBs: todayBs,
+        lastDailyAt: now,
+        lastDailyStatus: "OK",
+        lastDailyMessage: `${name} saved (${stat.size} bytes)${removed.length ? `, removed ${removed.length} old daily backup(s)` : ""}`,
+      },
+      create: {
+        id: 1,
+        lastDailyDateBs: todayBs,
+        lastDailyAt: now,
+        lastDailyStatus: "OK",
+        lastDailyMessage: `${name} saved (${stat.size} bytes)`,
+      },
+    });
+    await prisma.auditLog.create({
+      data: {
+        userId: userId ?? null,
+        action: "BACKUP_CREATE",
+        entity: "Database",
+        entityId: name,
+        details: `Daily backup: ${name} (${stat.size} bytes)`,
+      },
+    });
+    if (removed.length > 0) {
+      await prisma.auditLog.create({
+        data: {
+          userId: userId ?? null,
+          action: "BACKUP_ROTATE",
+          entity: "Database",
+          entityId: name,
+          details: `Removed ${removed.length} old daily backup${removed.length === 1 ? "" : "s"}: ${removed.join(", ")}`,
+        },
+      });
+    }
+    let offsiteOk: boolean | null = null;
+    let offsiteError: string | null = null;
+    if (config.secondaryDir && dir === BACKUP_DIR) {
+      const offsite = await mirrorToSecondary(name, dest, config.secondaryDir, "DAILY", userId);
+      offsiteOk = offsite.ok;
+      offsiteError = offsite.error;
+      if (offsite.ok) {
+        prunePrefixedBackups(DAILY_BACKUP_PREFIX, DAILY_BACKUP_KEEP, config.secondaryDir);
+      }
+    }
+    return {
+      backup: { name, sizeBytes: stat.size, createdAt: stat.mtime },
+      removed,
+      offsiteOk,
+      offsiteError,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unknown backup error";
+    await prisma.backupConfig.upsert({
+      where: { id: 1 },
+      update: {
+        lastDailyDateBs: todayBs,
+        lastDailyAt: now,
+        lastDailyStatus: "FAILED",
+        lastDailyMessage: message,
+      },
+      create: {
+        id: 1,
+        lastDailyDateBs: todayBs,
+        lastDailyAt: now,
+        lastDailyStatus: "FAILED",
+        lastDailyMessage: message,
+      },
+    });
+    await prisma.auditLog.create({
+      data: {
+        userId: userId ?? null,
+        action: "BACKUP_DAILY_FAIL",
+        entity: "Database",
+        entityId: name || null,
+        details: `Daily backup failed: ${message}`,
+      },
+    });
+    throw new Error(`Daily backup failed: ${message}`);
+  }
+}
+
+/** Run one daily backup when today's daily backup has not run yet. Never throws. */
+export async function ensureDailyBackup(userId?: string | null): Promise<void> {
+  try {
+    const config = await getBackupConfig();
+    if (!config.dailyEnabled) return;
+    const todayBs = adToBs(nepalToday());
+    if (config.lastDailyDateBs === todayBs && config.lastDailyStatus === "OK") return;
+    // A failed run earlier today is retried on the next page load.
+    await createDailyBackup(userId);
+  } catch {
+    // Failure is saved in BackupConfig and shown on the dashboard and settings.
+  }
+}
+
+/** Warning lines for the dashboard and settings. Empty when everything is healthy. */
+export async function getBackupWarnings(): Promise<string[]> {
+  const config = await getBackupConfig();
+  const warnings: string[] = [];
+  const todayBs = adToBs(nepalToday());
+  if (config.dailyEnabled) {
+    if (config.lastDailyStatus === "FAILED") {
+      warnings.push(`Daily backup failed: ${config.lastDailyMessage || "unknown error"}`);
+    } else if (config.lastDailyDateBs !== todayBs) {
+      if (config.lastDailyDateBs) {
+        warnings.push(`No daily backup has run today (${todayBs} BS). It runs when the app is opened.`);
+      }
+    }
+  }
+  if (config.secondaryDir && config.lastOffsiteStatus === "FAILED") {
+    warnings.push(`Second copy failed: ${config.lastOffsiteMessage || "could not copy to the second folder"}`);
+  }
+  return warnings;
 }
 
 /**

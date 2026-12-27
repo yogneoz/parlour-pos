@@ -10,8 +10,9 @@ retail shop in Nepal. Runs on one Windows PC over the shop Wi-Fi and installs as
 - Local username + PIN login (Admin, Cashier), wrong-PIN lockout. No cloud, no CDN, no
   third-party auth.
 
-Backups are saved automatically each time a till is closed. Copy the newest backup to a USB
-drive or another computer often: backups stay on this PC only.
+Backups are saved automatically each time a till is closed, once a day when the app is opened,
+and on demand. Set a second-copy folder (USB drive or network folder) in Settings → Backups so
+a copy leaves this PC.
 
 See [agent.md](agent.md) for the full architecture rules, phase plan and current status.
 
@@ -34,6 +35,9 @@ npm run start             # listens on 0.0.0.0:3000
 
 Open `http://<shop-pc-ip>:3000` from any device on the same Wi-Fi. In Edge or Chrome use
 "Install app" to add it as a desktop or phone app.
+
+To install the app on phones and other devices, serve it over HTTPS with the included
+`scripts/https-proxy.mjs` front door. See [LAN_HTTPS.md](LAN_HTTPS.md).
 
 ## Default logins
 
@@ -72,3 +76,25 @@ disable users and reset PINs in Settings.
 - Customer and vendor statements: done (`/statements/customers` and `/statements/vendors` show
   opening balance, sub-ledger entries and closing balance from tagged Accounts Receivable /
   Accounts Payable lines for a chosen period)
+- Follow-up pack: done
+  - Partial sales returns (`/returns`, SRN voucher, restock, VAT and discount reversal, cash /
+    bank / due refund) and purchase returns (PRN voucher, WAC restatement, payable and input
+    VAT reversal); both reversible
+  - VAT billing: turn VAT on in shop profile, VAT added on sales bills, input VAT on purchases,
+    VAT Summary report, Tax Invoice receipt
+  - Year-end close: `/settings/year-end` closes a past fiscal year to Retained Earnings (CLS
+    voucher) and locks it against new postings and reversals
+  - Opening balances (customer dues, vendor payables, opening stock) and CSV import for
+    customers, vendors and items in `/settings/setup`
+  - Customer wallet: top-up (`/wallet`), pay from wallet at POS, refunds on sale reversal
+  - Staff master with commission rate (`/masters/staff`), appointments with double-booking
+    block (`/appointments`), commission posted to Staff Commission Payable 2150 and Staff
+    Commission report
+  - Stocktake (`/inventory/stocktake`) and expiry batches (`/inventory/expiry`, FIFO batches on
+    purchases)
+  - Owner dashboard with today/month sales, 7-day trend, top services, dues, payables, cash,
+    low stock, today's appointments, backup warnings and quick actions
+  - Safer billing: idle lock, manager approval for cashier discounts, per-line discounts and
+    staff on bill lines
+  - Daily backups with a second-copy folder (USB / network) and backup alerts; LAN HTTPS guide
+    and dependency-free proxy (`LAN_HTTPS.md`, `scripts/https-proxy.mjs`)

@@ -1,0 +1,191 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { CheckCircle2, ClipboardList } from "lucide-react";
+import { requireUser } from "@/lib/auth/current-user";
+import { prisma } from "@/lib/db";
+import { formatNepalDateTime } from "@/lib/dates";
+import { formatNPR } from "@/lib/money";
+import { formatQtyFromMilli } from "@/lib/quantity";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { StocktakeForm } from "./stocktake-form";
+
+export const metadata: Metadata = { title: "Stocktake" };
+
+export default async function StocktakePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ created?: string }>;
+}) {
+  await requireUser();
+  const { created } = await searchParams;
+
+  const [items, stocktakes] = await Promise.all([
+    prisma.item.findMany({
+      where: { active: true, kind: { in: ["RETAIL_PRODUCT", "SALON_CONSUMABLE"] } },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, kind: true, unit: true, stockQtyMilli: true, avgCostPaisa: true },
+    }),
+    prisma.stocktake.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      include: {
+        lines: true,
+        voucher: { select: { voucherNo: true } },
+        createdBy: { select: { name: true } },
+      },
+    }),
+  ]);
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-bold tracking-tight">Stocktake</h1>
+          <p className="max-w-3xl text-sm text-muted-foreground">
+            Enter counted quantities. Stock is set to the counted figure. Shortages and gains post
+            as one STOCK_ADJUSTMENT voucher at weighted average cost against COGS (5000 retail,
+            5100 consumables).
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link href="/inventory/expiry">Expiry &amp; batches</Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/inventory">Inventory</Link>
+          </Button>
+        </div>
+      </div>
+
+      {created && (
+        <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
+          <CheckCircle2 className="h-4 w-4 shrink-0" /> Stocktake {created} posted. Stock quantities
+          and value differences are updated.
+        </div>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <ClipboardList className="h-4 w-4 text-primary" /> Count stock
+          </CardTitle>
+          <CardDescription>
+            Counted quantity becomes the new stock on hand. Items left blank are not changed.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {items.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No stock items yet. Add retail products or salon consumables first.
+            </p>
+          ) : (
+            <StocktakeForm items={items} />
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="text-base">Recent stocktakes</CardTitle>
+            <Badge variant="secondary">{stocktakes.length}</Badge>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          {stocktakes.length === 0 ? (
+            <p className="px-6 py-8 text-center text-sm text-muted-foreground">
+              No stocktake posted yet.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                    <th className="px-4 py-2 font-medium">Stocktake</th>
+                    <th className="px-4 py-2 font-medium">Date</th>
+                    <th className="px-4 py-2 text-right font-medium">Items</th>
+                    <th className="px-4 py-2 text-right font-medium">Adjusted</th>
+                    <th className="px-4 py-2 text-right font-medium">Value difference</th>
+                    <th className="px-4 py-2 font-medium">Voucher</th>
+                    <th className="px-4 py-2 font-medium">By</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {stocktakes.map((s) => {
+                    const adjusted = s.lines.filter((l) => l.diffQtyMilli !== 0);
+                    const value = s.lines.reduce((sum, l) => sum + l.valuePaisa, 0);
+                    return (
+                      <tr key={s.id} className="border-t last:border-b-0">
+                        <td className="px-4 py-2 font-mono text-xs font-semibold">{s.stocktakeNo}</td>
+                        <td className="whitespace-nowrap px-4 py-2 text-xs">
+                          {formatNepalDateTime(s.createdAt)}
+                          <span className="block text-[11px] text-muted-foreground">{s.note ?? ""}</span>
+                        </td>
+                        <td className="px-4 py-2 text-right text-xs">{s.lines.length}</td>
+                        <td className="px-4 py-2 text-right text-xs">{adjusted.length}</td>
+                        <td className="px-4 py-2 text-right font-mono text-xs">
+                          {value === 0 ? formatNPR(0) : `${value > 0 ? "+" : "-"}${formatNPR(Math.abs(value))}`}
+                        </td>
+                        <td className="px-4 py-2 font-mono text-xs">{s.voucher?.voucherNo ?? "—"}</td>
+                        <td className="px-4 py-2 text-xs">{s.createdBy.name}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {stocktakes.length > 0 && stocktakes[0].lines.length > 0 && (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Last stocktake lines ({stocktakes[0].stocktakeNo})</CardTitle>
+            <CardDescription>Counted versus system quantities and value effect.</CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                    <th className="px-4 py-2 font-medium">Item</th>
+                    <th className="px-4 py-2 text-right font-medium">System</th>
+                    <th className="px-4 py-2 text-right font-medium">Counted</th>
+                    <th className="px-4 py-2 text-right font-medium">Difference</th>
+                    <th className="px-4 py-2 text-right font-medium">Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {stocktakes[0].lines.map((l) => (
+                    <tr key={l.id} className="border-t last:border-b-0">
+                      <td className="px-4 py-2 text-xs font-medium">{l.itemName}</td>
+                      <td className="px-4 py-2 text-right font-mono text-xs">
+                        {formatQtyFromMilli(l.systemQtyMilli)} {l.unit}
+                      </td>
+                      <td className="px-4 py-2 text-right font-mono text-xs">
+                        {formatQtyFromMilli(l.countedQtyMilli)} {l.unit}
+                      </td>
+                      <td className="px-4 py-2 text-right font-mono text-xs">
+                        {l.diffQtyMilli === 0
+                          ? "0"
+                          : `${l.diffQtyMilli > 0 ? "+" : "-"}${formatQtyFromMilli(Math.abs(l.diffQtyMilli))} ${l.unit}`}
+                      </td>
+                      <td className="px-4 py-2 text-right font-mono text-xs">
+                        {l.valuePaisa === 0
+                          ? formatNPR(0)
+                          : `${l.valuePaisa > 0 ? "+" : "-"}${formatNPR(Math.abs(l.valuePaisa))}`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}

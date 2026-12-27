@@ -359,8 +359,8 @@ async function main() {
           buildReport(tx, def.slug, period, { accountId: acc(CODES.CASH_TILL) }),
         ),
       );
-      check("all 9 reports build through the registry", REPORT_DEFS.length === 9 && allBuilt.length === 9 && allBuilt.every((d) => d.title.length > 0 && d.blocks.length > 0));
-      check("registry has day book, ledger, trial balance, trading, P&L, balance sheet, cash flow, aging, MIS", ["day-book", "general-ledger", "trial-balance", "trading-account", "profit-loss", "balance-sheet", "cash-flow", "aging", "mis"].every((s) => REPORT_DEFS.some((d) => d.slug === s)));
+      check("all 11 reports build through the registry", REPORT_DEFS.length === 11 && allBuilt.length === 11 && allBuilt.every((d) => d.title.length > 0 && d.blocks.length > 0));
+      check("registry has day book, ledger, trial balance, trading, P&L, balance sheet, cash flow, aging, MIS, VAT, staff commission", ["day-book", "general-ledger", "trial-balance", "trading-account", "profit-loss", "balance-sheet", "cash-flow", "aging", "mis", "vat", "staff-commission"].every((s) => REPORT_DEFS.some((d) => d.slug === s)));
       check("unknown report slug is rejected", await (async () => {
         try {
           await buildReport(tx, "nope", period);

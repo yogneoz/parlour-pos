@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
+  AlertTriangle,
   BookOpen,
-  CalendarDays,
+  CalendarClock,
   CheckCircle2,
   ClipboardList,
   CreditCard,
@@ -10,10 +11,12 @@ import {
   FileBarChart,
   HandCoins,
   HardDrive,
+  Landmark,
   Package,
   Receipt,
   Settings,
   ShoppingBag,
+  TrendingUp,
   Wallet,
 } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
@@ -29,15 +32,25 @@ import {
   nepalToday,
 } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
-import { AUTO_BACKUP_KEEP, AUTO_BACKUP_PREFIX, listBackups } from "@/lib/backup-service";
+import { formatQtyFromMilli } from "@/lib/quantity";
+import {
+  AUTO_BACKUP_KEEP,
+  AUTO_BACKUP_PREFIX,
+  getBackupConfig,
+  getBackupWarnings,
+  listBackups,
+} from "@/lib/backup-service";
 import { formatBackupAge } from "@/lib/backup-age";
+import { expectedCashPaisa } from "@/lib/till";
+import { CODES, ACCOUNT_CLASS_LABELS, ACCOUNT_CLASS_ORDER, type AccountClass } from "@/lib/coa";
 import { cn } from "@/lib/utils";
-import { ACCOUNT_CLASS_LABELS, ACCOUNT_CLASS_ORDER, type AccountClass } from "@/lib/coa";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = { title: "Dashboard" };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export default async function DashboardPage({
   searchParams,
@@ -52,29 +65,215 @@ export default async function DashboardPage({
   const latestBackup = backups[0] ?? null;
   const backupAge = latestBackup ? formatBackupAge(latestBackup.createdAt) : null;
   const autoBackupCount = backups.filter((b) => b.name.startsWith(`${AUTO_BACKUP_PREFIX}-`)).length;
-  const backupNeedsAttention = !latestBackup || (backupAge?.stale ?? false);
   const today = nepalToday();
-  const [company, accounts, journalMode, customerCount, vendorCount, itemCount, bankCount, openTill, todaySales] =
-    await Promise.all([
-      prisma.companyProfile.findUnique({ where: { id: 1 } }),
-      prisma.account.findMany({ select: { classification: true, isGroup: true } }),
-      prisma.$queryRawUnsafe<Array<{ journal_mode: string }>>("PRAGMA journal_mode;"),
-      prisma.customer.count(),
-      prisma.vendor.count(),
-      prisma.item.count(),
-      prisma.bankAccount.count(),
-      prisma.tillSession.findFirst({ where: { status: "OPEN" } }),
-      prisma.sale.aggregate({
-        where: { adDate: today },
-        _count: { _all: true },
-        _sum: { totalPaisa: true },
-      }),
-    ]);
-
   const bsToday = adToBs(today);
+  const bsMonth = bsToday.slice(0, 7);
+  const tomorrow = new Date(today.getTime() + DAY_MS);
+  const sevenStart = new Date(today.getTime() - 6 * DAY_MS);
   const fyLabel = adToFiscalYear(today);
   const fy = fiscalYearRange(fyLabel);
 
+  const [
+    company,
+    accounts,
+    journalMode,
+    customerCount,
+    vendorCount,
+    itemCount,
+    bankCount,
+    openTill,
+    todaySales,
+    monthSales,
+    weekSales,
+    monthServiceItems,
+    arGroups,
+    apGroups,
+    stockItems,
+    appointments,
+    bankAccounts,
+    backupConfig,
+    backupWarnings,
+  ] = await Promise.all([
+    prisma.companyProfile.findUnique({ where: { id: 1 } }),
+    prisma.account.findMany({ select: { classification: true, isGroup: true } }),
+    prisma.$queryRawUnsafe<Array<{ journal_mode: string }>>("PRAGMA journal_mode;"),
+    prisma.customer.count(),
+    prisma.vendor.count(),
+    prisma.item.count(),
+    prisma.bankAccount.count(),
+    prisma.tillSession.findFirst({ where: { status: "OPEN" } }),
+    prisma.sale.aggregate({
+      where: { adDate: today, voucher: { status: { not: "REVERSED" } } },
+      _count: { _all: true },
+      _sum: { totalPaisa: true },
+    }),
+    prisma.sale.aggregate({
+      where: { bsDate: { startsWith: bsMonth }, voucher: { status: { not: "REVERSED" } } },
+      _count: { _all: true },
+      _sum: { totalPaisa: true },
+    }),
+    prisma.sale.findMany({
+      where: {
+        adDate: { gte: sevenStart, lt: tomorrow },
+        voucher: { status: { not: "REVERSED" } },
+      },
+      select: { adDate: true, totalPaisa: true },
+    }),
+    prisma.saleItem.findMany({
+      where: {
+        kind: "SERVICE",
+        sale: {
+          bsDate: { startsWith: bsMonth },
+          voucher: { status: { not: "REVERSED" } },
+        },
+      },
+      select: { itemName: true, qtyMilli: true, lineTotalPaisa: true, discountPaisa: true },
+    }),
+    prisma.voucherLine.groupBy({
+      by: ["partyId"],
+      where: {
+        partyType: "CUSTOMER",
+        partyId: { not: null },
+        account: { code: CODES.RECEIVABLE },
+      },
+      _sum: { debitPaisa: true, creditPaisa: true },
+    }),
+    prisma.voucherLine.groupBy({
+      by: ["partyId"],
+      where: {
+        partyType: "VENDOR",
+        partyId: { not: null },
+        account: { code: CODES.PAYABLE },
+      },
+      _sum: { debitPaisa: true, creditPaisa: true },
+    }),
+    prisma.item.findMany({
+      where: { active: true, kind: { in: ["RETAIL_PRODUCT", "SALON_CONSUMABLE"] } },
+      select: {
+        id: true,
+        name: true,
+        unit: true,
+        stockQtyMilli: true,
+        reorderLevelMilli: true,
+        avgCostPaisa: true,
+      },
+    }),
+    prisma.appointment.findMany({
+      where: {
+        adDate: { gte: today, lt: tomorrow },
+        status: { in: ["BOOKED", "DONE"] },
+      },
+      orderBy: [{ startTime: "asc" }, { createdAt: "asc" }],
+      select: {
+        id: true,
+        startTime: true,
+        status: true,
+        customerName: true,
+        staff: { select: { name: true } },
+      },
+    }),
+    prisma.bankAccount.findMany({
+      where: { active: true, account: { active: true } },
+      select: { accountId: true },
+    }),
+    getBackupConfig(),
+    getBackupWarnings(),
+  ]);
+
+  const backupNeedsAttention =
+    !latestBackup || (backupAge?.stale ?? false) || backupWarnings.length > 0;
+
+  // ---- Customer dues / vendor payables from party ledger lines ----
+  let duesTotal = 0;
+  let dueCustomers = 0;
+  for (const g of arGroups) {
+    const net = (g._sum.debitPaisa ?? 0) - (g._sum.creditPaisa ?? 0);
+    if (net > 0) {
+      duesTotal += net;
+      dueCustomers += 1;
+    }
+  }
+  let payablesTotal = 0;
+  let payableVendors = 0;
+  for (const g of apGroups) {
+    const net = (g._sum.creditPaisa ?? 0) - (g._sum.debitPaisa ?? 0);
+    if (net > 0) {
+      payablesTotal += net;
+      payableVendors += 1;
+    }
+  }
+
+  // ---- Low stock ----
+  const lowStock = stockItems
+    .filter(
+      (i) =>
+        (i.reorderLevelMilli > 0 && i.stockQtyMilli <= i.reorderLevelMilli) ||
+        i.stockQtyMilli <= 0,
+    )
+    .sort((a, b) => a.stockQtyMilli - b.stockQtyMilli || a.name.localeCompare(b.name));
+
+  // ---- 7-day sales trend ----
+  const trendDays = Array.from({ length: 7 }, (_, idx) => {
+    const d = new Date(today.getTime() - (6 - idx) * DAY_MS);
+    return {
+      key: adToBs(d),
+      label: formatAdReadable(d).replace(/\s+\d{4}$/, ""),
+      bsShort: formatBsReadable(adToBs(d)),
+      totalPaisa: 0,
+      bills: 0,
+    };
+  });
+  const trendByKey = new Map(trendDays.map((d) => [d.key, d]));
+  for (const s of weekSales) {
+    const key = adToBs(s.adDate);
+    const day = trendByKey.get(key);
+    if (!day) continue;
+    day.totalPaisa += s.totalPaisa;
+    day.bills += 1;
+  }
+  const trendMax = Math.max(1, ...trendDays.map((d) => d.totalPaisa));
+  const weekTotal = trendDays.reduce((s, d) => s + d.totalPaisa, 0);
+
+  // ---- Top services this BS month ----
+  const serviceMap = new Map<string, { revenuePaisa: number }>();
+  const serviceUnits = new Map<string, number>();
+  for (const it of monthServiceItems) {
+    const entry = serviceMap.get(it.itemName) ?? { revenuePaisa: 0 };
+    entry.revenuePaisa += it.lineTotalPaisa - it.discountPaisa;
+    serviceMap.set(it.itemName, entry);
+    serviceUnits.set(it.itemName, (serviceUnits.get(it.itemName) ?? 0) + it.qtyMilli);
+  }
+  const topServices = [...serviceMap.entries()]
+    .map(([name, v]) => ({ name, revenuePaisa: v.revenuePaisa, qtyMilli: serviceUnits.get(name) ?? 0 }))
+    .sort((a, b) => b.revenuePaisa - a.revenuePaisa || a.name.localeCompare(b.name))
+    .slice(0, 5);
+
+  // ---- Cash position ----
+  let expectedTillCash = 0;
+  if (openTill) {
+    const movements = await prisma.tillMovement.findMany({
+      where: { tillSessionId: openTill.id },
+      select: { type: true, amountPaisa: true },
+    });
+    try {
+      expectedTillCash = expectedCashPaisa(openTill.openingFloatPaisa, movements);
+    } catch {
+      expectedTillCash = openTill.openingFloatPaisa;
+    }
+  }
+  const bankTotals = bankAccounts.length
+    ? await prisma.voucherLine.groupBy({
+        by: ["accountId"],
+        where: { accountId: { in: bankAccounts.map((b) => b.accountId) } },
+        _sum: { debitPaisa: true, creditPaisa: true },
+      })
+    : [];
+  const bankBalance = bankTotals.reduce(
+    (s, b) => s + (b._sum.debitPaisa ?? 0) - (b._sum.creditPaisa ?? 0),
+    0,
+  );
+
+  // ---- Account class counts (kept for the COA summary) ----
   const counts = new Map<string, number>();
   for (const a of accounts) {
     if (a.isGroup) continue;
@@ -82,53 +281,65 @@ export default async function DashboardPage({
   }
   const walOk = (journalMode[0]?.journal_mode ?? "").toLowerCase() === "wal";
 
+  const todayTotal = todaySales._sum.totalPaisa ?? 0;
+  const monthTotal = monthSales._sum.totalPaisa ?? 0;
+
   const summaryCards = [
-    {
-      title: "Today",
-      icon: CalendarDays,
-      value: formatAdReadable(today),
-      sub: `${formatBsReadable(bsToday)} BS`,
-    },
-    {
-      title: "Fiscal Year",
-      icon: FileBarChart,
-      value: fy.fiscalYear,
-      sub: `${formatBsReadable(fy.startBs)} – ${formatBsReadable(fy.endBs)}`,
-    },
-    {
-      title: "Till",
-      icon: CreditCard,
-      value: openTill ? openTill.sessionNo : "Closed",
-      sub: openTill
-        ? `Open · float ${formatNPR(openTill.openingFloatPaisa)}`
-        : "Open the till to start billing",
-    },
     {
       title: "Today's Sales",
       icon: Receipt,
-      value: formatNPR(todaySales._sum.totalPaisa ?? 0),
-      sub: `${todaySales._count._all} bills today · ${itemCount} items · ${customerCount} customers`,
+      value: formatNPR(todayTotal),
+      sub: `${todaySales._count._all} bill${todaySales._count._all === 1 ? "" : "s"} today · ${formatBsReadable(bsToday)} BS`,
     },
     {
-      title: "Masters",
-      icon: Package,
-      value: String(customerCount + vendorCount + itemCount + bankCount),
-      sub: `${vendorCount} vendors · ${bankCount} banks`,
+      title: "This Month Sales",
+      icon: TrendingUp,
+      value: formatNPR(monthTotal),
+      sub: `${monthSales._count._all} bills in ${bsMonth} BS`,
+    },
+    {
+      title: "Customer Dues",
+      icon: HandCoins,
+      value: formatNPR(duesTotal),
+      sub: `${dueCustomers} customer${dueCustomers === 1 ? "" : "s"} with dues`,
+    },
+    {
+      title: "Vendor Payables",
+      icon: Wallet,
+      value: formatNPR(payablesTotal),
+      sub: `${payableVendors} vendor${payableVendors === 1 ? "" : "s"} to pay`,
+    },
+    {
+      title: "Cash & Bank",
+      icon: Landmark,
+      value: formatNPR(expectedTillCash + bankBalance),
+      sub: `Till ${openTill ? formatNPR(expectedTillCash) : "closed"} · Bank ${formatNPR(bankBalance)}`,
     },
   ];
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
+        <h1 className="text-2xl font-bold tracking-tight">Owner Dashboard</h1>
         <p className="text-sm text-muted-foreground">
-          {formatDualDate(today)} · Fiscal Year {fy.fiscalYear}
+          {formatDualDate(today)} · Fiscal Year {fy.fiscalYear} · {formatBsReadable(fy.startBs)} –{" "}
+          {formatBsReadable(fy.endBs)} BS
         </p>
       </div>
 
       {denied && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           Only an Admin can open that page.
+        </div>
+      )}
+
+      {backupWarnings.length > 0 && (
+        <div className="space-y-1 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
+          {backupWarnings.map((w) => (
+            <p key={w} className="flex items-start gap-2 font-medium">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {w}
+            </p>
+          ))}
         </div>
       )}
 
@@ -183,6 +394,16 @@ export default async function DashboardPage({
                 ) : (
                   <Badge variant="warning">No backup yet</Badge>
                 )}
+                {backupConfig.dailyEnabled && (
+                  <Badge variant={backupConfig.lastDailyStatus === "FAILED" ? "destructive" : "secondary"}>
+                    Daily: {backupConfig.lastDailyStatus || "not run yet"}
+                  </Badge>
+                )}
+                {backupConfig.secondaryDir && (
+                  <Badge variant={backupConfig.lastOffsiteStatus === "FAILED" ? "destructive" : "secondary"}>
+                    Second copy: {backupConfig.lastOffsiteStatus || "not run yet"}
+                  </Badge>
+                )}
               </div>
               <p className="text-lg font-bold leading-tight">
                 {latestBackup && backupAge
@@ -196,24 +417,28 @@ export default async function DashboardPage({
                 </p>
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  Close a till to save a backup automatically, or create one in Settings.
+                  A daily backup runs automatically when the app is opened, or create one in Settings.
                 </p>
               )}
               <p className="text-xs text-muted-foreground">
-                Automatic backups are saved when a till is closed. The newest {AUTO_BACKUP_KEEP}{" "}
-                automatic backups are kept
-                {autoBackupCount > 0 ? ` (${autoBackupCount} saved now)` : ""}.
+                Backups are saved at till close (newest {AUTO_BACKUP_KEEP} kept
+                {autoBackupCount > 0 ? `, ${autoBackupCount} saved now` : ""}) and once a day
+                (newest 10 kept).{" "}
+                {backupConfig.secondaryDir
+                  ? `Second copy folder: ${backupConfig.secondaryDir}`
+                  : "No second copy folder is set."}
               </p>
             </div>
           </div>
 
           <div className="max-w-md shrink-0 rounded-lg border border-dashed bg-card/70 p-4 text-xs leading-relaxed">
             <p className="flex items-center gap-2 text-sm font-medium text-foreground">
-              <HardDrive className="h-4 w-4 text-primary" /> Copy backups off this PC
+              <HardDrive className="h-4 w-4 text-primary" /> Keep a copy off this PC
             </p>
             <p className="mt-1 text-muted-foreground">
-              Backups stay on this computer only. Copy the newest backup to a USB drive or another
-              computer often. If this PC is lost or broken, backups on its disk are lost too.
+              {backupConfig.secondaryDir
+                ? "Backups are copied to your second folder after each daily and manual backup. Check that the USB drive or network folder is connected."
+                : "Set a second folder on a USB drive or network folder in Settings so a lost or broken PC does not take every backup with it."}
             </p>
             {user.role === "ADMIN" ? (
               <Button asChild variant="outline" size="sm" className="mt-3">
@@ -222,42 +447,156 @@ export default async function DashboardPage({
                 </Link>
               </Button>
             ) : (
-              <p className="mt-2 text-muted-foreground">Ask an admin to copy backups to a USB drive.</p>
+              <p className="mt-2 text-muted-foreground">
+                Ask an admin to set up the second copy folder and backups.
+              </p>
             )}
           </div>
         </CardContent>
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Chart of Accounts Summary</CardTitle>
-            <CardDescription>
-              Seeded NFRS for SMEs / NAS account heads. View or extend them in Chart of Accounts.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {ACCOUNT_CLASS_ORDER.map((cls) => (
-                <div
-                  key={cls}
-                  className="flex items-center justify-between rounded-lg border bg-background/60 px-3 py-2"
-                >
-                  <span className="text-sm">{ACCOUNT_CLASS_LABELS[cls as AccountClass]}</span>
-                  <Badge variant="secondary">{counts.get(cls) ?? 0}</Badge>
+        <div className="space-y-4 lg:col-span-2">
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base">Last 7 days sales</CardTitle>
+                <Badge variant="secondary">Total {formatNPR(weekTotal)}</Badge>
+              </div>
+              <CardDescription>Posted sales (VAT included), reversed bills excluded.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2.5">
+              {trendDays.map((d) => (
+                <div key={d.key} className="flex items-center gap-3 text-xs">
+                  <span className="w-20 shrink-0 whitespace-nowrap font-medium">{d.bsShort}</span>
+                  <div className="h-5 flex-1 overflow-hidden rounded bg-muted">
+                    <div
+                      className="h-full rounded bg-primary/80"
+                      style={{ width: `${Math.round((d.totalPaisa / trendMax) * 100)}%` }}
+                    />
+                  </div>
+                  <span className="w-28 shrink-0 text-right font-mono font-semibold">
+                    {formatNPR(d.totalPaisa)}
+                  </span>
+                  <span className="w-10 shrink-0 text-right text-muted-foreground">{d.bills}b</span>
                 </div>
               ))}
-            </div>
-            <div className="mt-4">
-              <Button asChild variant="outline" size="sm">
-                <Link href="/accounts">
-                  <BookOpen className="h-4 w-4" />
-                  Open Chart of Accounts
+            </CardContent>
+          </Card>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Top services this month</CardTitle>
+                <CardDescription>{bsMonth} BS, after line discounts.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {topServices.length === 0 ? (
+                  <p className="py-4 text-center text-sm text-muted-foreground">
+                    No services sold this month yet.
+                  </p>
+                ) : (
+                  <ol className="space-y-2">
+                    {topServices.map((s, idx) => (
+                      <li key={s.name} className="flex items-center justify-between gap-2 text-sm">
+                        <span className="min-w-0 truncate">
+                          <span className="mr-1.5 text-xs text-muted-foreground">{idx + 1}.</span>
+                          {s.name}
+                          <span className="ml-1 text-xs text-muted-foreground">
+                            ×{formatQtyFromMilli(s.qtyMilli)}
+                          </span>
+                        </span>
+                        <span className="shrink-0 font-mono text-xs font-semibold">
+                          {formatNPR(s.revenuePaisa)}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className={lowStock.length > 0 ? "border-amber-300" : undefined}>
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <AlertTriangle className="h-4 w-4 text-amber-600" /> Low stock
+                  </CardTitle>
+                  <Badge variant={lowStock.length > 0 ? "warning" : "success"}>{lowStock.length}</Badge>
+                </div>
+                <CardDescription>At or below reorder level, or out of stock.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {lowStock.length === 0 ? (
+                  <p className="py-4 text-center text-sm text-muted-foreground">
+                    All stock items are above their reorder level.
+                  </p>
+                ) : (
+                  <>
+                    <ul className="space-y-1.5">
+                      {lowStock.slice(0, 5).map((i) => (
+                        <li key={i.id} className="flex items-center justify-between gap-2 text-sm">
+                          <span className="min-w-0 truncate">{i.name}</span>
+                          <span className="shrink-0 font-mono text-xs">
+                            <span className={i.stockQtyMilli <= 0 ? "text-red-700 font-semibold" : "font-semibold"}>
+                              {formatQtyFromMilli(i.stockQtyMilli)} {i.unit}
+                            </span>
+                            <span className="text-muted-foreground">
+                              {" "}
+                              / reorder {formatQtyFromMilli(i.reorderLevelMilli)}
+                            </span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <Button asChild variant="outline" size="sm" className="mt-3">
+                      <Link href="/inventory">Open inventory</Link>
+                    </Button>
+                  </>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base">Today&apos;s appointments</CardTitle>
+                <Badge variant="secondary">{appointments.length}</Badge>
+              </div>
+              <CardDescription>Booked or done for {formatBsReadable(bsToday)} BS.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {appointments.length === 0 ? (
+                <p className="py-3 text-center text-sm text-muted-foreground">
+                  No appointments booked for today.
+                </p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {appointments.slice(0, 6).map((a) => (
+                    <li key={a.id} className="flex items-center justify-between gap-2 text-sm">
+                      <span className="min-w-0 truncate">
+                        <span className="mr-2 font-mono text-xs font-semibold">{a.startTime}</span>
+                        {a.customerName}
+                        <span className="ml-1 text-xs text-muted-foreground">
+                          {a.staff?.name ? `· ${a.staff.name}` : "· Any staff"}
+                        </span>
+                      </span>
+                      <Badge variant={a.status === "DONE" ? "success" : "secondary"}>
+                        {a.status === "DONE" ? "Done" : "Booked"}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <Button asChild variant="outline" size="sm" className="mt-3">
+                <Link href="/appointments">
+                  <CalendarClock className="h-4 w-4" /> Open appointments
                 </Link>
               </Button>
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        </div>
 
         <div className="space-y-4">
           <Card>
@@ -266,56 +605,26 @@ export default async function DashboardPage({
               <CardDescription>Billing, purchasing, dues and masters</CardDescription>
             </CardHeader>
             <CardContent className="grid grid-cols-2 gap-2">
-              <Button asChild variant="outline" size="sm" className="justify-start">
-                <Link href="/pos">
-                  <Receipt className="h-4 w-4" /> POS Billing
-                </Link>
-              </Button>
-              <Button asChild variant="outline" size="sm" className="justify-start">
-                <Link href="/purchases/new">
-                  <ShoppingBag className="h-4 w-4" /> New Purchase
-                </Link>
-              </Button>
-              <Button asChild variant="outline" size="sm" className="justify-start">
-                <Link href="/dues">
-                  <HandCoins className="h-4 w-4" /> Dues
-                </Link>
-              </Button>
-              <Button asChild variant="outline" size="sm" className="justify-start">
-                <Link href="/vendor-payments">
-                  <Wallet className="h-4 w-4" /> Vendor Pay
-                </Link>
-              </Button>
-              <Button asChild variant="outline" size="sm" className="justify-start">
-                <Link href="/inventory">
-                  <ClipboardList className="h-4 w-4" /> Inventory
-                </Link>
-              </Button>
-              <Button asChild variant="outline" size="sm" className="justify-start">
-                <Link href="/till">
-                  <CreditCard className="h-4 w-4" /> Till &amp; Day
-                </Link>
-              </Button>
-              <Button asChild variant="outline" size="sm" className="justify-start">
-                <Link href="/masters/items">
-                  <Package className="h-4 w-4" /> Items
-                </Link>
-              </Button>
-              <Button asChild variant="outline" size="sm" className="justify-start">
-                <Link href="/accounts">
-                  <BookOpen className="h-4 w-4" /> Accounts
-                </Link>
-              </Button>
-              <Button asChild variant="outline" size="sm" className="justify-start">
-                <Link href="/reports">
-                  <FileBarChart className="h-4 w-4" /> Reports
-                </Link>
-              </Button>
-              <Button asChild variant="outline" size="sm" className="justify-start">
-                <Link href="/settings">
-                  <Settings className="h-4 w-4" /> Backup
-                </Link>
-              </Button>
+              {[
+                { href: "/pos", label: "POS Billing", icon: Receipt },
+                { href: "/purchases/new", label: "New Purchase", icon: ShoppingBag },
+                { href: "/wallet", label: "Wallet", icon: Wallet },
+                { href: "/appointments", label: "Appointments", icon: CalendarClock },
+                { href: "/dues", label: "Dues", icon: HandCoins },
+                { href: "/vendor-payments", label: "Vendor Pay", icon: Wallet },
+                { href: "/inventory", label: "Inventory", icon: ClipboardList },
+                { href: "/inventory/stocktake", label: "Stocktake", icon: ClipboardList },
+                { href: "/till", label: "Till & Day", icon: CreditCard },
+                { href: "/returns", label: "Returns", icon: Package },
+                { href: "/reports", label: "Reports", icon: FileBarChart },
+                { href: "/settings", label: "Backup", icon: Settings },
+              ].map((a) => (
+                <Button key={a.label} asChild variant="outline" size="sm" className="justify-start">
+                  <Link href={a.href}>
+                    <a.icon className="h-4 w-4" /> {a.label}
+                  </Link>
+                </Button>
+              ))}
             </CardContent>
           </Card>
 
@@ -337,12 +646,52 @@ export default async function DashboardPage({
                   <Badge variant="warning">{journalMode[0]?.journal_mode ?? "unknown"}</Badge>
                 )}
               </div>
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-muted-foreground">
+                  <CreditCard className="h-4 w-4" /> Till
+                </span>
+                <Badge variant={openTill ? "success" : "muted"}>
+                  {openTill ? openTill.sessionNo : "Closed"}
+                </Badge>
+              </div>
+              <p className="border-t pt-2 text-xs leading-relaxed text-muted-foreground">
+                {itemCount} items · {customerCount} customers · {vendorCount} vendors ·{" "}
+                {bankCount} bank accounts
+              </p>
               {company && (
-                <p className="border-t pt-2 text-xs leading-relaxed text-muted-foreground">
+                <p className="text-xs leading-relaxed text-muted-foreground">
                   {company.name}
                   {company.address ? ` · ${company.address}` : ""}
+                  {company.vatEnabled ? ` · VAT ${company.vatRatePercent}%` : " · VAT off"}
                 </p>
               )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <BookOpen className="h-4 w-4 text-primary" /> Chart of Accounts
+              </CardTitle>
+              <CardDescription>Seeded NFRS for SMEs / NAS heads.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-2 gap-1.5">
+                {ACCOUNT_CLASS_ORDER.map((cls) => (
+                  <div
+                    key={cls}
+                    className="flex items-center justify-between rounded-md border bg-background/60 px-2 py-1.5"
+                  >
+                    <span className="truncate text-xs">{ACCOUNT_CLASS_LABELS[cls as AccountClass]}</span>
+                    <Badge variant="secondary" className="ml-1">
+                      {counts.get(cls) ?? 0}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+              <Button asChild variant="outline" size="sm" className="mt-3 w-full">
+                <Link href="/accounts">Open Chart of Accounts</Link>
+              </Button>
             </CardContent>
           </Card>
         </div>

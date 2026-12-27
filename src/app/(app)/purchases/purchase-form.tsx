@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
-import { formatNPR, paisaToInput, parseRupeesToPaisa } from "@/lib/money";
+import { formatNPR, paisaToInput, parseRupeesToPaisa, percentBpOfPaisa } from "@/lib/money";
 import { formatQtyFromMilli, parseQtyToMilli } from "@/lib/quantity";
 import { qtyValuePaisa } from "@/lib/accounting/inventory";
 
@@ -26,7 +26,7 @@ type ItemOption = {
   avgCostPaisa: number;
 };
 
-type Line = { key: number; itemId: string; qty: string; unitCost: string };
+type Line = { key: number; itemId: string; qty: string; unitCost: string; batchNo: string; expiry: string };
 
 function parsePaisa(text: string): number | null {
   try {
@@ -56,6 +56,10 @@ function buildLines(lines: Line[], itemById: Map<string, ItemOption>) {
     if (!item) lineError = lineError ?? "Choose an item on every line.";
     else if (qtyMilli === null) lineError = lineError ?? `Enter a valid quantity for ${item.name}.`;
     if (unitCostPaisa === null) lineError = lineError ?? "Enter a valid unit cost (0 or more).";
+    if (l.expiry.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(l.expiry.trim())) {
+      lineError = lineError ?? "Expiry date must be in YYYY-MM-DD format.";
+    }
+    if (l.batchNo.trim().length > 60) lineError = lineError ?? "Batch number must be at most 60 characters.";
     let lineTotalPaisa = 0;
     if (item && qtyMilli && unitCostPaisa !== null) {
       try {
@@ -70,6 +74,8 @@ function buildLines(lines: Line[], itemById: Map<string, ItemOption>) {
       qtyMilli: qtyMilli ?? 0,
       unitCostPaisa: unitCostPaisa ?? 0,
       lineTotalPaisa,
+      batchNo: l.batchNo.trim(),
+      expiryDate: l.expiry.trim(),
     };
   });
   return { lineError, totalPaisa, preparedLines };
@@ -80,11 +86,13 @@ export function PurchaseForm({
   items,
   banks,
   defaultDate,
+  vat,
 }: {
   vendors: VendorOption[];
   items: ItemOption[];
   banks: BankOption[];
   defaultDate: string;
+  vat: { enabled: boolean; ratePercent: number };
 }) {
   const [state, formAction] = useActionState<ActionState, FormData>(createPurchaseAction, {});
   const [vendorId, setVendorId] = useState("");
@@ -93,7 +101,9 @@ export function PurchaseForm({
   const [paymentMode, setPaymentMode] = useState<"CREDIT" | "CASH" | "BANK">("CREDIT");
   const [bankAccountId, setBankAccountId] = useState("");
   const [notes, setNotes] = useState("");
-  const [lines, setLines] = useState<Line[]>([{ key: 1, itemId: "", qty: "1", unitCost: "" }]);
+  const [lines, setLines] = useState<Line[]>([
+    { key: 1, itemId: "", qty: "1", unitCost: "", batchNo: "", expiry: "" },
+  ]);
   const keyRef = useRef(2);
 
   const itemById = new Map(items.map((i) => [i.id, i]));
@@ -120,12 +130,24 @@ export function PurchaseForm({
   };
 
   const addLine = () => {
-    setLines((prev) => [...prev, { key: keyRef.current++, itemId: "", qty: "1", unitCost: "" }]);
+    setLines((prev) => [
+      ...prev,
+      { key: keyRef.current++, itemId: "", qty: "1", unitCost: "", batchNo: "", expiry: "" },
+    ]);
   };
   const removeLine = (key: number) =>
     setLines((prev) => (prev.length > 1 ? prev.filter((l) => l.key !== key) : prev));
 
   const { lineError, totalPaisa, preparedLines } = buildLines(lines, itemById);
+  let vatPaisa = 0;
+  if (vat.enabled && vat.ratePercent > 0 && totalPaisa > 0) {
+    try {
+      vatPaisa = percentBpOfPaisa(totalPaisa, vat.ratePercent * 100);
+    } catch {
+      vatPaisa = 0;
+    }
+  }
+  const grandTotalPaisa = totalPaisa + vatPaisa;
 
   const canSubmit =
     vendorId !== "" &&
@@ -139,6 +161,8 @@ export function PurchaseForm({
       itemId: l.itemId,
       qtyMilli: l.qtyMilli,
       unitCostPaisa: l.unitCostPaisa,
+      batchNo: l.batchNo || null,
+      expiryDate: l.expiryDate || null,
     })),
   );
 
@@ -231,47 +255,68 @@ export function PurchaseForm({
           const prepared = preparedLines[lines.findIndex((x) => x.key === l.key)];
           return (
             <Card key={l.key}>
-              <CardContent className="grid gap-3 p-3 sm:grid-cols-12 sm:items-end">
-                <Field
-                  label="Item"
-                  className="sm:col-span-5"
-                  hint={
-                    item
-                      ? `In stock ${formatQtyFromMilli(item.stockQtyMilli)} ${item.unit} · avg cost ${formatNPR(item.avgCostPaisa)}`
-                      : undefined
-                  }
-                >
-                  <Select value={l.itemId} onChange={(e) => onItemChange(l.key, e.target.value)}>
-                    <option value="">Choose product / consumable...</option>
-                    {items.map((i) => (
-                      <option key={i.id} value={i.id}>
-                        {i.name} ({i.unit})
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label={`Qty (${item?.unit ?? "unit"})`} className="sm:col-span-2">
-                  <Input
-                    value={l.qty}
-                    onChange={(e) => updateLine(l.key, { qty: e.target.value.replace(/[^\d.]/g, "") })}
-                    inputMode="decimal"
-                    aria-label="Quantity"
-                  />
-                </Field>
-                <Field label="Unit cost (Rs.)" className="sm:col-span-2">
-                  <Input
-                    value={l.unitCost}
-                    onChange={(e) => updateLine(l.key, { unitCost: e.target.value })}
-                    inputMode="decimal"
-                    placeholder="0.00"
-                    aria-label="Unit cost in rupees"
-                  />
-                </Field>
-                <div className="sm:col-span-2">
-                  <p className="text-xs text-muted-foreground">Line total</p>
-                  <p className="font-mono text-sm font-semibold">{formatNPR(prepared.lineTotalPaisa)}</p>
+              <CardContent className="space-y-3 p-3">
+                <div className="grid gap-3 sm:grid-cols-12 sm:items-end">
+                  <Field
+                    label="Item"
+                    className="sm:col-span-4"
+                    hint={
+                      item
+                        ? `In stock ${formatQtyFromMilli(item.stockQtyMilli)} ${item.unit} · avg cost ${formatNPR(item.avgCostPaisa)}`
+                        : undefined
+                    }
+                  >
+                    <Select value={l.itemId} onChange={(e) => onItemChange(l.key, e.target.value)}>
+                      <option value="">Choose product / consumable...</option>
+                      {items.map((i) => (
+                        <option key={i.id} value={i.id}>
+                          {i.name} ({i.unit})
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label={`Qty (${item?.unit ?? "unit"})`} className="sm:col-span-2">
+                    <Input
+                      value={l.qty}
+                      onChange={(e) => updateLine(l.key, { qty: e.target.value.replace(/[^\d.]/g, "") })}
+                      inputMode="decimal"
+                      aria-label="Quantity"
+                    />
+                  </Field>
+                  <Field label="Unit cost (Rs.)" className="sm:col-span-2">
+                    <Input
+                      value={l.unitCost}
+                      onChange={(e) => updateLine(l.key, { unitCost: e.target.value })}
+                      inputMode="decimal"
+                      placeholder="0.00"
+                      aria-label="Unit cost in rupees"
+                    />
+                  </Field>
+                  <Field label="Batch no. (optional)" className="sm:col-span-2">
+                    <Input
+                      value={l.batchNo}
+                      onChange={(e) => updateLine(l.key, { batchNo: e.target.value })}
+                      maxLength={60}
+                      placeholder="e.g. B-104"
+                      aria-label="Batch number"
+                    />
+                  </Field>
+                  <Field label="Expiry (optional)" className="sm:col-span-2">
+                    <Input
+                      type="date"
+                      value={l.expiry}
+                      onChange={(e) => updateLine(l.key, { expiry: e.target.value })}
+                      aria-label="Expiry date"
+                    />
+                  </Field>
                 </div>
-                <div className="sm:col-span-1 sm:text-right">
+                <div className="flex items-center justify-between gap-2 border-t pt-2">
+                  <p className="text-xs text-muted-foreground">
+                    Line total (before VAT):{" "}
+                    <span className="font-mono text-sm font-semibold text-foreground">
+                      {formatNPR(prepared.lineTotalPaisa)}
+                    </span>
+                  </p>
                   <Button
                     type="button"
                     variant="ghost"
@@ -293,9 +338,15 @@ export function PurchaseForm({
       <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-xs uppercase tracking-wide text-muted-foreground">Purchase total</p>
-          <p className="font-mono text-xl font-bold text-primary">{formatNPR(totalPaisa)}</p>
+          {vat.enabled && (
+            <p className="text-xs text-muted-foreground">
+              Net {formatNPR(totalPaisa)} + VAT ({vat.ratePercent}%) {formatNPR(vatPaisa)}
+            </p>
+          )}
+          <p className="font-mono text-xl font-bold text-primary">{formatNPR(grandTotalPaisa)}</p>
           <p className="mt-1 text-xs text-muted-foreground">
             Stock and weighted average cost update when you post. A balanced PURCHASE voucher is created.
+            Batch and expiry are saved on the line when entered.
           </p>
         </div>
         <SubmitButton

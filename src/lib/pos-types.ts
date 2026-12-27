@@ -18,6 +18,13 @@ export type PosCustomer = {
   name: string;
   phone: string;
   creditLimitPaisa: number;
+  walletBalancePaisa: number;
+};
+
+export type PosStaff = {
+  id: string;
+  name: string;
+  commissionRateBp: number;
 };
 
 export type PosBank = {
@@ -33,9 +40,16 @@ export type PosPaymentPayload = {
 };
 
 export type PosCheckoutPayload = {
-  items: Array<{ itemId: string; qtyMilli: number }>;
+  items: Array<{
+    itemId: string;
+    qtyMilli: number;
+    lineDiscountPaisa: number;
+    staffId: string | null;
+  }>;
   customerId: string | null;
   discountPaisa: number;
   payments: PosPaymentPayload[];
   notes: string | null;
+  managerUsername: string | null;
+  managerPin: string | null;
 };

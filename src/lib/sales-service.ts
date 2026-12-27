@@ -1,29 +1,41 @@
 // POS sale posting. Runs inside the caller's Prisma transaction so stock, voucher,
-// sale, payments and till movement commit together or not at all.
+// sale, payments, till movement and wallet balance commit together or not at all.
 
 import { CODES } from "@/lib/coa";
 import { dualDate, nepalToday } from "@/lib/dates";
-import { MAX_PAISA, formatNPR } from "@/lib/money";
+import { MAX_PAISA, formatNPR, percentBpOfPaisa } from "@/lib/money";
 import { formatQtyFromMilli } from "@/lib/quantity";
 import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/post";
 import { partyBalancePaisa } from "@/lib/accounting/parties";
 import { qtyValuePaisa } from "@/lib/accounting/inventory";
 import type { VoucherLineInput } from "@/lib/accounting/voucher";
+import { verifyPin } from "@/lib/auth/password";
+import { vatForTaxable } from "@/lib/tax";
+import { consumeBatchesFifo } from "@/lib/batches";
 
 export type SalePaymentInput = {
-  mode: "CASH" | "BANK" | "CREDIT";
+  mode: "CASH" | "BANK" | "CREDIT" | "WALLET";
   amountPaisa: number;
   bankAccountId?: string | null;
+};
+
+export type CreateSaleItemInput = {
+  itemId: string;
+  qtyMilli: number;
+  lineDiscountPaisa?: number;
+  staffId?: string | null;
 };
 
 export type CreateSaleInput = {
   cashierId: string;
   customerId?: string | null;
-  items: Array<{ itemId: string; qtyMilli: number }>;
+  items: CreateSaleItemInput[];
   discountPaisa: number;
   payments: SalePaymentInput[];
   notes?: string | null;
   adDate?: Date;
+  managerUsername?: string | null;
+  managerPin?: string | null;
 };
 
 export async function createSale(tx: Tx, input: CreateSaleInput) {
@@ -39,19 +51,20 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
   if (!Number.isInteger(discountPaisa) || discountPaisa < 0) {
     throw new Error("Discount must be zero or more.");
   }
+  if (discountPaisa > MAX_PAISA) throw new Error("Discount is too large.");
 
-  // Merge duplicate item lines from the cart.
-  const merged = new Map<string, number>();
-  for (const line of rawItems) {
-    if (!line.itemId) throw new Error("An item line is missing its item.");
-    if (!Number.isInteger(line.qtyMilli) || line.qtyMilli <= 0) {
-      throw new Error("Item quantity must be greater than zero.");
-    }
-    merged.set(line.itemId, (merged.get(line.itemId) ?? 0) + line.qtyMilli);
-  }
-
-  const itemRows = await tx.item.findMany({ where: { id: { in: [...merged.keys()] } } });
+  // Load items and staff for all lines.
+  const itemIds = [...new Set(rawItems.map((l) => l.itemId).filter(Boolean))];
+  const itemRows = await tx.item.findMany({ where: { id: { in: itemIds } } });
   const itemById = new Map(itemRows.map((i) => [i.id, i]));
+
+  const staffIds = [
+    ...new Set(rawItems.map((l) => l.staffId).filter((v): v is string => Boolean(v))),
+  ];
+  const staffRows = staffIds.length
+    ? await tx.staff.findMany({ where: { id: { in: staffIds } } })
+    : [];
+  const staffById = new Map(staffRows.map((s) => [s.id, s]));
 
   type Prepared = {
     item: (typeof itemRows)[number];
@@ -59,17 +72,36 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
     qtyMilli: number;
     unitPricePaisa: number;
     lineTotalPaisa: number;
+    discountPaisa: number;
+    netPaisa: number;
     unitCostPaisa: number;
     costPaisa: number;
+    staffId: string | null;
+    staffName: string | null;
+    commissionRateBp: number;
+    commissionPaisa: number;
   };
   const prepared: Prepared[] = [];
+  const qtyByItem = new Map<string, number>();
   let subtotalPaisa = 0;
   let serviceGross = 0;
   let productGross = 0;
   let cogsTotal = 0;
+  let lineDiscountTotal = 0;
+  let commissionTotal = 0;
 
-  for (const [itemId, qtyMilli] of merged) {
-    const item = itemById.get(itemId);
+  for (const raw of rawItems) {
+    if (!raw.itemId) throw new Error("An item line is missing its item.");
+    const qtyMilli = raw.qtyMilli;
+    if (!Number.isInteger(qtyMilli) || qtyMilli <= 0) {
+      throw new Error("Item quantity must be greater than zero.");
+    }
+    const lineDiscountPaisa = raw.lineDiscountPaisa ?? 0;
+    if (!Number.isInteger(lineDiscountPaisa) || lineDiscountPaisa < 0) {
+      throw new Error("Line discount must be zero or more.");
+    }
+
+    const item = itemById.get(raw.itemId);
     if (!item) throw new Error("An item in the bill no longer exists.");
     if (!item.active) throw new Error(`${item.name} is inactive and cannot be sold.`);
     if (item.kind === "SALON_CONSUMABLE") {
@@ -81,16 +113,30 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
     if (item.kind === "SERVICE" && qtyMilli % 1000 !== 0) {
       throw new Error(`${item.name} is a service. Quantity must be a whole number.`);
     }
-    if (item.kind === "RETAIL_PRODUCT" && qtyMilli > item.stockQtyMilli) {
-      throw new Error(
-        `Not enough stock for ${item.name}. In stock: ${formatQtyFromMilli(item.stockQtyMilli)} ${item.unit}.`,
-      );
-    }
 
     const unitPricePaisa = item.salePricePaisa;
     const lineTotalPaisa = qtyValuePaisa(qtyMilli, unitPricePaisa);
+    if (lineDiscountPaisa > lineTotalPaisa) {
+      throw new Error(`Line discount for ${item.name} cannot be more than its price.`);
+    }
+    const netPaisa = lineTotalPaisa - lineDiscountPaisa;
     const unitCostPaisa = item.kind === "RETAIL_PRODUCT" ? item.avgCostPaisa : 0;
     const costPaisa = item.kind === "RETAIL_PRODUCT" ? qtyValuePaisa(qtyMilli, unitCostPaisa) : 0;
+
+    let staffId: string | null = null;
+    let staffName: string | null = null;
+    let commissionRateBp = 0;
+    let commissionPaisa = 0;
+    if (raw.staffId) {
+      const staff = staffById.get(raw.staffId);
+      if (!staff) throw new Error("The selected staff member no longer exists.");
+      if (!staff.active) throw new Error(`${staff.name} is inactive.`);
+      staffId = staff.id;
+      staffName = staff.name;
+      commissionRateBp = staff.commissionRateBp;
+      commissionPaisa = percentBpOfPaisa(netPaisa, commissionRateBp);
+      if (commissionPaisa > MAX_PAISA) throw new Error("Commission is too large.");
+    }
 
     prepared.push({
       item,
@@ -98,26 +144,63 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
       qtyMilli,
       unitPricePaisa,
       lineTotalPaisa,
+      discountPaisa: lineDiscountPaisa,
+      netPaisa,
       unitCostPaisa,
       costPaisa,
+      staffId,
+      staffName,
+      commissionRateBp,
+      commissionPaisa,
     });
+    qtyByItem.set(item.id, (qtyByItem.get(item.id) ?? 0) + qtyMilli);
     subtotalPaisa += lineTotalPaisa;
+    lineDiscountTotal += lineDiscountPaisa;
     if (item.kind === "SERVICE") serviceGross += lineTotalPaisa;
     else productGross += lineTotalPaisa;
     cogsTotal += costPaisa;
+    commissionTotal += commissionPaisa;
+  }
+
+  // Stock check uses the total quantity of each product across all lines.
+  for (const [itemId, qtyMilli] of qtyByItem) {
+    const item = itemById.get(itemId)!;
+    if (item.kind === "RETAIL_PRODUCT" && qtyMilli > item.stockQtyMilli) {
+      throw new Error(
+        `Not enough stock for ${item.name}. In stock: ${formatQtyFromMilli(item.stockQtyMilli)} ${item.unit}.`,
+      );
+    }
   }
 
   if (subtotalPaisa > MAX_PAISA) throw new Error("Bill subtotal is too large.");
-  if (discountPaisa > subtotalPaisa) throw new Error("Discount cannot be more than the subtotal.");
-  const totalPaisa = subtotalPaisa - discountPaisa;
-  if (totalPaisa <= 0) throw new Error("Bill total must be greater than zero.");
+  const maxBillDiscount = subtotalPaisa - lineDiscountTotal;
+  if (discountPaisa > maxBillDiscount) throw new Error("Discount cannot be more than the subtotal.");
+  const taxablePaisa = subtotalPaisa - lineDiscountTotal - discountPaisa;
+  if (taxablePaisa <= 0) throw new Error("Bill total must be greater than zero.");
+
+  // VAT is added on top of the taxable value (prices before VAT).
+  const company = await tx.companyProfile.findUnique({ where: { id: 1 } });
+  const vat = vatForTaxable(
+    {
+      vatEnabled: company?.vatEnabled ?? false,
+      vatRatePercent: company?.vatRatePercent ?? 0,
+    },
+    taxablePaisa,
+  );
+  const vatPaisa = vat.vatPaisa;
+  const totalPaisa = taxablePaisa + vatPaisa;
   if (totalPaisa > MAX_PAISA) throw new Error("Bill total is too large.");
+  const totalDiscountPaisa = lineDiscountTotal + discountPaisa;
 
   // ---- Payments ----
   let cashTotal = 0;
   let creditTotal = 0;
+  let walletTotal = 0;
   const bankTotals = new Map<string, number>();
   let paymentSum = 0;
+  if (!Array.isArray(payments) || payments.length === 0) {
+    throw new Error("Add at least one payment.");
+  }
   for (const p of payments) {
     if (!Number.isInteger(p.amountPaisa) || p.amountPaisa <= 0) {
       throw new Error("Each payment amount must be greater than zero.");
@@ -125,6 +208,7 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
     paymentSum += p.amountPaisa;
     if (p.mode === "CASH") cashTotal += p.amountPaisa;
     else if (p.mode === "CREDIT") creditTotal += p.amountPaisa;
+    else if (p.mode === "WALLET") walletTotal += p.amountPaisa;
     else if (p.mode === "BANK") {
       if (!p.bankAccountId) throw new Error("Choose a bank account for the bank/QR payment.");
       bankTotals.set(p.bankAccountId, (bankTotals.get(p.bankAccountId) ?? 0) + p.amountPaisa);
@@ -149,8 +233,14 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
   }
 
   let customer: { id: string; name: string; creditLimitPaisa: number } | null = null;
-  if (customerId || creditTotal > 0) {
-    if (!customerId) throw new Error("Choose a customer for a credit sale.");
+  if (customerId || creditTotal > 0 || walletTotal > 0) {
+    if (!customerId) {
+      throw new Error(
+        creditTotal > 0
+          ? "Choose a customer for a credit sale."
+          : "Choose a customer to pay from wallet.",
+      );
+    }
     const c = await tx.customer.findUnique({
       where: { id: customerId },
       select: { id: true, name: true, active: true, creditLimitPaisa: true },
@@ -172,14 +262,57 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
     }
   }
 
+  // Wallet balance check before any write.
+  let walletBalanceBefore = 0;
+  if (walletTotal > 0 && customer) {
+    const wallet = await tx.customerWallet.findUnique({ where: { customerId: customer.id } });
+    walletBalanceBefore = wallet?.balancePaisa ?? 0;
+    if (walletTotal > walletBalanceBefore) {
+      throw new Error(
+        `${customer.name} has only ${formatNPR(walletBalanceBefore)} in wallet balance.`,
+      );
+    }
+  }
+
+  // ---- Discount approval: a non-admin cashier needs an admin username + PIN ----
+  const cashier = await tx.user.findUnique({
+    where: { id: cashierId },
+    select: { id: true, role: true, username: true, active: true },
+  });
+  if (!cashier) throw new Error("Cashier not found.");
+  if (!cashier.active) throw new Error("This user is inactive.");
+  let approverUsername: string | null = null;
+  if (cashier.role !== "ADMIN" && totalDiscountPaisa > 0) {
+    const managerUsername = (input.managerUsername ?? "").trim().toLowerCase();
+    const managerPin = (input.managerPin ?? "").trim();
+    if (!managerUsername || !managerPin) {
+      throw new Error("Discounts need manager approval. Enter an admin username and PIN.");
+    }
+    const manager = await tx.user.findUnique({ where: { username: managerUsername } });
+    if (
+      !manager ||
+      manager.role !== "ADMIN" ||
+      !manager.active ||
+      !(await verifyPin(managerPin, manager.pinHash))
+    ) {
+      throw new Error("Manager approval failed. Check the admin username and PIN.");
+    }
+    approverUsername = manager.username;
+  }
+
   // ---- Voucher lines ----
   const tillId = await accountIdByCode(tx, CODES.CASH_TILL);
   const arId = await accountIdByCode(tx, CODES.RECEIVABLE);
+  const advancesId = await accountIdByCode(tx, CODES.CUSTOMER_ADVANCES);
+  const vatId = vatPaisa > 0 ? await accountIdByCode(tx, CODES.TAX_PAYABLE) : null;
   const discountId = await accountIdByCode(tx, CODES.DISCOUNT_ALLOWED);
   const serviceRevId = await accountIdByCode(tx, CODES.SERVICE_REVENUE);
   const productRevId = await accountIdByCode(tx, CODES.PRODUCT_SALES);
   const cogsId = await accountIdByCode(tx, CODES.COGS_RETAIL);
   const inventoryRetailId = await accountIdByCode(tx, CODES.INVENTORY_RETAIL);
+  const salariesId = commissionTotal > 0 ? await accountIdByCode(tx, CODES.SALARIES) : null;
+  const commissionPayableId =
+    commissionTotal > 0 ? await accountIdByCode(tx, CODES.COMMISSION_PAYABLE) : null;
 
   const lines: VoucherLineInput[] = [];
   if (cashTotal > 0) lines.push({ accountId: tillId, debitPaisa: cashTotal, creditPaisa: 0 });
@@ -195,12 +328,28 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
       partyId: customer.id,
     });
   }
-  if (discountPaisa > 0) lines.push({ accountId: discountId, debitPaisa: discountPaisa, creditPaisa: 0 });
+  if (walletTotal > 0 && customer) {
+    lines.push({
+      accountId: advancesId,
+      debitPaisa: walletTotal,
+      creditPaisa: 0,
+      partyType: "CUSTOMER",
+      partyId: customer.id,
+    });
+  }
+  if (totalDiscountPaisa > 0) {
+    lines.push({ accountId: discountId, debitPaisa: totalDiscountPaisa, creditPaisa: 0 });
+  }
   if (serviceGross > 0) lines.push({ accountId: serviceRevId, debitPaisa: 0, creditPaisa: serviceGross });
   if (productGross > 0) lines.push({ accountId: productRevId, debitPaisa: 0, creditPaisa: productGross });
+  if (vatPaisa > 0 && vatId) lines.push({ accountId: vatId, debitPaisa: 0, creditPaisa: vatPaisa });
   if (cogsTotal > 0) {
     lines.push({ accountId: cogsId, debitPaisa: cogsTotal, creditPaisa: 0 });
     lines.push({ accountId: inventoryRetailId, debitPaisa: 0, creditPaisa: cogsTotal });
+  }
+  if (commissionTotal > 0 && salariesId && commissionPayableId) {
+    lines.push({ accountId: salariesId, debitPaisa: commissionTotal, creditPaisa: 0 });
+    lines.push({ accountId: commissionPayableId, debitPaisa: 0, creditPaisa: commissionTotal });
   }
 
   const dual = dualDate(adDate);
@@ -224,6 +373,8 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
       voucherId: voucher.id,
       subtotalPaisa,
       discountPaisa,
+      vatPaisa,
+      vatRatePercent: vat.ratePercent,
       totalPaisa,
       costTotalPaisa: cogsTotal,
       notes: input.notes || null,
@@ -236,8 +387,13 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
           qtyMilli: p.qtyMilli,
           unitPricePaisa: p.unitPricePaisa,
           lineTotalPaisa: p.lineTotalPaisa,
+          discountPaisa: p.discountPaisa,
           unitCostPaisa: p.unitCostPaisa,
           costPaisa: p.costPaisa,
+          staffId: p.staffId,
+          staffName: p.staffName,
+          commissionRateBp: p.commissionRateBp,
+          commissionPaisa: p.commissionPaisa,
         })),
       },
       payments: {
@@ -250,6 +406,9 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
             bankAccountId: bankId,
           })),
           ...(creditTotal > 0 ? [{ mode: "CREDIT", amountPaisa: creditTotal, accountId: arId }] : []),
+          ...(walletTotal > 0
+            ? [{ mode: "WALLET", amountPaisa: walletTotal, accountId: advancesId }]
+            : []),
         ],
       },
     },
@@ -262,7 +421,31 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
         where: { id: p.item.id },
         data: { stockQtyMilli: { decrement: p.qtyMilli } },
       });
+      await consumeBatchesFifo(tx, { itemId: p.item.id, qtyMilli: p.qtyMilli });
     }
+  }
+
+  if (walletTotal > 0 && customer) {
+    const wallet = await tx.customerWallet.upsert({
+      where: { customerId: customer.id },
+      update: { balancePaisa: { decrement: walletTotal } },
+      create: { customerId: customer.id, balancePaisa: -walletTotal },
+    });
+    await tx.walletTransaction.create({
+      data: {
+        customerId: customer.id,
+        type: "REDEEM",
+        amountPaisa: walletTotal,
+        balanceAfterPaisa: wallet.balancePaisa,
+        mode: "WALLET",
+        note: `Paid for sale ${voucher.voucherNo}`,
+        voucherId: voucher.id,
+        adDate: dual.adDate,
+        bsDate: dual.bsDate,
+        bsFiscalYear: dual.bsFiscalYear,
+        createdById: cashierId,
+      },
+    });
   }
 
   if (cashTotal > 0) {
@@ -287,7 +470,7 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
     action: "SALE_POST",
     entity: "Sale",
     entityId: sale.id,
-    details: `${voucher.voucherNo}: total ${totalPaisa} paisa, cash ${cashTotal}, bank ${[...bankTotals.values()].reduce((a, b) => a + b, 0)}, credit ${creditTotal}`,
+    details: `${voucher.voucherNo}: total ${totalPaisa} paisa, cash ${cashTotal}, bank ${[...bankTotals.values()].reduce((a, b) => a + b, 0)}, credit ${creditTotal}, wallet ${walletTotal}, discount ${totalDiscountPaisa}${approverUsername ? `, approved by ${approverUsername}` : ""}${vatPaisa > 0 ? `, VAT ${vatPaisa}` : ""}`,
   });
 
   return sale;

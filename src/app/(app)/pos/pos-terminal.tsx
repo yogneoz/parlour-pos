@@ -11,14 +11,21 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
-import type { PosBank, PosCheckoutPayload, PosCustomer, PosItem } from "@/lib/pos-types";
-import { formatNPR, paisaToInput, parseRupeesToPaisa } from "@/lib/money";
+import type {
+  PosBank,
+  PosCheckoutPayload,
+  PosCustomer,
+  PosItem,
+  PosStaff,
+} from "@/lib/pos-types";
+import { formatNPR, paisaToInput, parseRupeesToPaisa, percentBpOfPaisa } from "@/lib/money";
 import { formatQtyFromMilli, parseQtyToMilli } from "@/lib/quantity";
 import { qtyValuePaisa } from "@/lib/accounting/inventory";
 import { cn } from "@/lib/utils";
 
-type CartLine = { itemId: string; qty: string };
-type PaymentLine = { key: number; mode: "CASH" | "BANK" | "CREDIT"; amount: string; bankAccountId: string };
+type CartLine = { itemId: string; qty: string; lineDiscount: string; staffId: string };
+type PaymentMode = "CASH" | "BANK" | "CREDIT" | "WALLET";
+type PaymentLine = { key: number; mode: PaymentMode; amount: string; bankAccountId: string };
 
 function qtyOf(text: string): number | null {
   try {
@@ -36,7 +43,13 @@ function paisaOf(text: string): number | null {
   }
 }
 
-type ParsedLine = { item: PosItem; qtyMilli: number; lineTotalPaisa: number };
+type ParsedLine = {
+  item: PosItem;
+  qtyMilli: number;
+  lineTotalPaisa: number;
+  lineDiscountPaisa: number;
+  netPaisa: number;
+};
 type ParsedPayment = PaymentLine & { amountPaisa: number };
 
 function computeCart(cart: CartLine[], itemById: Map<string, PosItem>) {
@@ -62,16 +75,32 @@ function computeCart(cart: CartLine[], itemById: Map<string, PosItem>) {
     } catch {
       error = error ?? `Quantity is too large for ${item.name}.`;
     }
-    return { item, qtyMilli, lineTotalPaisa };
+    let lineDiscountPaisa = 0;
+    if (line.lineDiscount.trim()) {
+      const d = paisaOf(line.lineDiscount);
+      if (d === null || d < 0 || d > lineTotalPaisa) {
+        error = error ?? `Line discount for ${item.name} must be between zero and its price.`;
+      } else {
+        lineDiscountPaisa = d;
+      }
+    }
+    return {
+      item,
+      qtyMilli,
+      lineTotalPaisa,
+      lineDiscountPaisa,
+      netPaisa: Math.max(0, lineTotalPaisa - lineDiscountPaisa),
+    };
   });
   const subtotalPaisa = lines.reduce((s, l) => s + l.lineTotalPaisa, 0);
-  return { lines, subtotalPaisa, error };
+  const lineDiscountTotal = lines.reduce((s, l) => s + l.lineDiscountPaisa, 0);
+  return { lines, subtotalPaisa, lineDiscountTotal, error };
 }
 
-function computeDiscount(text: string, subtotalPaisa: number) {
+function computeBillDiscount(text: string, maxDiscount: number) {
   if (!text.trim()) return { discountPaisa: 0, invalid: false };
   const d = paisaOf(text);
-  if (d === null || d < 0 || d > subtotalPaisa) return { discountPaisa: 0, invalid: true };
+  if (d === null || d < 0 || d > maxDiscount) return { discountPaisa: 0, invalid: true };
   return { discountPaisa: d, invalid: false };
 }
 
@@ -105,11 +134,17 @@ export function PosTerminal({
   items,
   customers,
   banks,
+  staff,
+  vat,
+  isAdmin,
 }: {
   tillSessionNo: string;
   items: PosItem[];
   customers: PosCustomer[];
   banks: PosBank[];
+  staff: PosStaff[];
+  vat: { enabled: boolean; ratePercent: number };
+  isAdmin: boolean;
 }) {
   const [state, formAction] = useActionState<ActionState, FormData>(checkoutAction, {});
   const [search, setSearch] = useState("");
@@ -117,12 +152,15 @@ export function PosTerminal({
   const [cart, setCart] = useState<CartLine[]>([]);
   const [customerId, setCustomerId] = useState("");
   const [discount, setDiscount] = useState("");
+  const [managerUsername, setManagerUsername] = useState("");
+  const [managerPin, setManagerPin] = useState("");
   const [payments, setPayments] = useState<PaymentLine[]>([
     { key: 1, mode: "CASH", amount: "", bankAccountId: "" },
   ]);
   const keyRef = useRef(2);
 
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const staffById = useMemo(() => new Map(staff.map((s) => [s.id, s])), [staff]);
 
   const query = search.trim().toLowerCase();
   const visibleItems = items.filter((i) => {
@@ -134,9 +172,34 @@ export function PosTerminal({
   const productCount = items.length - serviceCount;
 
   // ---- Cart maths ----
-  const { lines: parsedLines, subtotalPaisa, error: cartError } = computeCart(cart, itemById);
-  const { discountPaisa, invalid: discountInvalid } = computeDiscount(discount, subtotalPaisa);
-  const totalPaisa = Math.max(0, subtotalPaisa - discountPaisa);
+  const {
+    lines: parsedLines,
+    subtotalPaisa,
+    lineDiscountTotal,
+    error: cartError,
+  } = computeCart(cart, itemById);
+  const maxBillDiscount = Math.max(0, subtotalPaisa - lineDiscountTotal);
+  const { discountPaisa, invalid: discountInvalid } = computeBillDiscount(discount, maxBillDiscount);
+  const taxablePaisa = Math.max(0, subtotalPaisa - lineDiscountTotal - discountPaisa);
+  let vatPaisa = 0;
+  if (vat.enabled && vat.ratePercent > 0 && taxablePaisa > 0) {
+    try {
+      vatPaisa = percentBpOfPaisa(taxablePaisa, vat.ratePercent * 100);
+    } catch {
+      vatPaisa = 0;
+    }
+  }
+  const totalPaisa = Math.max(0, taxablePaisa + vatPaisa);
+  const commissionTotal = parsedLines.reduce((s, l) => {
+    const cartLine = cart.find((c) => c.itemId === l.item.id);
+    const st = cartLine?.staffId ? staffById.get(cartLine.staffId) : null;
+    if (!st || l.netPaisa <= 0) return s;
+    try {
+      return s + percentBpOfPaisa(l.netPaisa, st.commissionRateBp);
+    } catch {
+      return s;
+    }
+  }, 0);
 
   // ---- Payment maths ----
   // One payment line always settles the full bill total. Add a split line to type amounts.
@@ -148,6 +211,21 @@ export function PosTerminal({
   } = computePayments(payments, singleAmountText);
   const remainingPaisa = totalPaisa - paidPaisa;
   const hasCredit = payments.some((p) => p.mode === "CREDIT");
+  const selectedCustomer = customers.find((c) => c.id === customerId) ?? null;
+  const walletPaidPaisa = parsedPayments
+    .filter((p) => p.mode === "WALLET")
+    .reduce((s, p) => s + p.amountPaisa, 0);
+  const hasWallet = payments.some((p) => p.mode === "WALLET");
+  let walletError: string | null = null;
+  if (hasWallet) {
+    if (!selectedCustomer) {
+      walletError = "Choose a customer to pay from wallet.";
+    } else if (walletPaidPaisa > selectedCustomer.walletBalancePaisa) {
+      walletError = `${selectedCustomer.name} has only ${formatNPR(selectedCustomer.walletBalancePaisa)} in wallet balance.`;
+    }
+  }
+  const needsApproval = !isAdmin && (lineDiscountTotal > 0 || discountPaisa > 0);
+  const approvalMissing = needsApproval && (!managerUsername.trim() || !managerPin.trim());
 
   const canSubmit =
     cart.length > 0 &&
@@ -155,9 +233,11 @@ export function PosTerminal({
     !discountInvalid &&
     totalPaisa > 0 &&
     !paymentError &&
+    !walletError &&
     remainingPaisa === 0 &&
     payments.length > 0 &&
-    (!hasCredit || customerId !== "");
+    (!hasCredit || customerId !== "") &&
+    !approvalMissing;
 
   // ---- Handlers ----
   const addItem = (item: PosItem) => {
@@ -169,7 +249,7 @@ export function PosTerminal({
         const next = item.kind === "SERVICE" ? Math.floor(cur / 1000) * 1000 + 1000 : cur + 1000;
         return prev.map((l) => (l.itemId === item.id ? { ...l, qty: formatQtyFromMilli(next) } : l));
       }
-      return [...prev, { itemId: item.id, qty: "1" }];
+      return [...prev, { itemId: item.id, qty: "1", lineDiscount: "", staffId: "" }];
     });
   };
 
@@ -191,6 +271,9 @@ export function PosTerminal({
     if (!/^\d*\.?\d{0,3}$/.test(clean) || clean.length > 9) return;
     setCart((prev) => prev.map((l) => (l.itemId === itemId ? { ...l, qty: clean } : l)));
   };
+
+  const updateLine = (itemId: string, patch: Partial<CartLine>) =>
+    setCart((prev) => prev.map((l) => (l.itemId === itemId ? { ...l, ...patch } : l)));
 
   const removeLine = (itemId: string) =>
     setCart((prev) => prev.filter((l) => l.itemId !== itemId));
@@ -221,7 +304,14 @@ export function PosTerminal({
     setPayments((prev) => (prev.length > 1 ? prev.filter((p) => p.key !== key) : prev));
 
   const payload: PosCheckoutPayload = {
-    items: parsedLines.filter((l) => l.qtyMilli > 0).map((l) => ({ itemId: l.item.id, qtyMilli: l.qtyMilli })),
+    items: parsedLines
+      .filter((l) => l.qtyMilli > 0)
+      .map((l) => ({
+        itemId: l.item.id,
+        qtyMilli: l.qtyMilli,
+        lineDiscountPaisa: l.lineDiscountPaisa,
+        staffId: cart.find((c) => c.itemId === l.item.id)?.staffId || null,
+      })),
     customerId: customerId || null,
     discountPaisa,
     payments: parsedPayments.map((p) => ({
@@ -230,8 +320,9 @@ export function PosTerminal({
       bankAccountId: p.mode === "BANK" ? p.bankAccountId : null,
     })),
     notes: null,
+    managerUsername: needsApproval ? managerUsername.trim() || null : null,
+    managerPin: needsApproval ? managerPin.trim() || null : null,
   };
-  const selectedCustomer = customers.find((c) => c.id === customerId) ?? null;
 
   return (
     <div className="grid gap-5 lg:grid-cols-5">
@@ -336,8 +427,17 @@ export function PosTerminal({
               </p>
             ) : (
               <div className="space-y-2">
-                {parsedLines.map(({ item, lineTotalPaisa }) => {
+                {parsedLines.map(({ item, lineTotalPaisa, lineDiscountPaisa, netPaisa }) => {
                   const line = cart.find((l) => l.itemId === item.id)!;
+                  const st = line.staffId ? staffById.get(line.staffId) : null;
+                  let commission = 0;
+                  if (st && netPaisa > 0) {
+                    try {
+                      commission = percentBpOfPaisa(netPaisa, st.commissionRateBp);
+                    } catch {
+                      commission = 0;
+                    }
+                  }
                   return (
                     <div key={item.id} className="rounded-lg border bg-background/60 p-2.5">
                       <div className="flex items-start justify-between gap-2">
@@ -390,9 +490,37 @@ export function PosTerminal({
                           </Button>
                         </div>
                         <span className="font-mono text-sm font-semibold">
-                          {formatNPR(lineTotalPaisa)}
+                          {formatNPR(lineTotalPaisa - lineDiscountPaisa)}
                         </span>
                       </div>
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <Select
+                          value={line.staffId}
+                          onChange={(e) => updateLine(item.id, { staffId: e.target.value })}
+                          className="h-8 text-xs"
+                          aria-label={`Staff for ${item.name}`}
+                        >
+                          <option value="">No staff</option>
+                          {staff.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name} ({(s.commissionRateBp / 100).toFixed(1)}%)
+                            </option>
+                          ))}
+                        </Select>
+                        <Input
+                          value={line.lineDiscount}
+                          onChange={(e) => updateLine(item.id, { lineDiscount: e.target.value })}
+                          inputMode="decimal"
+                          placeholder="Line discount Rs."
+                          className="h-8 text-right text-xs"
+                          aria-label={`Line discount for ${item.name}`}
+                        />
+                      </div>
+                      {st && (
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          Commission for {st.name}: {formatNPR(commission)}
+                        </p>
+                      )}
                     </div>
                   );
                 })}
@@ -404,8 +532,14 @@ export function PosTerminal({
                 <span className="text-muted-foreground">Subtotal</span>
                 <span className="font-mono font-medium">{formatNPR(subtotalPaisa)}</span>
               </div>
+              {lineDiscountTotal > 0 && (
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Line discounts</span>
+                  <span className="font-mono font-medium">-{formatNPR(lineDiscountTotal)}</span>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">Discount (Rs.)</span>
+                <span className="text-muted-foreground">Bill discount (Rs.)</span>
                 <Input
                   value={discount}
                   onChange={(e) => setDiscount(e.target.value)}
@@ -416,15 +550,48 @@ export function PosTerminal({
                 />
               </div>
               {discountInvalid && (
-                <p className="text-xs text-destructive">Discount must be a valid amount up to the subtotal.</p>
+                <p className="text-xs text-destructive">
+                  Discount must be a valid amount up to {formatNPR(maxBillDiscount)}.
+                </p>
+              )}
+              {vat.enabled && (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Taxable value</span>
+                    <span className="font-mono font-medium">{formatNPR(taxablePaisa)}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">VAT ({vat.ratePercent}%)</span>
+                    <span className="font-mono font-medium">{formatNPR(vatPaisa)}</span>
+                  </div>
+                </>
               )}
               <div className="flex items-center justify-between border-t pt-2 text-base">
                 <span className="font-semibold">Total</span>
                 <span className="font-mono font-bold text-primary">{formatNPR(totalPaisa)}</span>
               </div>
+              {commissionTotal > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Staff commission on this bill: {formatNPR(commissionTotal)}
+                </p>
+              )}
             </div>
 
-            <Field label="Customer" hint={selectedCustomer?.creditLimitPaisa ? `Credit limit ${formatNPR(selectedCustomer.creditLimitPaisa)}` : "Optional for cash sales. Required for credit."}>
+            <Field
+              label="Customer"
+              hint={
+                selectedCustomer
+                  ? [
+                      selectedCustomer.creditLimitPaisa
+                        ? `Credit limit ${formatNPR(selectedCustomer.creditLimitPaisa)}`
+                        : null,
+                      `Wallet ${formatNPR(selectedCustomer.walletBalancePaisa)}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : "Optional for cash sales. Required for credit or wallet."
+              }
+            >
               <Select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
                 <option value="">Walk-in customer</option>
                 {customers.map((c) => (
@@ -464,6 +631,7 @@ export function PosTerminal({
                         <option value="CASH">Cash</option>
                         <option value="BANK">Bank / QR</option>
                         <option value="CREDIT">Credit (customer due)</option>
+                        <option value="WALLET">Customer wallet</option>
                       </Select>
                       {payments.length === 1 ? (
                         <Input
@@ -536,7 +704,37 @@ export function PosTerminal({
                     Choose a customer above for a credit sale.
                   </p>
                 )}
+                {walletError && <p className="text-xs font-medium text-destructive">{walletError}</p>}
               </div>
+
+              {needsApproval && (
+                <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                  <p className="text-xs font-medium text-amber-900">
+                    A cashier discount needs admin approval. Ask an admin to enter their username and
+                    PIN.
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      value={managerUsername}
+                      onChange={(e) => setManagerUsername(e.target.value)}
+                      placeholder="Admin username"
+                      autoComplete="off"
+                      className="h-8 text-xs"
+                      aria-label="Manager username"
+                    />
+                    <Input
+                      value={managerPin}
+                      onChange={(e) => setManagerPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
+                      placeholder="Admin PIN"
+                      type="password"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      className="h-8 text-xs"
+                      aria-label="Manager PIN"
+                    />
+                  </div>
+                </div>
+              )}
 
               {cartError && <p className="text-xs font-medium text-destructive">{cartError}</p>}
               {paymentError && cart.length > 0 && (

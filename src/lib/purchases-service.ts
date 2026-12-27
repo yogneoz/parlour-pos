@@ -2,7 +2,7 @@
 // Every function runs inside the caller's Prisma transaction.
 
 import { CODES } from "@/lib/coa";
-import { dualDate, nepalToday } from "@/lib/dates";
+import { dualDate, nepalToday, parseAdDate } from "@/lib/dates";
 import { MAX_PAISA, formatNPR } from "@/lib/money";
 import { formatQtyFromMilli } from "@/lib/quantity";
 import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/post";
@@ -10,6 +10,8 @@ import { partyBalancePaisa } from "@/lib/accounting/parties";
 import { nextWeightedAverage, qtyValuePaisa } from "@/lib/accounting/inventory";
 import type { VoucherLineInput } from "@/lib/accounting/voucher";
 import { ADJUSTMENT_TYPE_LABELS, isAdjustmentType } from "@/lib/stock";
+import { vatForTaxable } from "@/lib/tax";
+import { consumeBatchesFifo, createBatch } from "@/lib/batches";
 
 async function requireOpenTill(tx: Tx) {
   const session = await tx.tillSession.findFirst({ where: { status: "OPEN" } });
@@ -39,7 +41,13 @@ export type PurchaseInput = {
   adDate?: Date;
   paymentMode: "CREDIT" | "CASH" | "BANK";
   bankAccountId?: string | null;
-  lines: Array<{ itemId: string; qtyMilli: number; unitCostPaisa: number }>;
+  lines: Array<{
+    itemId: string;
+    qtyMilli: number;
+    unitCostPaisa: number;
+    batchNo?: string | null;
+    expiryDate?: string | Date | null;
+  }>;
   notes?: string | null;
   userId: string;
 };
@@ -69,6 +77,8 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
     qtyMilli: number;
     unitCostPaisa: number;
     lineTotalPaisa: number;
+    batchNo: string | null;
+    expiryDate: Date | null;
   }> = [];
   let totalPaisa = 0;
 
@@ -85,17 +95,43 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
       throw new Error(`Enter a valid unit cost for ${item.name}.`);
     }
     const lineTotalPaisa = qtyValuePaisa(line.qtyMilli, line.unitCostPaisa);
-    prepared.push({ item, qtyMilli: line.qtyMilli, unitCostPaisa: line.unitCostPaisa, lineTotalPaisa });
+    const batchNo = (line.batchNo ?? "").trim() || null;
+    if (batchNo && batchNo.length > 60) throw new Error("Batch number must be at most 60 characters.");
+    let expiryDate: Date | null = null;
+    if (line.expiryDate instanceof Date) {
+      if (Number.isNaN(line.expiryDate.getTime())) throw new Error(`Enter a valid expiry date for ${item.name}.`);
+      expiryDate = line.expiryDate;
+    } else if (line.expiryDate && String(line.expiryDate).trim()) {
+      expiryDate = parseAdDate(String(line.expiryDate).trim());
+    }
+    prepared.push({
+      item,
+      qtyMilli: line.qtyMilli,
+      unitCostPaisa: line.unitCostPaisa,
+      lineTotalPaisa,
+      batchNo,
+      expiryDate,
+    });
     totalPaisa += lineTotalPaisa;
   }
   if (totalPaisa <= 0) throw new Error("Purchase total must be greater than zero.");
   if (totalPaisa > MAX_PAISA) throw new Error("Purchase total is too large.");
+
+  const company = await tx.companyProfile.findUnique({ where: { id: 1 } });
+  const vat = vatForTaxable(
+    { vatEnabled: company?.vatEnabled ?? false, vatRatePercent: company?.vatRatePercent ?? 0 },
+    totalPaisa,
+  );
+  const vatPaisa = vat.vatPaisa;
+  const grandTotalPaisa = totalPaisa + vatPaisa;
+  if (grandTotalPaisa > MAX_PAISA) throw new Error("Purchase total is too large.");
 
   // Counterpart accounts.
   const invRetailId = await accountIdByCode(tx, CODES.INVENTORY_RETAIL);
   const invConsumablesId = await accountIdByCode(tx, CODES.INVENTORY_CONSUMABLES);
   const tillId = await accountIdByCode(tx, CODES.CASH_TILL);
   const apId = await accountIdByCode(tx, CODES.PAYABLE);
+  const vatId = vatPaisa > 0 ? await accountIdByCode(tx, CODES.TAX_PAYABLE) : null;
 
   let creditAccountId: string;
   let sessionId: string | null = null;
@@ -122,10 +158,13 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
   for (const [accountId, amount] of debitByAccount) {
     lines.push({ accountId, debitPaisa: amount, creditPaisa: 0 });
   }
+  if (vatPaisa > 0 && vatId) {
+    lines.push({ accountId: vatId, debitPaisa: vatPaisa, creditPaisa: 0 });
+  }
   lines.push({
     accountId: creditAccountId,
     debitPaisa: 0,
-    creditPaisa: totalPaisa,
+    creditPaisa: grandTotalPaisa,
     ...(paymentMode === "CREDIT" ? { partyType: "VENDOR" as const, partyId: vendor.id } : {}),
   });
 
@@ -145,7 +184,9 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
       adDate: dual.adDate,
       bsDate: dual.bsDate,
       bsFiscalYear: dual.bsFiscalYear,
-      totalPaisa,
+      totalPaisa: grandTotalPaisa,
+      vatPaisa,
+      vatRatePercent: vat.ratePercent,
       paymentMode,
       bankAccountId: paymentMode === "BANK" ? bankId : null,
       voucherId: voucher.id,
@@ -160,6 +201,8 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
           qtyMilli: p.qtyMilli,
           unitCostPaisa: p.unitCostPaisa,
           lineTotalPaisa: p.lineTotalPaisa,
+          batchNo: p.batchNo,
+          expiryDate: p.expiryDate,
         })),
       },
     },
@@ -179,6 +222,16 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
       where: { id: fresh.id },
       data: { stockQtyMilli: next.stockQtyMilli, avgCostPaisa: next.avgCostPaisa },
     });
+    if (p.batchNo || p.expiryDate) {
+      await createBatch(tx, {
+        itemId: p.item.id,
+        batchNo: p.batchNo,
+        expiryDate: p.expiryDate,
+        qtyMilli: p.qtyMilli,
+        note: `Purchase ${voucher.voucherNo}`,
+        userId,
+      });
+    }
   }
 
   if (paymentMode === "CASH" && sessionId) {
@@ -186,7 +239,7 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
       data: {
         tillSessionId: sessionId,
         type: "CASH_OUT",
-        amountPaisa: totalPaisa,
+        amountPaisa: grandTotalPaisa,
         accountId: apId,
         voucherId: voucher.id,
         note: `Cash purchase ${voucher.voucherNo} - ${vendor.name}`,
@@ -203,7 +256,7 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
     action: "PURCHASE_POST",
     entity: "Purchase",
     entityId: purchase.id,
-    details: `${voucher.voucherNo}: ${vendor.name}, ${totalPaisa} paisa by ${paymentMode}`,
+    details: `${voucher.voucherNo}: ${vendor.name}, ${grandTotalPaisa} paisa by ${paymentMode}${vatPaisa > 0 ? ` (net ${totalPaisa} + VAT ${vatPaisa})` : ""}`,
   });
 
   return { purchase, voucher };
@@ -399,6 +452,7 @@ export async function adjustStock(tx: Tx, input: StockAdjustmentInput) {
     where: { id: item.id },
     data: { stockQtyMilli: { decrement: qtyMilli } },
   });
+  await consumeBatchesFifo(tx, { itemId: item.id, qtyMilli });
 
   await audit(tx, {
     userId,

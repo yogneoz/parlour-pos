@@ -994,6 +994,323 @@ export async function buildMis(db: Tx, period: ReportPeriod): Promise<ReportDocu
 }
 
 // ---------------------------------------------------------------------------
+// VAT summary
+// ---------------------------------------------------------------------------
+
+export async function buildVatSummary(db: Tx, period: ReportPeriod): Promise<ReportDocument> {
+  const dateWhere = { gte: period.from, lte: period.to };
+  const [company, companyProfile, sales, salesReturns, purchases, purchaseReturns, balances] =
+    await Promise.all([
+      companyName(db),
+      db.companyProfile.findUnique({ where: { id: 1 } }),
+      db.sale.findMany({
+        where: { adDate: dateWhere, voucher: { status: { not: "REVERSED" } } },
+        orderBy: [{ adDate: "asc" }, { createdAt: "asc" }],
+      }),
+      db.salesReturn.findMany({
+        where: { adDate: dateWhere, voucher: { status: { not: "REVERSED" } } },
+        orderBy: [{ adDate: "asc" }, { createdAt: "asc" }],
+      }),
+      db.purchase.findMany({
+        where: { adDate: dateWhere, voucher: { status: { not: "REVERSED" } } },
+        include: { vendor: { select: { name: true } } },
+        orderBy: [{ adDate: "asc" }, { createdAt: "asc" }],
+      }),
+      db.purchaseReturn.findMany({
+        where: { adDate: dateWhere, voucher: { status: { not: "REVERSED" } } },
+        include: { vendor: { select: { name: true } } },
+        orderBy: [{ adDate: "asc" }, { createdAt: "asc" }],
+      }),
+      loadBalances(db, period),
+    ]);
+
+  let salesTaxable = 0;
+  let salesVat = 0;
+  const salesRows: string[][] = [];
+  for (const s of sales) {
+    const taxable = s.totalPaisa - s.vatPaisa;
+    salesTaxable += taxable;
+    salesVat += s.vatPaisa;
+    salesRows.push([
+      s.invoiceNo,
+      formatBsReadable(s.bsDate),
+      fmt(taxable),
+      s.vatRatePercent > 0 ? `${s.vatRatePercent}%` : "—",
+      fmt(s.vatPaisa),
+      fmt(s.totalPaisa),
+    ]);
+  }
+  let returnTaxable = 0;
+  let returnVat = 0;
+  const returnRows: string[][] = [];
+  for (const r of salesReturns) {
+    const taxable = r.totalPaisa - r.vatPaisa;
+    returnTaxable += taxable;
+    returnVat += r.vatPaisa;
+    returnRows.push([
+      r.returnNo,
+      formatBsReadable(r.bsDate),
+      fmt(-taxable),
+      fmt(-r.vatPaisa),
+      fmt(-r.totalPaisa),
+    ]);
+  }
+  let purchaseTaxable = 0;
+  let purchaseVat = 0;
+  const purchaseRows: string[][] = [];
+  for (const p of purchases) {
+    const taxable = p.totalPaisa - p.vatPaisa;
+    purchaseTaxable += taxable;
+    purchaseVat += p.vatPaisa;
+    purchaseRows.push([
+      p.purchaseNo,
+      formatBsReadable(p.bsDate),
+      p.vendor.name,
+      fmt(taxable),
+      p.vatRatePercent > 0 ? `${p.vatRatePercent}%` : "—",
+      fmt(p.vatPaisa),
+      fmt(p.totalPaisa),
+    ]);
+  }
+  let purchaseReturnTaxable = 0;
+  let purchaseReturnVat = 0;
+  const purchaseReturnRows: string[][] = [];
+  for (const r of purchaseReturns) {
+    const taxable = r.totalPaisa - r.vatPaisa;
+    purchaseReturnTaxable += taxable;
+    purchaseReturnVat += r.vatPaisa;
+    purchaseReturnRows.push([
+      r.returnNo,
+      formatBsReadable(r.bsDate),
+      r.vendor.name,
+      fmt(-taxable),
+      fmt(-r.vatPaisa),
+      fmt(-r.totalPaisa),
+    ]);
+  }
+
+  const netOutputVat = salesVat - returnVat;
+  const netInputVat = purchaseVat - purchaseReturnVat;
+  const netPayable = netOutputVat - netInputVat;
+  const vatAccount = balances.rows.find((r) => r.code === CODES.TAX_PAYABLE);
+  const rate = companyProfile?.vatRatePercent ?? 0;
+  const enabled = companyProfile?.vatEnabled ?? false;
+
+  return {
+    title: "VAT Summary",
+    subtitle: period.rangeText,
+    meta: [
+      ...baseMeta(company, period),
+      `VAT billing: ${enabled ? `on (${rate}%)` : "off"}${companyProfile?.vatNo ? ` · VAT No. ${companyProfile.vatNo}` : ""}`,
+    ],
+    blocks: [
+      {
+        kind: "note",
+        text: enabled
+          ? "Prices are before VAT. Output VAT is added on sales bills; input VAT is charged on purchases. Both post to account 2200 Duties & Taxes Payable (VAT/TDS)."
+          : "VAT billing is currently off in the shop profile. Old VAT bills and purchase VAT, if any, still appear in this report.",
+      },
+      { kind: "heading", text: "VAT summary" },
+      {
+        kind: "lines",
+        rows: [
+          { label: "Output VAT on sales", value: fmt(salesVat) },
+          { label: "Less: output VAT on sales returns", value: fmt(returnVat) },
+          { label: "Net output VAT", value: fmt(netOutputVat), bold: true },
+          { label: "Input VAT on purchases", value: fmt(purchaseVat) },
+          { label: "Less: input VAT reversed on purchase returns", value: fmt(purchaseReturnVat) },
+          { label: "Net input VAT", value: fmt(netInputVat), bold: true },
+          {
+            label: netPayable >= 0 ? "Net VAT payable to government" : "Net VAT credit / (refundable)",
+            value: fmt(Math.abs(netPayable)),
+            bold: true,
+          },
+          {
+            label: `Account 2200 balance at period end (${vatAccount?.name ?? "Duties & Taxes Payable"})`,
+            value: vatAccount ? fmt(vatAccount.closingNormal) : "—",
+            indent: true,
+          },
+        ],
+      },
+      { kind: "heading", text: "Sales VAT" },
+      {
+        kind: "table",
+        columns: [
+          { label: "Invoice" },
+          { label: "Date (BS)" },
+          { label: "Taxable", align: "right" },
+          { label: "Rate", align: "right" },
+          { label: "VAT", align: "right" },
+          { label: "Total", align: "right" },
+        ],
+        rows: salesRows,
+        footer: salesRows.length
+          ? [["Total", "", fmt(salesTaxable), "", fmt(salesVat), fmt(salesTaxable + salesVat)]]
+          : undefined,
+        emptyText: "No sales in this period.",
+      },
+      { kind: "heading", text: "Sales returns (minus)" },
+      {
+        kind: "table",
+        columns: [
+          { label: "Return" },
+          { label: "Date (BS)" },
+          { label: "Taxable", align: "right" },
+          { label: "VAT", align: "right" },
+          { label: "Total", align: "right" },
+        ],
+        rows: returnRows,
+        footer: returnRows.length
+          ? [["Total", "", fmt(-returnTaxable), fmt(-returnVat), fmt(-(returnTaxable + returnVat))]]
+          : undefined,
+        emptyText: "No sales returns in this period.",
+      },
+      { kind: "heading", text: "Purchase VAT (input)" },
+      {
+        kind: "table",
+        columns: [
+          { label: "Purchase" },
+          { label: "Date (BS)" },
+          { label: "Vendor" },
+          { label: "Taxable", align: "right" },
+          { label: "Rate", align: "right" },
+          { label: "VAT", align: "right" },
+          { label: "Total", align: "right" },
+        ],
+        rows: purchaseRows,
+        footer: purchaseRows.length
+          ? [["Total", "", "", fmt(purchaseTaxable), "", fmt(purchaseVat), fmt(purchaseTaxable + purchaseVat)]]
+          : undefined,
+        emptyText: "No purchases in this period.",
+      },
+      { kind: "heading", text: "Purchase returns (minus)" },
+      {
+        kind: "table",
+        columns: [
+          { label: "Return" },
+          { label: "Date (BS)" },
+          { label: "Vendor" },
+          { label: "Taxable", align: "right" },
+          { label: "VAT", align: "right" },
+          { label: "Total", align: "right" },
+        ],
+        rows: purchaseReturnRows,
+        footer: purchaseReturnRows.length
+          ? [["Total", "", "", fmt(-purchaseReturnTaxable), fmt(-purchaseReturnVat), fmt(-(purchaseReturnTaxable + purchaseReturnVat))]]
+          : undefined,
+        emptyText: "No purchase returns in this period.",
+      },
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Staff commission
+// ---------------------------------------------------------------------------
+
+export async function buildStaffCommission(db: Tx, period: ReportPeriod): Promise<ReportDocument> {
+  const [company, sales] = await Promise.all([
+    companyName(db),
+    db.sale.findMany({
+      where: {
+        adDate: { gte: period.from, lte: period.to },
+        voucher: { status: { not: "REVERSED" } },
+      },
+      include: { items: { where: { staffId: { not: null } } } },
+      orderBy: [{ adDate: "asc" }, { createdAt: "asc" }],
+    }),
+  ]);
+
+  const byStaff = new Map<
+    string,
+    { name: string; lines: number; netSales: number; commission: number }
+  >();
+  let totalNet = 0;
+  let totalCommission = 0;
+  let totalLines = 0;
+  const rowsDetailed: string[][] = [];
+  for (const s of sales) {
+    for (const item of s.items) {
+      const key = item.staffId ?? "unknown";
+      const entry = byStaff.get(key) ?? {
+        name: item.staffName ?? "Unknown staff",
+        lines: 0,
+        netSales: 0,
+        commission: 0,
+      };
+      const net = item.lineTotalPaisa - item.discountPaisa;
+      entry.lines += 1;
+      entry.netSales += net;
+      entry.commission += item.commissionPaisa;
+      byStaff.set(key, entry);
+      totalNet += net;
+      totalCommission += item.commissionPaisa;
+      totalLines += 1;
+      rowsDetailed.push([
+        formatBsReadable(s.bsDate),
+        s.invoiceNo,
+        entry.name,
+        item.itemName,
+        `${formatQtyFromMilli(item.qtyMilli)} ${item.unit}`,
+        fmt(net),
+        `${(item.commissionRateBp / 100).toFixed(2)}%`,
+        fmt(item.commissionPaisa),
+      ]);
+    }
+  }
+
+  const summaryRows = [...byStaff.values()]
+    .sort((a, b) => b.commission - a.commission || a.name.localeCompare(b.name))
+    .map((s) => [s.name, String(s.lines), fmt(s.netSales), fmt(s.commission)]);
+
+  return {
+    title: "Staff Commission Report",
+    subtitle: period.rangeText,
+    meta: baseMeta(company, period),
+    blocks: [
+      { kind: "heading", text: "Commission by staff" },
+      {
+        kind: "table",
+        columns: [
+          { label: "Staff" },
+          { label: "Lines", align: "right" },
+          { label: "Net sales", align: "right" },
+          { label: "Commission earned", align: "right" },
+        ],
+        rows: summaryRows,
+        footer: summaryRows.length
+          ? [["Total", String(totalLines), fmt(totalNet), fmt(totalCommission)]]
+          : undefined,
+        emptyText: "No staff-linked sale lines in this period.",
+      },
+      { kind: "heading", text: "Sale lines" },
+      {
+        kind: "table",
+        columns: [
+          { label: "Date (BS)" },
+          { label: "Invoice" },
+          { label: "Staff" },
+          { label: "Item" },
+          { label: "Qty", align: "right" },
+          { label: "Net sales", align: "right" },
+          { label: "Rate", align: "right" },
+          { label: "Commission", align: "right" },
+        ],
+        rows: rowsDetailed,
+        footer: rowsDetailed.length
+          ? [["Total", "", "", "", "", fmt(totalNet), "", fmt(totalCommission)]]
+          : undefined,
+        emptyText: "No staff-linked sale lines in this period.",
+      },
+      {
+        kind: "note",
+        text: "Commission is calculated on each staff-linked line after line discount, using the staff rate at the time of sale. Earned commission posts to account 6000 Staff Salaries & Commissions and 2150 Staff Commission Payable. Pay staff from the Payments menu or a journal voucher.",
+      },
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Registry
 // ---------------------------------------------------------------------------
 
@@ -1042,6 +1359,16 @@ export const REPORT_DEFS = [
     slug: "mis",
     title: "MIS Summary",
     description: "Daily sales, payment mix, top items, margins and expenses at a glance.",
+  },
+  {
+    slug: "vat",
+    title: "VAT Summary",
+    description: "Output VAT on sales, input VAT on purchases, returns and net VAT payable.",
+  },
+  {
+    slug: "staff-commission",
+    title: "Staff Commission",
+    description: "Commission earned by each staff member and staff-linked sale lines.",
   },
 ] as const;
 
@@ -1093,6 +1420,10 @@ export async function buildReport(
       return buildAging(db, period);
     case "mis":
       return buildMis(db, period);
+    case "vat":
+      return buildVatSummary(db, period);
+    case "staff-commission":
+      return buildStaffCommission(db, period);
     default:
       throw new Error("Unknown report.");
   }

@@ -58,7 +58,7 @@ npm run db:generate         # prisma generate
 npm run dev                 # dev server on http://0.0.0.0:3000
 npm run build               # production build
 npm run start               # production server on http://0.0.0.0:3000
-npm run check               # verification scripts for all phases, reversal, security + auto backups (each cleans up its data)
+npm run check               # verification scripts for all phases and follow-ups (each cleans up its data)
 npm run icons               # regenerate PWA PNG icons
 ```
 
@@ -102,7 +102,19 @@ src/lib/quantity.ts         quantities as integer milli-units (qty x 1000)
 src/lib/forms.ts            server-action form field parsers + ActionState
 src/lib/reports/            report document model, period, balances, builders, CSV + PDF writer
 src/lib/reports/party-statements.ts  customer and vendor statements from AR/AP party sub-ledger lines
-src/lib/backup-service.ts   SQLite VACUUM INTO backup, till-close auto backup + rotation, validation, restore with safety copy
+src/lib/backup-service.ts   SQLite VACUUM INTO backup, till-close auto backup + rotation, daily backup + second-copy mirror, validation, restore with safety copy
+src/lib/tax.ts              VAT helper (percent rate -> integer paisa, half-up)
+src/lib/batches.ts          expiry batches (FIFO consume, open batch list)
+src/lib/returns-service.ts  partial sales returns and purchase returns
+src/lib/wallet-service.ts   customer wallet top-up, balance, ledger posting
+src/lib/staff-service.ts    staff master and commission rate (basis points)
+src/lib/appointments-service.ts  appointments and double-booking check
+src/lib/stocktake-service.ts     physical stocktake and value difference voucher
+src/lib/csv.ts              dependency-free CSV parser
+src/lib/opening-service.ts  opening dues, payables and stock (OPENING voucher)
+src/lib/setup-service.ts    CSV import for customers, vendors and items
+src/lib/accounting/fiscal-year.ts  year-end close to Retained Earnings and FY lock
+src/lib/accounting/post.ts  postVoucher() (only write path), reverseVoucher(), voucher numbering, audit(), closed-FY guard
 src/lib/backup-age.ts       pure backup age text + 24-hour stale flag for the dashboard
 src/components/reports/     period filter, report toolbar, print button, printable sheet
 src/components/statements/  party statement screen view
@@ -125,8 +137,19 @@ src/app/(app)/masters/      banks, customers, vendors, items (list + ?edit= form
 src/app/(app)/reports/      report hub + /reports/[slug] viewer (all 9 reports)
 src/app/(app)/statements/   customer and vendor statement screens (opening, entries, closing)
 src/app/api/reports/        GET /api/reports/[slug]/export (CSV or PDF)
-src/app/(app)/settings/     Settings & Backup page (admin): shop profile, users, PIN forms, backups
+src/app/(app)/settings/     Settings & Backup page (admin): shop profile (incl. VAT), users, PIN forms, backups, daily + second copy
 src/app/(app)/settings/audit/  Audit log viewer (admin, latest 200 entries, search)
+src/app/(app)/settings/setup/   Opening balances and CSV import (admin)
+src/app/(app)/settings/year-end/  Year-end close and fiscal year lock (admin)
+src/app/(app)/returns/      Sales and purchase returns lists and entry forms
+src/app/(app)/wallet/       Customer wallet top-ups and balances
+src/app/(app)/masters/staff/  Staff master with commission rate
+src/app/(app)/appointments/ Appointment day view and booking
+src/app/(app)/inventory/stocktake/  Physical stocktake
+src/app/(app)/inventory/expiry/     Batches nearing expiry and write-off
+src/components/idle-lock.tsx  Idle lock overlay after 15 minutes without activity
+LAN_HTTPS.md                LAN HTTPS setup guide for PWA install on phones
+scripts/https-proxy.mjs     dependency-free Node HTTPS reverse proxy for the LAN
 src/app/api/backups/        GET /api/backups/[name] backup download (admin)
 public/manifest.json        PWA manifest
 public/sw.js                service worker (shell cache, offline fallback)
@@ -143,6 +166,7 @@ scripts/verify-till-ledger.ts  checks for till opening float / closing handover 
 scripts/verify-manual-voucher.ts  checks for manual journal/expense vouchers, optional party, validation and reversal (rolled back)
 scripts/verify-credit-debit-notes.ts  checks for credit/debit notes, optional party, validation and reversal (rolled back)
 scripts/verify-party-statements.ts  checks for customer/vendor statements, opening/closing balances and reversals (rolled back)
+scripts/verify-followups.ts  checks for the follow-up pack: returns, VAT, wallet, staff/commission, stocktake/batches, opening/CSV, year-end lock, discount approval, backup daily + second copy, reports (rolled back, backup files cleaned)
 ```
 
 ## 6. NFRS / NAS Chart of Accounts (seed)
@@ -159,6 +183,7 @@ scripts/verify-party-statements.ts  checks for customer/vendor statements, openi
 | 1510 | Accumulated Depreciation | ASSET | CONTRA_ASSET |
 | 2000 | Accounts Payable | LIABILITY | CURRENT_LIABILITY |
 | 2100 | Customer Advances & Package Liabilities | LIABILITY | CURRENT_LIABILITY |
+| 2150 | Staff Commission Payable | LIABILITY | CURRENT_LIABILITY |
 | 2200 | Duties & Taxes Payable (VAT/TDS) | LIABILITY | CURRENT_LIABILITY |
 | 3000 | Owner's Capital | EQUITY | EQUITY |
 | 3100 | Retained Earnings | EQUITY | EQUITY |
@@ -196,7 +221,18 @@ under 1020 in Phase 2 with `isBank = true`.
   or COGS - Retail 5000 (products) at weighted average cost, Cr the matching inventory account.
 - Contra: Dr Bank, Cr Cash in Till (or reverse).
 - Till over/short: post to 6060 Cash Over/Short.
-- VAT/TDS calculation is not implemented yet (only account 2200 exists).
+- VAT (follow-up pack): `CompanyProfile.vatEnabled` / `vatRatePercent` (whole percent 1-100)
+  switch VAT on. Sale prices are before VAT; output VAT is added on taxable after line and bill
+  discounts and credited to 2200; purchase VAT is debited to 2200; sales returns debit 2200,
+  purchase returns credit 2200. TDS is not calculated.
+- Additional follow-up postings: sales return (`SALES_RETURN` SRN): reverse revenue, discount
+  and output VAT, restock retail products at original sale cost, refund by cash (REFUND till
+  movement), bank or customer due; purchase return (`PURCHASE_RETURN` PRN): Dr AP, Cr inventory
+  at purchase cost, Cr 2200 for reversed input VAT; wallet top-up (RECEIPT, Dr till/bank, Cr
+  2100 Customer Advances), wallet payment (Dr 2100); staff commission on sale lines (Dr 6000,
+  Cr 2150); opening balances (`OPENING` OPN, other side to 3000); stocktake (`STOCK_ADJUSTMENT`
+  against 5000/5100); year-end close (`CLOSING` CLS, income/expense to 3100 Retained
+  Earnings).
 
 ## 8. Phase 2 masters & till
 
@@ -298,7 +334,8 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   live debit/credit/difference totals, an optional party picker, a success banner with a link
   to view the voucher, and a latest-20 manual voucher list.
 - **Credit and debit notes:** `/notes` (admin only; cashiers are redirected to `/?denied=1`) posts `CREDIT_NOTE` (`CRN-<bsYear>-NNNN`) and `DEBIT_NOTE` (`DBN-<bsYear>-NNNN`) vouchers through `postManualVoucher()` for returns and adjustments. Both use balanced debit/credit lines (at least two lines, one side per line, total > 0, paisa Int limit), an optional party (customer → AR 1100 lines, vendor → AP 2000 lines; active; matching control line required), no cash-in-Till lines, and a `VOUCHER_POST` audit row. Notes do not change stock quantities: use Voucher Reversal for a full sale/purchase return or Stock & Inventory for quantity adjustments. The screen has the same dynamic line form (shared `VoucherEntryForm` client component with `/journals`), live balance totals, posted banner linking to `/reversals/[id]`, and a latest-20 notes list; notes are reversible.
-- **Not included yet:** VAT/TDS calculation, purchase returns with automatic stock movement.
+- **Superseded by the follow-up pack:** VAT billing, partial returns, wallet, staff commission
+  and stocktake are implemented (see §14 and §16). TDS calculation is still not included.
 
 ## 10. Phase 4 NFRS/NAS reports & backups
 
@@ -463,7 +500,8 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
 - The service worker registers only in a secure context (HTTPS or `http://localhost`).
   Browsers block service workers and "Install app" on plain `http://<lan-ip>` addresses.
   On a LAN IP over HTTP the app still works while the PC is reachable. For install and
-  offline shell on other devices, serve the app over HTTPS on the LAN.
+  offline shell on other devices, serve the app over HTTPS on the LAN with
+  `scripts/https-proxy.mjs` (steps in `LAN_HTTPS.md`).
 - Bump `CACHE_VERSION` in `public/sw.js` when shell files change.
 
 ## 14. Phase Status
@@ -534,6 +572,21 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   entries with running balance and closing balance from AR 1100 / AP 2000 party-tagged lines
   for a chosen period, with a party picker, sidebar links, and
   `scripts/verify-party-statements.ts` (28 checks) in `npm run check`.
+- [x] **Follow-up pack** (done)
+  Migration `followup_pack` (SalesReturn/SalesReturnLine, PurchaseReturn/PurchaseReturnLine,
+  CustomerWallet/WalletTransaction, Staff, Appointment, Stocktake/StocktakeLine, ItemBatch,
+  FiscalYearClose, BackupConfig, VAT fields on Sale/Purchase, line discount/staff/commission
+  on SaleItem, batch/expiry on PurchaseLine). Partial sales and purchase returns (`/returns`,
+  SRN/PRN), VAT billing (`vatEnabled`/`vatRatePercent`, VAT Summary report, Tax Invoice
+  receipt), year-end close and fiscal year lock (`/settings/year-end`, CLS), opening balances
+  and CSV import (`/settings/setup`), customer wallet (`/wallet`, WALLET payment), staff and
+  commission (`/masters/staff`, 2150 Staff Commission Payable, Staff Commission report),
+  appointments with overlap block (`/appointments`), stocktake (`/inventory/stocktake`), expiry
+  batches and FIFO (`/inventory/expiry`), owner dashboard (`/`), idle lock, manager approval
+  for cashier discounts, per-line discounts and staff on POS lines, daily backups with a
+  second-copy folder and backup warnings, LAN HTTPS guide (`LAN_HTTPS.md`) and proxy
+  (`scripts/https-proxy.mjs`), `scripts/verify-followups.ts` in `npm run check`. TDS is not
+  calculated; batches are not restored on sale reversal or return (stock value stays exact).
 
 ## 15. Change Log
 
@@ -616,3 +669,15 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   with an optional party picker and `basePath`, added sidebar links, and added
   `scripts/verify-party-statements.ts` (28 checks) to `npm run check`; updated README and
   agent docs.
+- Follow-up pack: one migration `followup_pack`; shared helpers `tax.ts`, `batches.ts`,
+  `csv.ts`, `money.ts` percent helpers; services `returns-service.ts`, `wallet-service.ts`,
+  `staff-service.ts`, `appointments-service.ts`, `stocktake-service.ts`, `opening-service.ts`,
+  `setup-service.ts`, `accounting/fiscal-year.ts`; `post.ts` new prefixes and closed-FY guard;
+  `reversal-service.ts` and `sales-service.ts`/`purchases-service.ts` updated for returns,
+  wallet, commission, VAT, batches and discounts (cashier discount approval);
+  `backup-service.ts` daily backup, second-copy mirror, `BackupConfig` and warnings; new UI for
+  POS, returns, wallet, staff, appointments, stocktake, expiry, settings setup/year-end/backup
+  panel, owner dashboard, idle lock and sidebar links; reports extended with VAT Summary and
+  Staff Commission (11 reports); new `LAN_HTTPS.md` and `scripts/https-proxy.mjs`; new
+  `scripts/verify-followups.ts` in `npm run check`; docs updated. Existing live database got
+  account 2150 added from the seed (no seed rerun).

@@ -23,11 +23,18 @@ export async function checkoutAction(
       throw new Error("Could not read the bill. Refresh the page and try again.");
     }
     const p = parsed as {
-      items?: Array<{ itemId?: unknown; qtyMilli?: unknown }>;
+      items?: Array<{
+        itemId?: unknown;
+        qtyMilli?: unknown;
+        lineDiscountPaisa?: unknown;
+        staffId?: unknown;
+      }>;
       customerId?: unknown;
       discountPaisa?: unknown;
       payments?: Array<{ mode?: unknown; amountPaisa?: unknown; bankAccountId?: unknown }>;
       notes?: unknown;
+      managerUsername?: unknown;
+      managerPin?: unknown;
     };
     if (!Array.isArray(p.items) || !Array.isArray(p.payments)) {
       throw new Error("Bill data is incomplete. Clear the bill and try again.");
@@ -36,6 +43,8 @@ export async function checkoutAction(
     const items = p.items.map((l) => ({
       itemId: String(l.itemId ?? ""),
       qtyMilli: Number(l.qtyMilli ?? 0),
+      lineDiscountPaisa: Number(l.lineDiscountPaisa ?? 0),
+      staffId: typeof l.staffId === "string" && l.staffId ? l.staffId : null,
     }));
     const payments: SalePaymentInput[] = p.payments.map((pay) => ({
       mode: String(pay.mode ?? "") as SalePaymentInput["mode"],
@@ -52,6 +61,12 @@ export async function checkoutAction(
         discountPaisa: Number(p.discountPaisa ?? 0),
         payments,
         notes: typeof p.notes === "string" && p.notes ? p.notes : null,
+        managerUsername:
+          typeof p.managerUsername === "string" && p.managerUsername.trim()
+            ? p.managerUsername.trim()
+            : null,
+        managerPin:
+          typeof p.managerPin === "string" && p.managerPin.trim() ? p.managerPin.trim() : null,
       }),
     );
     saleId = sale.id;
@@ -64,5 +79,6 @@ export async function checkoutAction(
   revalidatePath("/till");
   revalidatePath("/dues");
   revalidatePath("/inventory");
+  revalidatePath("/wallet");
   redirect(`/receipt/${saleId}?print=1`);
 }

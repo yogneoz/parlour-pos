@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "New Purchase" };
 export default async function NewPurchasePage() {
   await requireUser();
 
-  const [vendors, items, banks] = await Promise.all([
+  const [vendors, items, banks, company] = await Promise.all([
     prisma.vendor.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     prisma.item.findMany({
       where: { active: true, kind: { in: ["RETAIL_PRODUCT", "SALON_CONSUMABLE"] } },
@@ -24,6 +24,10 @@ export default async function NewPurchasePage() {
       where: { active: true, account: { active: true } },
       orderBy: { name: "asc" },
       select: { id: true, name: true },
+    }),
+    prisma.companyProfile.findUnique({
+      where: { id: 1 },
+      select: { vatEnabled: true, vatRatePercent: true },
     }),
   ]);
 
@@ -82,6 +86,10 @@ export default async function NewPurchasePage() {
               items={items}
               banks={banks}
               defaultDate={formatAdDate(nepalToday())}
+              vat={{
+                enabled: company?.vatEnabled ?? false,
+                ratePercent: company?.vatRatePercent ?? 0,
+              }}
             />
           </CardContent>
         </Card>

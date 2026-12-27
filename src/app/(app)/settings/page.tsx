@@ -2,10 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { existsSync, statSync } from "node:fs";
 import {
+  CalendarClock,
   CheckCircle2,
   Database,
+  FileUp,
   FolderOpen,
   KeyRound,
+  LockKeyhole,
   ScrollText,
   ShieldCheck,
   Store,
@@ -14,7 +17,13 @@ import {
 import { requireAdmin } from "@/lib/auth/current-user";
 import { prisma, ensureWal } from "@/lib/db";
 import { formatNepalDateTime } from "@/lib/dates";
-import { BACKUP_DIR, listBackups, resolveDbFile } from "@/lib/backup-service";
+import {
+  BACKUP_DIR,
+  getBackupConfig,
+  getBackupWarnings,
+  listBackups,
+  resolveDbFile,
+} from "@/lib/backup-service";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -43,18 +52,30 @@ export default async function SettingsPage({
     backed?: string;
     restored?: string;
     saved?: string;
+    daily?: string;
     u?: string;
   }>;
 }) {
   const user = await requireAdmin();
-  const { backed, restored, saved, u } = await searchParams;
+  const { backed, restored, saved, daily, u } = await searchParams;
   await ensureWal();
 
   const dbFile = resolveDbFile();
   const dbExists = existsSync(dbFile);
   const dbSize = dbExists ? statSync(dbFile).size : 0;
-  const [journalMode, company, users, accounts, vouchers, sales, purchases, customers, items] =
-    await Promise.all([
+  const [
+    journalMode,
+    company,
+    users,
+    accounts,
+    vouchers,
+    sales,
+    purchases,
+    customers,
+    items,
+    backupConfig,
+    backupWarnings,
+  ] = await Promise.all([
       prisma.$queryRawUnsafe<Array<{ journal_mode: string }>>("PRAGMA journal_mode;"),
       prisma.companyProfile.findUnique({ where: { id: 1 } }),
       prisma.user.findMany({
@@ -67,6 +88,8 @@ export default async function SettingsPage({
       prisma.purchase.count(),
       prisma.customer.count(),
       prisma.item.count(),
+      getBackupConfig(),
+      getBackupWarnings(),
     ]);
   const walOk = (journalMode[0]?.journal_mode ?? "").toLowerCase() === "wal";
 
@@ -94,6 +117,8 @@ export default async function SettingsPage({
         ? "Your PIN was changed. Use the new PIN next time you sign in."
         : saved === "user" && savedUser
           ? `User ${savedUser} created and can sign in now.`
+          : saved === "backup"
+            ? "Backup settings saved. Daily backups and the second copy now use these settings."
           : saved === "enabled" && savedUser
             ? `User ${savedUser} enabled. They can sign in again.`
             : saved === "disabled" && savedUser
@@ -115,6 +140,22 @@ export default async function SettingsPage({
     phone: company?.phone ?? "",
     panNo: company?.panNo ?? "",
     vatNo: company?.vatNo ?? "",
+    vatEnabled: company?.vatEnabled ?? false,
+    vatRatePercent: company?.vatRatePercent ?? 13,
+  };
+  const backupSettings = {
+    dailyEnabled: backupConfig.dailyEnabled,
+    secondaryDir: backupConfig.secondaryDir,
+    lastDailyText: backupConfig.lastDailyAt
+      ? `${formatNepalDateTime(backupConfig.lastDailyAt)} (${backupConfig.lastDailyDateBs} BS)`
+      : "",
+    lastDailyStatus: backupConfig.lastDailyStatus,
+    lastDailyMessage: backupConfig.lastDailyMessage,
+    lastOffsiteText: backupConfig.lastOffsiteAt
+      ? formatNepalDateTime(backupConfig.lastOffsiteAt)
+      : "",
+    lastOffsiteStatus: backupConfig.lastOffsiteStatus,
+    lastOffsiteMessage: backupConfig.lastOffsiteMessage,
   };
 
   return (
@@ -152,6 +193,80 @@ export default async function SettingsPage({
           copy of the previous database was saved first.
         </div>
       )}
+      {daily && (
+        <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          Daily backup created: <span className="font-mono text-xs">{daily}</span>
+        </div>
+      )}
+      {backupWarnings.length > 0 && (
+        <div className="space-y-1 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
+          {backupWarnings.map((w) => (
+            <p key={w} className="font-medium">Backup warning: {w}</p>
+          ))}
+        </div>
+      )}
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Setup &amp; admin tools</CardTitle>
+          <CardDescription>
+            One-time setup, year-end close and other admin screens.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {[
+            {
+              href: "/settings/setup",
+              icon: FileUp,
+              title: "Opening balances & CSV import",
+              text: "Load customer dues, vendor payables, opening stock and import lists from CSV.",
+            },
+            {
+              href: "/settings/year-end",
+              icon: LockKeyhole,
+              title: "Year-end close & lock",
+              text: "Close ended fiscal years to Retained Earnings and lock them against postings.",
+            },
+            {
+              href: "/masters/staff",
+              icon: Users,
+              title: "Staff & commission",
+              text: "Add stylists, set commission rates and mark staff inactive.",
+            },
+            {
+              href: "/appointments",
+              icon: CalendarClock,
+              title: "Appointments",
+              text: "Day view of bookings, staff assignment and status.",
+            },
+            {
+              href: "/inventory/stocktake",
+              icon: Database,
+              title: "Stocktake & expiry",
+              text: "Count stock, set counted quantities and review expiring batches.",
+            },
+            {
+              href: "/wallet",
+              icon: Store,
+              title: "Customer wallet",
+              text: "Top up prepaid packages and see wallet balances.",
+            },
+          ].map((t) => (
+            <Link
+              key={t.href}
+              href={t.href}
+              className="flex items-start gap-3 rounded-lg border bg-background/60 p-3 transition-colors hover:border-primary/50 hover:bg-accent/40"
+            >
+              <t.icon className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <span>
+                <span className="block text-sm font-medium">{t.title}</span>
+                <span className="block text-xs leading-relaxed text-muted-foreground">{t.text}</span>
+              </span>
+            </Link>
+          ))}
+        </CardContent>
+      </Card>
 
       <div className="grid gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-3">
@@ -245,7 +360,7 @@ export default async function SettingsPage({
         </CardContent>
       </Card>
 
-      <BackupPanel backups={backups} />
+      <BackupPanel backups={backups} settings={backupSettings} warnings={backupWarnings} />
 
       <Card className="border-dashed">
         <CardContent className="flex items-start gap-3 p-5 text-sm">
@@ -258,9 +373,11 @@ export default async function SettingsPage({
               mode back on. Restores and backup creation are written to the audit log.
             </p>
             <p className="flex items-center gap-1">
-              <Database className="h-3.5 w-3.5" /> Copy backups to a USB drive or another computer
-              regularly. The backups folder is inside the project folder and is not committed to
-              git.
+              <Database className="h-3.5 w-3.5" /> The backups folder is inside the project folder
+              and is not committed to git. Set a second folder above (USB drive or network folder)
+              so a copy survives if this PC is lost. For phone install and offline use on shop Wi-Fi,
+              follow <code>LAN_HTTPS.md</code> in the project folder (local HTTPS proxy script:{" "}
+              <code>scripts/https-proxy.mjs</code>).
             </p>
           </div>
         </CardContent>

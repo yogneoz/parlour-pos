@@ -44,6 +44,8 @@ export type ShopProfileInput = {
   phone?: string | null;
   panNo?: string | null;
   vatNo?: string | null;
+  vatEnabled?: boolean;
+  vatRatePercent?: number;
   actorId: string;
 };
 
@@ -54,17 +56,30 @@ export async function updateShopProfile(tx: Tx, input: ShopProfileInput) {
   const panNo = optionalText(input.panNo, "PAN No.", 30);
   const vatNo = optionalText(input.vatNo, "VAT No.", 30);
 
+  const existing = await tx.companyProfile.findUnique({ where: { id: 1 } });
+  const vatEnabled = input.vatEnabled ?? existing?.vatEnabled ?? false;
+  const rawRate = input.vatRatePercent ?? existing?.vatRatePercent ?? 13;
+  if (!Number.isInteger(rawRate) || rawRate < 0 || rawRate > 100) {
+    throw new Error("VAT rate must be a whole number between 1 and 100.");
+  }
+  if (vatEnabled) {
+    if (!vatNo) throw new Error("VAT No. is required when VAT billing is on.");
+    if (rawRate < 1 || rawRate > 100) {
+      throw new Error("VAT rate must be a whole number between 1 and 100.");
+    }
+  }
+
   const profile = await tx.companyProfile.upsert({
     where: { id: 1 },
-    update: { name, address, phone, panNo, vatNo },
-    create: { id: 1, name, address, phone, panNo, vatNo },
+    update: { name, address, phone, panNo, vatNo, vatEnabled, vatRatePercent: rawRate },
+    create: { id: 1, name, address, phone, panNo, vatNo, vatEnabled, vatRatePercent: rawRate },
   });
   await audit(tx, {
     userId: input.actorId,
     action: "COMPANY_UPDATE",
     entity: "CompanyProfile",
     entityId: "1",
-    details: `Shop profile updated: ${name}`,
+    details: `Shop profile updated: ${name}${vatEnabled ? `, VAT billing on at ${rawRate}%` : ", VAT billing off"}`,
   });
   return profile;
 }

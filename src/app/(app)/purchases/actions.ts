@@ -43,11 +43,20 @@ export async function createPurchaseAction(
       throw new Error("Add at least one purchase line.");
     }
     const lines = parsed.map((raw) => {
-      const l = raw as { itemId?: unknown; qtyMilli?: unknown; unitCostPaisa?: unknown };
+      const l = raw as {
+        itemId?: unknown;
+        qtyMilli?: unknown;
+        unitCostPaisa?: unknown;
+        batchNo?: unknown;
+        expiryDate?: unknown;
+      };
       return {
         itemId: String(l.itemId ?? ""),
         qtyMilli: Number(l.qtyMilli ?? 0),
         unitCostPaisa: Number(l.unitCostPaisa ?? 0),
+        batchNo: typeof l.batchNo === "string" && l.batchNo.trim() ? l.batchNo.trim() : null,
+        expiryDate:
+          typeof l.expiryDate === "string" && l.expiryDate.trim() ? l.expiryDate.trim() : null,
       };
     });
 
@@ -69,6 +78,7 @@ export async function createPurchaseAction(
   }
   revalidatePath("/purchases");
   revalidatePath("/inventory");
+  revalidatePath("/inventory/expiry");
   revalidatePath("/till");
   revalidatePath("/");
   redirect(`/purchases?created=${encodeURIComponent(purchaseNo)}`);
