@@ -69,3 +69,6 @@ disable users and reset PINs in Settings.
 - Credit and debit notes: done (admin-only Credit & Debit Notes screen posts balanced CREDIT_NOTE
   (CRN) and DEBIT_NOTE (DBN) vouchers for returns and adjustments with an optional customer or
   vendor party; notes do not change stock quantities)
+- Customer and vendor statements: done (`/statements/customers` and `/statements/vendors` show
+  opening balance, sub-ledger entries and closing balance from tagged Accounts Receivable /
+  Accounts Payable lines for a chosen period)

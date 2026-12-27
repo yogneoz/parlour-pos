@@ -15,6 +15,7 @@ import {
   LayoutDashboard,
   Package,
   Receipt,
+  ScrollText,
   Settings,
   ShoppingBag,
   Truck,
@@ -37,6 +38,7 @@ const SECTIONS: Array<{ title?: string; links: NavLink[] }> = [
       { href: "/pos", label: "POS Billing", icon: Receipt },
       { href: "/sales", label: "Sales & Receipts", icon: FileText },
       { href: "/dues", label: "Dues Collection", icon: HandCoins },
+      { href: "/statements/customers", label: "Customer Statement", icon: ScrollText },
     ],
   },
   {
@@ -44,6 +46,7 @@ const SECTIONS: Array<{ title?: string; links: NavLink[] }> = [
     links: [
       { href: "/purchases", label: "Purchase Entry", icon: ShoppingBag },
       { href: "/vendor-payments", label: "Vendor Payments", icon: Wallet },
+      { href: "/statements/vendors", label: "Vendor Statement", icon: ScrollText },
       { href: "/inventory", label: "Stock & Inventory", icon: ClipboardList },
     ],
   },

@@ -101,9 +101,11 @@ src/lib/manual-voucher-input.ts    parseManualVoucherForm helper for voucher ent
 src/lib/quantity.ts         quantities as integer milli-units (qty x 1000)
 src/lib/forms.ts            server-action form field parsers + ActionState
 src/lib/reports/            report document model, period, balances, builders, CSV + PDF writer
+src/lib/reports/party-statements.ts  customer and vendor statements from AR/AP party sub-ledger lines
 src/lib/backup-service.ts   SQLite VACUUM INTO backup, till-close auto backup + rotation, validation, restore with safety copy
 src/lib/backup-age.ts       pure backup age text + 24-hour stale flag for the dashboard
 src/components/reports/     period filter, report toolbar, print button, printable sheet
+src/components/statements/  party statement screen view
 src/components/voucher-entry-form.tsx  shared voucher entry form (journal, expense, credit/debit notes)
 src/proxy.ts                route guard (Next 16 proxy = old middleware)
 src/app/login/              PIN login page
@@ -121,6 +123,7 @@ src/app/(app)/vendor-payments/  vendor payables + payment vouchers
 src/app/(app)/inventory/    stock on hand at WAC + stock adjustments
 src/app/(app)/masters/      banks, customers, vendors, items (list + ?edit= form)
 src/app/(app)/reports/      report hub + /reports/[slug] viewer (all 9 reports)
+src/app/(app)/statements/   customer and vendor statement screens (opening, entries, closing)
 src/app/api/reports/        GET /api/reports/[slug]/export (CSV or PDF)
 src/app/(app)/settings/     Settings & Backup page (admin): shop profile, users, PIN forms, backups
 src/app/(app)/settings/audit/  Audit log viewer (admin, latest 200 entries, search)
@@ -139,6 +142,7 @@ scripts/verify-auto-backup.ts  checks for till-close backups, rotation and backu
 scripts/verify-till-ledger.ts  checks for till opening float / closing handover ledger vouchers (rolled back)
 scripts/verify-manual-voucher.ts  checks for manual journal/expense vouchers, optional party, validation and reversal (rolled back)
 scripts/verify-credit-debit-notes.ts  checks for credit/debit notes, optional party, validation and reversal (rolled back)
+scripts/verify-party-statements.ts  checks for customer/vendor statements, opening/closing balances and reversals (rolled back)
 ```
 
 ## 6. NFRS / NAS Chart of Accounts (seed)
@@ -334,6 +338,16 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
     other income, expenses, net profit, margins, average bill) matching the P&L; sales by BS
     day, payment mix from SalePayment, category split (service vs retail product revenue),
     top 10 items by revenue, and operating expense breakdown.
+- **Party statements:** `/statements/customers` and `/statements/vendors` (signed-in users)
+  show one party's statement for a BS fiscal year, all time or a custom AD range. Customer
+  entries are voucher lines on Accounts Receivable (1100) tagged to the customer; vendor
+  entries are lines on Accounts Payable (2000) tagged to the vendor. The sheet shows the
+  opening balance (tagged lines before the period), every period entry with debit, credit
+  and running balance, and the closing balance. Customer balance is debit-positive (due);
+  vendor balance is credit-positive (payable). The party picker defaults to the first party
+  with sub-ledger activity, and inactive parties with history stay selectable. Reversed
+  vouchers and their reversals are both listed and net to zero. The screens reuse
+  `ReportSheet` and the party-aware `PeriodFilter`.
 - **Export:** `/api/reports/[slug]/export?format=csv|pdf&fy|from|to[&accountId]` requires a
   signed-in user (401 text otherwise; `/api/` is exempt from the proxy redirect so route
   handlers return 401/403 themselves). CSV has a UTF-8 BOM and CRLF line endings. The PDF
@@ -515,6 +529,11 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   notes list with view/reverse links, shared `VoucherEntryForm` and
   `parseManualVoucherForm`, sidebar "Credit & Debit Notes" link, and
   `scripts/verify-credit-debit-notes.ts` (30 checks) in `npm run check`.
+- [x] **Customer and vendor statements** (done)
+  `/statements/customers` and `/statements/vendors` screens show opening balance, sub-ledger
+  entries with running balance and closing balance from AR 1100 / AP 2000 party-tagged lines
+  for a chosen period, with a party picker, sidebar links, and
+  `scripts/verify-party-statements.ts` (28 checks) in `npm run check`.
 
 ## 15. Change Log
 
@@ -589,3 +608,11 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   journal-only form. Added admin-only `/notes` page with `createNoteAction`, recent notes list
   and posted banner, sidebar "Credit & Debit Notes" link, `scripts/verify-credit-debit-notes.ts`
   (30 checks) in `npm run check`, and updated README and agent docs.
+- Customer and vendor statements: added `src/lib/reports/party-statements.ts`
+  (`buildCustomerStatement`, `buildVendorStatement`, `defaultStatementPartyId`) with opening
+  balance from tagged lines before the period, period entries with raw debit/credit and
+  running normal-side balance, and closing balance. Added `/statements/customers` and
+  `/statements/vendors` pages through the shared `PartyStatementView`, extended `PeriodFilter`
+  with an optional party picker and `basePath`, added sidebar links, and added
+  `scripts/verify-party-statements.ts` (28 checks) to `npm run check`; updated README and
+  agent docs.

@@ -6,22 +6,35 @@ import { Select } from "@/components/ui/select";
 import type { ReportPeriod } from "@/lib/reports/period";
 
 export type FilterAccount = { id: string; code: string; name: string };
+export type FilterParty = { id: string; name: string; inactive?: boolean };
 
 /**
  * GET form for the report period: BS fiscal year, all time, or a custom AD range.
- * For general ledger it also selects the account.
+ * For general ledger it also selects the account. Party statements pass basePath and
+ * a party list instead of a report slug.
  */
 export function PeriodFilter({
   slug,
+  basePath,
   period,
   accounts,
   accountId,
+  parties,
+  partyParam,
+  partyLabel,
+  partyId,
 }: {
-  slug: string;
+  slug?: string;
+  basePath?: string;
   period: ReportPeriod;
   accounts?: FilterAccount[];
   accountId?: string | null;
+  parties?: FilterParty[];
+  partyParam?: string;
+  partyLabel?: string;
+  partyId?: string | null;
 }) {
+  const action = basePath ?? `/reports/${slug ?? ""}`;
   const today = nepalToday();
   const years = recentFiscalYears(6, today);
   const currentFy = adToFiscalYear(today);
@@ -29,7 +42,21 @@ export function PeriodFilter({
   const fyValue = period.custom ? "custom" : period.isAllTime ? "all" : period.fiscalYear;
 
   return (
-    <form method="get" action={`/reports/${slug}`} className="flex flex-wrap items-end gap-3">
+    <form method="get" action={action} className="flex flex-wrap items-end gap-3">
+      {parties && parties.length > 0 && partyParam && (
+        <label className="flex flex-col gap-1">
+          <span className="text-xs font-medium text-muted-foreground">{partyLabel ?? "Party"}</span>
+          <Select name={partyParam} defaultValue={partyId ?? ""} className="h-9 w-64">
+            {parties.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+                {p.inactive ? " (inactive)" : ""}
+              </option>
+            ))}
+          </Select>
+        </label>
+      )}
+
       <label className="flex flex-col gap-1">
         <span className="text-xs font-medium text-muted-foreground">Period</span>
         <Select name="fy" defaultValue={fyValue} className="h-9 w-44">
@@ -80,7 +107,7 @@ export function PeriodFilter({
         Apply
       </Button>
       <Button asChild variant="ghost" size="sm" className="h-9">
-        <Link href={`/reports/${slug}`}>Reset</Link>
+        <Link href={action}>Reset</Link>
       </Button>
     </form>
   );
