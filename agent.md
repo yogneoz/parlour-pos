@@ -96,6 +96,7 @@ src/lib/sales.ts            payment mode labels; src/lib/stock.ts adjustment typ
 src/lib/sales-service.ts    createSale (POS billing, split payments, COGS, stock, till movement)
 src/lib/dues-service.ts     collectCustomerDue (Receipt voucher)
 src/lib/purchases-service.ts  createPurchase (WAC), payVendor, adjustStock
+src/lib/manual-voucher-service.ts  postManualVoucher: balanced JOURNAL / expense PAYMENT vouchers with optional party
 src/lib/quantity.ts         quantities as integer milli-units (qty x 1000)
 src/lib/forms.ts            server-action form field parsers + ActionState
 src/lib/reports/            report document model, period, balances, builders, CSV + PDF writer
@@ -106,6 +107,7 @@ src/proxy.ts                route guard (Next 16 proxy = old middleware)
 src/app/login/              PIN login page
 src/app/(app)/              protected shell: dashboard, chart of accounts, till
 src/app/(app)/till/         open till, cash in/out, close & reconcile
+src/app/(app)/journals/     admin manual journal & expense voucher entry + recent manual vouchers
 src/app/(app)/reversals/    Voucher Reversal list + voucher detail (admin only), reversal action
 src/app/(app)/pos/          POS terminal (items, cart, discount, customer, split payments)
 src/app/(app)/sales/        recent sales with receipt links
@@ -132,6 +134,7 @@ scripts/verify-reversal.ts  checks for voucher reversal side effects, guards and
 scripts/verify-security.ts  checks for shop profile, users, PINs, audit entries and login throttle (rolled back)
 scripts/verify-auto-backup.ts  checks for till-close backups, rotation and backup age helper (temp folder, audit cleanup)
 scripts/verify-till-ledger.ts  checks for till opening float / closing handover ledger vouchers (rolled back)
+scripts/verify-manual-voucher.ts  checks for manual journal/expense vouchers, optional party, validation and reversal (rolled back)
 ```
 
 ## 6. NFRS / NAS Chart of Accounts (seed)
@@ -273,6 +276,19 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   than stock on hand or service items.
 - **Inventory page:** stock on hand, average cost, stock value, low-stock alert against
   `reorderLevelMilli`, adjustment form   and recent adjustments.
+- **Manual journals and expenses:** `/journals` (admin only; cashiers are redirected to
+  `/?denied=1`). `postManualVoucher()` in `src/lib/manual-voucher-service.ts` posts two kinds:
+  `JOURNAL` (`JV-<bsYear>-NNNN`) for any balanced lines, and expense `PAYMENT`
+  (`PAY-<bsYear>-NNNN`) which needs at least one debit line on an EXPENSE or COGS account.
+  Every line has one account and either a debit or a credit amount; totals must be above zero
+  and equal, and each line amount/total must fit the paisa Int limit. Optional party: a
+  customer is tagged on the Accounts Receivable (1100) lines, a vendor on the Accounts
+  Payable (2000) lines; both must be active and the voucher must contain a matching control
+  account line. Cash in Till (1000) is not allowed here: till cash goes through the till
+  screen so the drawer and ledger stay matched. Each post writes a `VOUCHER_POST` audit row;
+  manual vouchers are reversible from `/reversals`. The screen has dynamic debit/credit lines,
+  live debit/credit/difference totals, an optional party picker, a success banner with a link
+  to view the voucher, and a latest-20 manual voucher list.
 - **Not included yet:** VAT/TDS calculation, credit/debit notes, purchase returns.
 
 ## 10. Phase 4 NFRS/NAS reports & backups
@@ -480,6 +496,13 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   close, till opening/handover/close vouchers are locked from reversal, and
   `scripts/verify-till-ledger.ts` covers validation, vouchers, legacy fallback, cash flow
   agreement and reversal locks (added to `npm run check`).
+- [x] **Manual journal and expense voucher screen** (done)
+  Admin-only `/journals` screen and `postManualVoucher()` service for balanced manual
+  `JOURNAL` (JV) and expense `PAYMENT` (PAY) vouchers with dynamic debit/credit lines, live
+  balance totals, optional customer/vendor party linked to AR 1100 / AP 2000 lines,
+  expense-account and Cash-in-Till guards, `VOUCHER_POST` audit, recent manual vouchers list
+  with links to view/reverse, sidebar link, and `scripts/verify-manual-voucher.ts` (40 checks)
+  in `npm run check`.
 
 ## 15. Change Log
 
@@ -538,3 +561,10 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   `reversal-service.ts` and the reversals list/detail pages lock all till vouchers;
   verify-phase2/3/4/reversal scripts updated; new `scripts/verify-till-ledger.ts` added to
   `npm run check`; README status updated.
+- Manual journal and expense voucher screen: added `src/lib/manual-voucher-service.ts`
+  (`postManualVoucher`, manual JOURNAL / expense PAYMENT rules, optional customer/vendor
+  party on AR/AP lines, Cash-in-Till guard, `VOUCHER_POST` audit), admin-only
+  `/journals` page with `createManualVoucherAction` and `JournalForm` (dynamic lines,
+  debit/credit totals and balance badge, party picker, recent manual voucher list, posted
+  banner), sidebar "Journal & Expense" link, `scripts/verify-manual-voucher.ts` added to
+  `npm run check`, and README status updated.

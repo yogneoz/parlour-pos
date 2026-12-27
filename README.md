@@ -63,3 +63,6 @@ disable users and reset PINs in Settings.
 - Till float and handover: done (the opening float is posted in the ledger from a chosen source
   account and the counted closing cash is handed over to a chosen account, so Cash in Till
   matches the cash drawer and the cash flow statement; till vouchers cannot be reversed)
+- Manual journals and expenses: done (admin-only Journal & Expense screen posts balanced
+  JOURNAL (JV) and expense PAYMENT (PAY) vouchers with an optional customer or vendor party;
+  Cash in Till entries still go through the till screen)
