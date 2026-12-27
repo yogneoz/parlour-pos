@@ -9,6 +9,7 @@ import {
   Database,
   FileBarChart,
   HandCoins,
+  HardDrive,
   Package,
   Receipt,
   Settings,
@@ -24,9 +25,13 @@ import {
   formatAdReadable,
   formatBsReadable,
   formatDualDate,
+  formatNepalDateTime,
   nepalToday,
 } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
+import { AUTO_BACKUP_KEEP, AUTO_BACKUP_PREFIX, listBackups } from "@/lib/backup-service";
+import { formatBackupAge } from "@/lib/backup-age";
+import { cn } from "@/lib/utils";
 import { ACCOUNT_CLASS_LABELS, ACCOUNT_CLASS_ORDER, type AccountClass } from "@/lib/coa";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -39,10 +44,15 @@ export default async function DashboardPage({
 }: {
   searchParams: Promise<{ denied?: string }>;
 }) {
-  await requireUser();
+  const user = await requireUser();
   const { denied } = await searchParams;
 
   await ensureWal();
+  const backups = listBackups();
+  const latestBackup = backups[0] ?? null;
+  const backupAge = latestBackup ? formatBackupAge(latestBackup.createdAt) : null;
+  const autoBackupCount = backups.filter((b) => b.name.startsWith(`${AUTO_BACKUP_PREFIX}-`)).length;
+  const backupNeedsAttention = !latestBackup || (backupAge?.stale ?? false);
   const today = nepalToday();
   const [company, accounts, journalMode, customerCount, vendorCount, itemCount, bankCount, openTill, todaySales] =
     await Promise.all([
@@ -145,6 +155,78 @@ export default async function DashboardPage({
           );
         })}
       </div>
+
+      <Card className={backupNeedsAttention ? "border-amber-300 bg-amber-50/40" : undefined}>
+        <CardContent className="flex flex-col gap-4 p-5 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex items-start gap-3">
+            <div
+              className={cn(
+                "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg",
+                backupNeedsAttention ? "bg-amber-100 text-amber-700" : "bg-accent text-primary",
+              )}
+            >
+              <Database className="h-5 w-5" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Database backup
+                </p>
+                {latestBackup ? (
+                  backupAge?.stale ? (
+                    <Badge variant="warning">Older than 1 day</Badge>
+                  ) : (
+                    <Badge variant="success">
+                      <CheckCircle2 className="mr-1 h-3 w-3" /> Recent
+                    </Badge>
+                  )
+                ) : (
+                  <Badge variant="warning">No backup yet</Badge>
+                )}
+              </div>
+              <p className="text-lg font-bold leading-tight">
+                {latestBackup && backupAge
+                  ? `Last backup: ${backupAge.text}`
+                  : "No backup has been made yet"}
+              </p>
+              {latestBackup ? (
+                <p className="text-xs text-muted-foreground">
+                  <span className="break-all font-mono">{latestBackup.name}</span> ·{" "}
+                  {formatNepalDateTime(latestBackup.createdAt)}
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Close a till to save a backup automatically, or create one in Settings.
+                </p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Automatic backups are saved when a till is closed. The newest {AUTO_BACKUP_KEEP}{" "}
+                automatic backups are kept
+                {autoBackupCount > 0 ? ` (${autoBackupCount} saved now)` : ""}.
+              </p>
+            </div>
+          </div>
+
+          <div className="max-w-md shrink-0 rounded-lg border border-dashed bg-card/70 p-4 text-xs leading-relaxed">
+            <p className="flex items-center gap-2 text-sm font-medium text-foreground">
+              <HardDrive className="h-4 w-4 text-primary" /> Copy backups off this PC
+            </p>
+            <p className="mt-1 text-muted-foreground">
+              Backups stay on this computer only. Copy the newest backup to a USB drive or another
+              computer often. If this PC is lost or broken, backups on its disk are lost too.
+            </p>
+            {user.role === "ADMIN" ? (
+              <Button asChild variant="outline" size="sm" className="mt-3">
+                <Link href="/settings">
+                  <Settings className="h-4 w-4" /> Open Settings &amp; Backup
+                </Link>
+              </Button>
+            ) : (
+              <p className="mt-2 text-muted-foreground">Ask an admin to copy backups to a USB drive.</p>
+            )}
+          </div>
+        </CardContent>
+      </Card>
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">

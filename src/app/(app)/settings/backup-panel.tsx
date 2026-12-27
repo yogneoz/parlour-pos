@@ -48,7 +48,9 @@ export function BackupPanel({ backups }: { backups: BackupRow[] }) {
           <CardTitle className="text-base">Create a backup</CardTitle>
           <CardDescription>
             Saves a complete copy of the SQLite database into the <code>backups</code> folder on
-            this computer. You can keep working while the backup runs.
+            this computer. You can keep working while the backup runs. A backup is also saved
+            automatically each time a till is closed; the newest 10 automatic backups
+            (<code>auto-close-*.db</code>) are kept, and manual backups are never removed.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -61,6 +63,11 @@ export function BackupPanel({ backups }: { backups: BackupRow[] }) {
             </span>
           </form>
           <FormError error={createState.error} />
+          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
+            Keep a copy off this PC. Backups stay on this computer only, so copy the newest backup
+            to a USB drive or another computer often. If this PC is lost or broken, backups on its
+            disk are lost too.
+          </p>
         </CardContent>
       </Card>
 

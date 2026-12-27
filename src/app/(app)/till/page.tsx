@@ -55,10 +55,13 @@ function differenceText(diff: number): string {
 export default async function TillPage({
   searchParams,
 }: {
-  searchParams: Promise<{ opened?: string; closed?: string; movement?: string }>;
+  searchParams: Promise<{ opened?: string; closed?: string; movement?: string; autoBackup?: string }>;
 }) {
   await requireUser();
-  const { opened, closed, movement } = await searchParams;
+  const { opened, closed, movement, autoBackup } = await searchParams;
+  const autoBackupName =
+    autoBackup && /^auto-close-[A-Za-z0-9-]+\.db$/.test(autoBackup) ? autoBackup : null;
+  const autoBackupFailed = autoBackup === "fail";
 
   const openSession = await prisma.tillSession.findFirst({
     where: { status: "OPEN" },
@@ -145,6 +148,32 @@ export default async function TillPage({
               {closedSession.closeVoucher
                 ? ` Voucher ${closedSession.closeVoucher.voucherNo} posted to Cash Over/Short.`
                 : " No over/short voucher was needed."}
+            </p>
+          </div>
+        </div>
+      )}
+      {closed && closedSession && autoBackupName && (
+        <div className="flex items-start gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-medium">
+              Automatic backup saved: <span className="font-mono text-xs">{autoBackupName}</span>
+            </p>
+            <p className="text-xs leading-relaxed">
+              It is in the backups folder on this computer. Copy it to a USB drive or another
+              computer to keep it safe.
+            </p>
+          </div>
+        </div>
+      )}
+      {closed && closedSession && autoBackupFailed && (
+        <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-medium">Automatic backup did not run.</p>
+            <p className="text-xs leading-relaxed">
+              The till is closed. Open Settings → Create backup now to make one by hand, or ask
+              an admin.
             </p>
           </div>
         </div>
@@ -272,7 +301,10 @@ export default async function TillPage({
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Close till &amp; reconcile</CardTitle>
-                <CardDescription>Count the drawer, record over/short, and lock the day.</CardDescription>
+                <CardDescription>
+                  Count the drawer, record over/short, and lock the day. An automatic backup is
+                  saved when the till closes.
+                </CardDescription>
               </CardHeader>
               <CardContent>
                 <CloseTillForm sessionId={openSession.id} expectedPaisa={expected} />

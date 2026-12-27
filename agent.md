@@ -58,7 +58,7 @@ npm run db:generate         # prisma generate
 npm run dev                 # dev server on http://0.0.0.0:3000
 npm run build               # production build
 npm run start               # production server on http://0.0.0.0:3000
-npm run check               # verification scripts for all phases, reversal + security (each rolls back its data)
+npm run check               # verification scripts for all phases, reversal, security + auto backups (each cleans up its data)
 npm run icons               # regenerate PWA PNG icons
 ```
 
@@ -99,7 +99,8 @@ src/lib/purchases-service.ts  createPurchase (WAC), payVendor, adjustStock
 src/lib/quantity.ts         quantities as integer milli-units (qty x 1000)
 src/lib/forms.ts            server-action form field parsers + ActionState
 src/lib/reports/            report document model, period, balances, builders, CSV + PDF writer
-src/lib/backup-service.ts   SQLite VACUUM INTO backup, validation, restore with safety copy
+src/lib/backup-service.ts   SQLite VACUUM INTO backup, till-close auto backup + rotation, validation, restore with safety copy
+src/lib/backup-age.ts       pure backup age text + 24-hour stale flag for the dashboard
 src/components/reports/     period filter, report toolbar, print button, printable sheet
 src/proxy.ts                route guard (Next 16 proxy = old middleware)
 src/app/login/              PIN login page
@@ -129,6 +130,7 @@ scripts/verify-phase3.ts    checks for Phase 3 posting, POS, dues, purchases, st
 scripts/verify-phase4.ts    checks for Phase 4 reports, CSV/PDF export and backups
 scripts/verify-reversal.ts  checks for voucher reversal side effects, guards and reports (rolled back)
 scripts/verify-security.ts  checks for shop profile, users, PINs, audit entries and login throttle (rolled back)
+scripts/verify-auto-backup.ts  checks for till-close backups, rotation and backup age helper (temp folder, audit cleanup)
 ```
 
 ## 6. NFRS / NAS Chart of Accounts (seed)
@@ -319,6 +321,22 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   the file handle briefly after disconnect. Uploads (max 50 MB)
   are stored in `backups/` as `uploaded-<timestamp>.db` and validated before restore;
   `next.config.ts` sets `experimental.serverActions.bodySizeLimit = "50mb"`.
+- **Automatic backups at till close:** `createAutoBackup()` in `src/lib/backup-service.ts`
+  runs in `closeTillAction` after the till-close transaction commits, outside the transaction,
+  so a backup failure never rolls back the close. It writes
+  `backups/auto-close-<nepal timestamp>.db` with `VACUUM INTO`, adds a `BACKUP_CREATE` audit
+  row whose details start with `Automatic backup at till close:`, then rotates automatic
+  backups only: the oldest `auto-close-*.db` files beyond `AUTO_BACKUP_KEEP` (10) are deleted
+  and a `BACKUP_ROTATE` audit row names them. Manual (`parlour-*`), restore safety
+  (`pre-restore-*`) and uploaded (`uploaded-*`) files are never removed. The till page shows
+  a green banner with the backup file name and a reminder to copy it off the PC, or an amber
+  warning (`autoBackup=fail`) when the backup did not run.
+- **Dashboard backup status:** the dashboard reads `listBackups()` and `formatBackupAge()`
+  and shows the newest backup file, its age ("just now", "5 minutes ago", "3 hours ago",
+  "2 days ago") with Nepal time, a Recent / Older than 1 day / No backup yet badge (stale
+  after 24 hours), the automatic keep count, and a "Copy backups off this PC" reminder card
+  (admins get a link to `/settings`; cashiers see a note to ask an admin). The Settings
+  backup panel repeats the USB copy reminder and explains the automatic rotation.
 - **Settings & Backup UI:** `/settings` is admin only (cashiers are redirected to
   `/?denied=1`). Create backup, list with Download and Restore (with confirm), and upload &
   restore. `/backups` is gitignored.
@@ -431,6 +449,12 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   PIN, admin PIN reset, dynamic login user list, wrong-PIN lockout (5 failures in 15 minutes
   block for 15 minutes, cleared by sign-in or PIN reset), audit log viewer with search, and
   `scripts/verify-security.ts` in `npm run check`.
+- [x] **Automatic backups at till close** (done)
+  `createAutoBackup` after each till close with rotation (newest 10 `auto-close-*.db` kept;
+  manual, safety and uploaded backups untouched), `BACKUP_CREATE`/`BACKUP_ROTATE` audit rows,
+  till page backup banner or failure warning, dashboard card with last-backup age, staleness
+  badge and off-PC copy reminder, settings backup panel reminder, `scripts/verify-auto-backup.ts`
+  in `npm run check`.
 
 ## 15. Change Log
 
@@ -474,3 +498,9 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   added to `npm run check`. Smoke test found and fixed a redirect loop for disabled users with
   an existing session: removed the proxy's `/login` → `/` redirect (the login page already
   redirects active users).
+- Automatic backups at till close: `createAutoBackup` + `pruneAutoBackups` in
+  `src/lib/backup-service.ts` (auto-close names, keep 10, rotation audit), `src/lib/backup-age.ts`,
+  `closeTillAction` runs the backup after commit and redirects with `autoBackup=<name>|fail`,
+  till page backup banner/warning, dashboard backup status card with age/badge/off-PC reminder
+  and admin link, settings backup panel notes, `scripts/verify-auto-backup.ts` added to
+  `npm run check`.

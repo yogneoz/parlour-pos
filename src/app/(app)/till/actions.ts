@@ -13,6 +13,7 @@ import {
   serializeDenoms,
 } from "@/lib/till";
 import { addTillMovement, closeTill, openTill } from "@/lib/till-service";
+import { createAutoBackup } from "@/lib/backup-service";
 
 export async function openTillAction(
   _prev: ActionState,
@@ -91,8 +92,20 @@ export async function closeTillAction(
   } catch (err) {
     return { error: friendlyError(err) };
   }
+  // The till is closed and committed. Now make the automatic backup outside the transaction.
+  let autoBackupParam = "fail";
+  try {
+    const auto = await createAutoBackup(user.id);
+    autoBackupParam = auto.backup.name;
+  } catch {
+    // Keep the till closed; the till page shows a warning banner when the backup fails.
+    autoBackupParam = "fail";
+  }
   revalidatePath("/till");
   revalidatePath("/");
   revalidatePath("/accounts");
-  redirect(`/till?closed=${encodeURIComponent(closedNo)}`);
+  revalidatePath("/settings");
+  redirect(
+    `/till?closed=${encodeURIComponent(closedNo)}&autoBackup=${encodeURIComponent(autoBackupParam)}`,
+  );
 }

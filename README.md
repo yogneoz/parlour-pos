@@ -10,6 +10,9 @@ retail shop in Nepal. Runs on one Windows PC over the shop Wi-Fi and installs as
 - Local username + PIN login (Admin, Cashier), wrong-PIN lockout. No cloud, no CDN, no
   third-party auth.
 
+Backups are saved automatically each time a till is closed. Copy the newest backup to a USB
+drive or another computer often: backups stay on this PC only.
+
 See [agent.md](agent.md) for the full architecture rules, phase plan and current status.
 
 ## Setup (first time)
@@ -54,3 +57,6 @@ disable users and reset PINs in Settings.
 - Admin security & shop settings: done (shop profile edit, add/disable/enable users, change own
   PIN, reset user PIN, block after 5 wrong PINs in 15 minutes for 15 minutes, audit log viewer
   with search)
+- Automatic backups: done (a backup is saved on every till close, the newest 10 automatic
+  backups are kept, the dashboard shows the last backup age and reminds you to copy backups
+  to a USB drive or another computer)

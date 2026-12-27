@@ -8,6 +8,11 @@ import { prisma } from "@/lib/db";
 
 export const BACKUP_DIR = path.join(process.cwd(), "backups");
 
+/** File-name prefix for the automatic backups made when a till is closed. */
+export const AUTO_BACKUP_PREFIX = "auto-close";
+/** Number of automatic till-close backups to keep; older ones are removed. */
+export const AUTO_BACKUP_KEEP = 10;
+
 const REQUIRED_TABLES = [
   "User",
   "CompanyProfile",
@@ -75,10 +80,10 @@ async function vacuumInto(dest: string): Promise<void> {
   await prisma.$executeRawUnsafe(`VACUUM INTO '${sqlPath(dest)}'`);
 }
 
-function uniqueName(prefix: string, stamp: string): string {
+function uniqueName(prefix: string, stamp: string, dir: string = BACKUP_DIR): string {
   let name = `${prefix}-${stamp}.db`;
   let counter = 1;
-  while (fs.existsSync(path.join(BACKUP_DIR, name))) {
+  while (fs.existsSync(path.join(dir, name))) {
     name = `${prefix}-${stamp}-${counter}.db`;
     counter += 1;
   }
@@ -124,6 +129,80 @@ export async function createBackup(userId?: string | null): Promise<BackupInfo> 
     },
   });
   return { name, sizeBytes: stat.size, createdAt: stat.mtime };
+}
+
+/**
+ * Delete the oldest automatic till-close backups beyond `keep`. Manual backups (parlour-*),
+ * restore safety copies (pre-restore-*) and uploads (uploaded-*) are never removed.
+ * Returns the file names that were removed.
+ */
+export function pruneAutoBackups(
+  keep: number = AUTO_BACKUP_KEEP,
+  dir: string = BACKUP_DIR,
+): string[] {
+  const keepCount = Math.max(1, Math.trunc(keep));
+  if (!fs.existsSync(dir)) return [];
+  const autoNames = fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isFile() &&
+        entry.name.startsWith(`${AUTO_BACKUP_PREFIX}-`) &&
+        entry.name.endsWith(".db"),
+    )
+    .map((entry) => entry.name)
+    // Fixed-width timestamps sort by name; newest first.
+    .sort((a, b) => b.localeCompare(a));
+  const removed: string[] = [];
+  for (const name of autoNames.slice(keepCount)) {
+    const full = path.join(dir, name);
+    try {
+      fs.unlinkSync(/*turbopackIgnore: true*/ full);
+      removed.push(name);
+    } catch {
+      // Keep the file when it is locked (for example on Windows); the next close tries again.
+    }
+  }
+  return removed;
+}
+
+/**
+ * Automatic backup saved after a till is closed. Creates auto-close-<nepal timestamp>.db,
+ * writes a BACKUP_CREATE audit row, then rotates older automatic backups (newest
+ * AUTO_BACKUP_KEEP are kept) and writes BACKUP_ROTATE when files are removed.
+ */
+export async function createAutoBackup(
+  userId?: string | null,
+  options: { dir?: string; keep?: number; now?: Date } = {},
+): Promise<{ backup: BackupInfo; removed: string[] }> {
+  const dir = options.dir ?? BACKUP_DIR;
+  fs.mkdirSync(dir, { recursive: true });
+  const name = uniqueName(AUTO_BACKUP_PREFIX, backupTimestamp(options.now), dir);
+  const dest = path.join(dir, name);
+  await vacuumInto(dest);
+  const stat = fs.statSync(dest);
+  await prisma.auditLog.create({
+    data: {
+      userId: userId ?? null,
+      action: "BACKUP_CREATE",
+      entity: "Database",
+      entityId: name,
+      details: `Automatic backup at till close: ${name} (${stat.size} bytes)`,
+    },
+  });
+  const removed = pruneAutoBackups(options.keep ?? AUTO_BACKUP_KEEP, dir);
+  if (removed.length > 0) {
+    await prisma.auditLog.create({
+      data: {
+        userId: userId ?? null,
+        action: "BACKUP_ROTATE",
+        entity: "Database",
+        entityId: name,
+        details: `Removed ${removed.length} old automatic backup${removed.length === 1 ? "" : "s"}: ${removed.join(", ")}`,
+      },
+    });
+  }
+  return { backup: { name, sizeBytes: stat.size, createdAt: stat.mtime }, removed };
 }
 
 /** Check that a file is a healthy SQLite database with the Parlour POS tables. */
