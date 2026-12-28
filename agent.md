@@ -24,7 +24,7 @@ parlour and retail shop in Nepal.
 | UI | Tailwind CSS v4, shadcn/ui style components (`src/components/ui`), lucide-react |
 | DB | SQLite via Prisma 6 (`prisma/parlour.db`), WAL mode |
 | Dates | `nepali-date-converter` wrapped by `src/lib/dates.ts` |
-| Auth | Local username + PIN, bcrypt hash, HMAC-signed httpOnly cookie |
+| Auth | Local username + PIN, optional password (bcrypt), passkey (WebAuthn ES256), HMAC-signed httpOnly session cookie |
 | PWA | `public/manifest.json`, `public/sw.js`, local icons |
 
 ## 3. Hard Rules (never break these)
@@ -65,7 +65,7 @@ npm run icons               # regenerate PWA PNG icons
 First-time setup on a new PC: copy `.env.example` to `.env`, set a random `AUTH_SECRET`,
 then run `npm install`, `npm run db:migrate`, `npm run db:seed`.
 
-Default logins (change these PINs in Settings → Change my PIN after first sign-in):
+Default logins (change these PINs in My Account after first sign-in):
 
 | User | PIN | Role |
 | --- | --- | --- |
@@ -88,6 +88,8 @@ src/lib/accounting/post.ts  postVoucher() (only write path), reverseVoucher(), v
 src/lib/reversal-service.ts reversePostedVoucher(): reversal ledger + stock / WAC / till side effects
 src/lib/security-service.ts shop profile edit, user create/disable/enable, own PIN change, PIN reset
 src/lib/auth/              password hash, session token, current user, login throttle, server actions
+src/lib/auth/webauthn.ts   local WebAuthn passkey verification (CBOR/COSE, ES256 DER, "none" attestation, challenge cookie)
+src/lib/passkey-client.ts  browser passkey sign-in and setup helpers
 src/lib/accounting/inventory.ts  qtyValuePaisa, nextWeightedAverage (WAC, integer BigInt math)
 src/lib/accounting/parties.ts    customer / vendor sub-ledger balance from AR / AP lines
 src/lib/till.ts             denominations, movement signs, expected cash formula
@@ -97,6 +99,11 @@ src/lib/sales-service.ts    createSale (POS billing, split payments, retail and 
 src/lib/service-consumables.ts  service-to-consumable link sync and audit
 src/lib/demo-data.ts        clearPracticeData / seedDemoData / resetDemoData for practice records
 src/lib/dues-service.ts     collectCustomerDue (Receipt voucher)
+src/lib/credit.ts           credit days, due date snapshot, overdue days
+src/lib/due-bills.ts        open bills with due dates and overdue days (FIFO settlement)
+src/lib/payments.ts         QR / wallet provider list, validation and labels
+src/lib/settlement-service.ts  recordSettlement: provider payout memo rows (SET-<year>-NNNN)
+src/lib/vat-return-service.ts  BS-month VAT figures, previous-month credit carry, draft/file lock
 src/lib/purchases-service.ts  createPurchase (WAC), payVendor, adjustStock
 src/lib/manual-voucher-service.ts  postManualVoucher: balanced JOURNAL / expense PAYMENT / CREDIT_NOTE / DEBIT_NOTE vouchers with optional party
 src/lib/manual-voucher-input.ts    parseManualVoucherForm helper for voucher entry server actions
@@ -123,7 +130,7 @@ src/components/statements/  party statement screen view
 src/components/voucher-entry-form.tsx  shared voucher entry form (journal, expense, credit/debit notes)
 src/components/sidebar-nav.tsx  grouped menu with search, expand/collapse, saved width, drag resize and mobile drawer
 src/proxy.ts                route guard (Next 16 proxy = old middleware)
-src/app/login/              PIN login page
+src/app/login/              PIN, password and passkey login page
 src/app/(app)/              protected shell: dashboard, chart of accounts, till
 src/app/(app)/till/         open till, cash in/out, close & reconcile
 src/app/(app)/journals/     admin manual journal & expense voucher entry + recent manual vouchers
@@ -132,7 +139,11 @@ src/app/(app)/reversals/    Voucher Reversal list + voucher detail (admin only),
 src/app/(app)/pos/          POS terminal (items, cart, discount, customer, split payments)
 src/app/(app)/sales/        recent sales with receipt links
 src/app/receipt/[id]/       printable receipt (80mm thermal or A4) outside the app shell
-src/app/(app)/dues/         customer outstanding dues + due collection
+src/app/(app)/dues/         customer outstanding dues + due collection + overdue bills
+src/app/(app)/account/      My Account: own PIN, password and passkeys
+src/app/(app)/masters/categories/  item categories
+src/app/(app)/settlements/  QR & wallet provider settlements (memo records)
+src/app/(app)/vat-returns/  monthly VAT return tracker (admin)
 src/app/(app)/purchases/    purchase bills list + new purchase entry
 src/app/(app)/vendor-payments/  vendor payables + payment vouchers
 src/app/(app)/inventory/    stock on hand at WAC + stock adjustments
@@ -140,6 +151,7 @@ src/app/(app)/masters/      banks, customers, vendors, items (list + ?edit= form
 src/app/(app)/reports/      report hub + /reports/[slug] viewer (all 9 reports)
 src/app/(app)/statements/   customer and vendor statement screens (opening, entries, closing)
 src/app/api/reports/        GET /api/reports/[slug]/export (CSV or PDF)
+src/app/api/auth/passkey/  passkey options/verify routes for login and registration
 src/app/(app)/settings/     Settings & Backup page (admin): shop profile (incl. VAT), users, PIN forms, backups, daily + second copy
 src/app/(app)/settings/audit/  Audit log viewer (admin, latest 200 entries, search)
 src/app/(app)/settings/setup/   Opening balances and CSV import (admin)
@@ -171,6 +183,7 @@ scripts/verify-credit-debit-notes.ts  checks for credit/debit notes, optional pa
 scripts/verify-party-statements.ts  checks for customer/vendor statements, opening/closing balances and reversals (rolled back)
 scripts/verify-followups.ts  checks for the follow-up pack: returns, VAT, wallet, staff/commission, stocktake/batches, opening/CSV, year-end lock, discount approval, backup daily + second copy, reports (rolled back, backup files cleaned)
 scripts/verify-consumables.ts  checks for base-unit consumables, service links, POS usage, cost posting, partial/full returns, reversals (rolled back)
+scripts/verify-features.ts  checks for credit due dates, categories in MIS, QR fees/settlements, VAT returns, password hashing, passkey verification (rolled back)
 ```
 
 ## 6. NFRS / NAS Chart of Accounts (seed)
@@ -494,12 +507,14 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   longer redirects `/login` to `/` when a cookie token is present: the login page itself
   redirects an active signed-in user, so a disabled user with an old valid token is sent by
   `requireUser()` to `/login` without a redirect loop.
-- **Wrong-PIN block:** `src/lib/auth/throttle.ts` counts `LOGIN_FAILED` audit rows per user.
-  Five failures inside 15 minutes block that user for 15 minutes (`getLoginBlock` reads the last
-  5 failures and the latest clearing event: a successful `LOGIN`, own `USER_PIN_CHANGE`, or a
-  `USER_PIN_RESET` whose `entityId` is the user). While blocked, the login action returns
-  `Too many wrong PINs. Try again in N minute(s).` and writes no new audit row. The helper
-  `loginBlockStatus()` is pure and covered by `scripts/verify-security.ts`.
+- **Wrong sign-in block:** `src/lib/auth/throttle.ts` counts `LOGIN_FAILED` audit rows per user
+  (PIN, password and passkey failures). Five failures inside 15 minutes block that user for 15
+  minutes (`getLoginBlock` reads the last 5 failures and the latest clearing event: a successful
+  `LOGIN`, own `USER_PIN_CHANGE`, or a `USER_PIN_RESET` whose `entityId` is the user). While
+  blocked, login and passkey sign-in return `Too many wrong sign-in attempts. Try again in N
+  minute(s).` and write no new audit row. A password try on an account with no password gives a
+  hint and writes no failure row. The helper `loginBlockStatus()` is pure and covered by
+  `scripts/verify-security.ts`.
 - **Audit log viewer:** `/settings/audit` (admin only) lists the latest 200 `AuditLog` rows
   newest first with Nepal time (`formatNepalDateTime` in `src/lib/dates.ts`), user, action,
   entity and details. `?q=` searches action, entity, details, user name and username.
@@ -624,6 +639,30 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   backup first. CLI: `npm run demo:reset` and `npm run demo:clear` (`scripts/demo.ts`), also
   with a safety backup first. Audit actions: `DEMO_CLEAR`, `DEMO_SEED`, `DEMO_RESET`.
   `scripts/verify-demo-reset.ts` (22 checks) is in `npm run check`.
+- [x] **Feature pack: credit terms, categories, price history, QR settlements, VAT tracker,
+  password & passkey login** (done)
+  Migration `feature_pack`. Customer/Vendor `creditDays`; due date snapshotted on credit sales
+  and credit purchases (`Sale.dueDate/dueBsDate`, `Purchase.dueDate/dueBsDate`); Dues page and
+  Aging report show overdue bills (`src/lib/credit.ts`, `src/lib/due-bills.ts`), and Aging
+  overdue days use the report as-of date. Item categories (`Category`, `/masters/categories`,
+  item form category select, Quick pick category filter, MIS sales by category with
+  Services/Retail products fallback). Item price history (`ItemPriceHistory`, written when sale
+  price or purchase cost changes, shown on the item edit page). QR provider, transaction id and
+  fee on bank payments (`SalePayment.provider/providerTxnId/feePaisa`; bank debited net, fee to
+  6050); `/settlements` page records provider settlements (`PaymentSettlement`,
+  `SET-<year>-NNNN`, memo only); its Use button fills the form from a day group and reloads when
+  that row is already in the URL; Clear resets the controlled fields and a save redirect remounts
+  the empty form. `/vat-returns` admin page (`VatReturn`, BS month key, live figures, draft
+  snapshot, filed lock with IRD acknowledgement number, credit carried forward from the previous
+  BS month only, with an amber warning when that month has no saved return or is still a draft).
+  Login supports PIN, password and passkey: `User.passwordHash` (bcrypt; raw spaces kept,
+  8-72 bytes), `PasskeyCredential`, local WebAuthn in `src/lib/auth/webauthn.ts` (ES256, DER
+  signatures, "none" attestation, trimmed CBOR decoder, HMAC challenge cookie), passkey routes
+  under `/api/auth/passkey/`, `/account` page for own PIN, password and passkeys. Password tries
+  on accounts without a password give a hint and do not count toward lockout. Settlements and
+  VAT use the shared date helpers (`parseAdDate`, `formatAdDate`, `nepalToday`).
+  `scripts/verify-features.ts` (71 checks) is in `npm run check`. Bumped `public/sw.js` cache to
+  v9.
 
 ## 15. Change Log
 
@@ -735,3 +774,31 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   confirm and automatic safety backup, audit rows `DEMO_CLEAR` / `DEMO_SEED` / `DEMO_RESET`,
   and `scripts/verify-demo-reset.ts` (22 checks) in `npm run check`; bumped `public/sw.js`
   cache to v5; docs updated.
+- POS layout refresh: Current bill card sits on the left at twice the width of the Quick pick
+  card on the right; mobile shows Quick pick first. The bill card holds the search bar; typing
+  shows a result list under the search field (SKU, name, barcode, category, unit, stock or
+  service badge, price and Select / Add), and Clear or Escape closes it. The separate Quick
+  pick card holds the All/Services/Products tabs and item cards. Clicking a result or card
+  adds it to the bill; a search result also clears the search. Below the lines, the bill has a
+  compact two-column block: Customer and **Bill remarks (optional)** on the left (remarks save to
+  `Sale.notes`) and a small totals box on the right (Subtotal, highlighted Bill discount input,
+  VAT rows when on, Total, staff commission). Payment sits in its own compact box with the
+  Complete Sale button. Bumped `public/sw.js` cache to v8.
+- Feature pack: migration `feature_pack` (credit terms and due dates on credit sales and
+  purchases, `Category` and `Item.categoryId`, `ItemPriceHistory`, `SalePayment` provider /
+  transaction / fee fields, `PaymentSettlement`, `VatReturn`, `User.passwordHash`,
+  `PasskeyCredential`). Added due-bill helper and Aging overdue bills, Dues page due date and
+  status, `/masters/categories`, item category select and POS Quick pick category filter, MIS
+  sales by category, item price history, QR provider and fee posting at POS, `/settlements`
+  memo records, `/vat-returns` admin tracker, password and passkey login (`src/lib/auth/
+  webauthn.ts`, `/api/auth/passkey/*`, `/account`), `scripts/verify-features.ts` in
+  `npm run check`; bumped `public/sw.js` cache to v9; docs updated.
+- Feature pack review fixes: passwords are read raw on save (spaces kept); password tries on
+  accounts with no password give a hint and write no failure row; lockout text is generic for
+  PIN, password and passkey. Settlement Use button fills the form, reloads when the row is
+  already in the URL, Clear resets controlled fields and a save remounts the empty form. VAT
+  credit brought forward comes only from the previous BS month with a draft/missing warning;
+  Aging overdue days use the as-of date; shared date helpers replace local date code; dues row
+  keys include the party; WebAuthn trimmed (DER-only signatures, small CBOR subset, shared
+  cookie helper, unused fields removed); dead helpers and unused `OpenBill` fields removed.
+  `scripts/verify-features.ts` has 71 checks.

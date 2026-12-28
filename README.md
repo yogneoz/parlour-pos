@@ -7,8 +7,9 @@ retail shop in Nepal. Runs on one Windows PC over the shop Wi-Fi and installs as
 - SQLite through Prisma, WAL mode, database file at `prisma/parlour.db`
 - Dual AD / BS dates with Nepali fiscal year (Shrawan 1 – Ashadh end)
 - Money stored as integer paisa
-- Local username + PIN login (Admin, Cashier), wrong-PIN lockout. No cloud, no CDN, no
-  third-party auth.
+- Local sign-in with PIN, optional password and passkeys (Admin, Cashier), lockout after 5
+  wrong tries. Passkeys need HTTPS or localhost (see [LAN_HTTPS.md](LAN_HTTPS.md)). No cloud,
+  no CDN, no third-party auth.
 
 Backups are saved automatically each time a till is closed, once a day when the app is opened,
 and on demand. Set a second-copy folder (USB drive or network folder) in Settings → Backups so
@@ -46,8 +47,8 @@ To install the app on phones and other devices, serve it over HTTPS with the inc
 | `admin` | `1234` | Admin |
 | `cashier` | `1111` | Cashier |
 
-Change these PINs in **Settings → Change my PIN** after first sign-in. Admin can add or
-disable users and reset PINs in Settings.
+Change these PINs in **My Account** after first sign-in. You can also set a password and add
+passkeys there. Admin can add or disable users and reset PINs in Settings.
 
 ## Practice / demo data
 
@@ -73,8 +74,8 @@ tills, vouchers and audit history.
 - Voucher reversal: done (admin-only screen to reverse posted vouchers; stock, average cost and
   till entries are corrected; original and reversal vouchers both stay in reports and net to zero)
 - Admin security & shop settings: done (shop profile edit, add/disable/enable users, change own
-  PIN, reset user PIN, block after 5 wrong PINs in 15 minutes for 15 minutes, audit log viewer
-  with search)
+  PIN, reset user PIN, block after 5 wrong sign-in attempts in 15 minutes for 15 minutes, audit
+  log viewer with search)
 - Automatic backups: done (a backup is saved on every till close, the newest 10 automatic
   backups are kept, the dashboard shows the last backup age and reminds you to copy backups
   to a USB drive or another computer)
@@ -120,3 +121,18 @@ tills, vouchers and audit history.
 - Practice / demo data reset: done (Settings → Practice / demo data has Reset demo data and
   Clear practice data buttons, each with confirm and a safety backup first; CLI commands
   `npm run demo:reset` and `npm run demo:clear`)
+- Feature pack: done
+  - Credit terms: customers and vendors can have credit days; credit bills save a due date,
+    and `/dues` plus the Aging report show overdue bills with days overdue
+  - Item categories: `/masters/categories` with a category on each item, a category filter in
+    POS Quick pick, and MIS sales by category
+  - Item price history: sale price and purchase cost changes are saved and shown on the item
+    edit page
+  - QR / wallet fees and settlements: bank payments can carry a provider, transaction id and
+    fee (bank debited net, fee to Bank Charges); `/settlements` records provider payouts as
+    memo entries and fills the form from a day group
+  - Monthly VAT returns: `/vat-returns` (admin) shows live BS-month figures, saves a draft
+    snapshot, locks a filed return with its IRD acknowledgement number, and carries credit
+    forward from the previous BS month only with a warning when that month is missing or draft
+  - Password and passkey login: each user can set a password and add passkeys (WebAuthn) in
+    `/account`; login accepts PIN, password or passkey with the same lockout
