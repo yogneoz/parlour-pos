@@ -22,6 +22,7 @@ export type SaleReturnLineView = {
   unitPricePaisa: number;
   lineTotalPaisa: number;
   discountPaisa: number;
+  consumables: Array<{ itemName: string; unit: string; qtyMilli: number; costPaisa: number }>;
 };
 
 export function SalesReturnForm({
@@ -43,7 +44,8 @@ export function SalesReturnForm({
         <CardDescription>
           {sale.customerName ?? "Walk-in customer"} · {sale.bsDate} BS · bill total{" "}
           {formatNPR(sale.totalPaisa)}. Enter the quantity you are taking back. Products go back
-          into stock at their original cost; the refund is posted as a Sales Return voucher.
+          into stock at their original cost. Returning a service also restores its share of the
+          consumables recorded on the bill. The refund is posted as a Sales Return voucher.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -69,6 +71,14 @@ export function SalesReturnForm({
                         {l.kind === "SERVICE" ? "Service" : "Product"}
                         {l.discountPaisa > 0 ? ` · line discount ${formatNPR(l.discountPaisa)}` : ""}
                       </span>
+                      {l.consumables.length > 0 && (
+                        <span className="block text-xs text-muted-foreground">
+                          Consumables recorded:{" "}
+                          {l.consumables
+                            .map((c) => `${formatQtyFromMilli(c.qtyMilli)} ${c.unit} ${c.itemName}`)
+                            .join(", ")}
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-2 text-right text-xs">
                       {formatQtyFromMilli(l.qtyMilli)} {l.unit}

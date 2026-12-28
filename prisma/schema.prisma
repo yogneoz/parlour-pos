@@ -263,6 +263,10 @@ model Item {
   purchaseReturnLines PurchaseReturnLine[]
   batches          ItemBatch[]
   stocktakeLines   StocktakeLine[]
+  serviceConsumables     ServiceConsumable[]     @relation("ServiceConsumableService")
+  consumableLinks        ServiceConsumable[]     @relation("ServiceConsumableConsumable")
+  saleConsumables        SaleConsumable[]
+  salesReturnConsumables SalesReturnConsumable[]
 
   @@index([kind])
   @@index([name])
@@ -361,6 +365,7 @@ model Sale {
   items       SaleItem[]
   payments    SalePayment[]
   salesReturns SalesReturn[]
+  consumables SaleConsumable[]
 
   @@index([adDate])
   @@index([bsFiscalYear])
@@ -390,10 +395,50 @@ model SaleItem {
   item Item @relation(fields: [itemId], references: [id])
   staff Staff? @relation(fields: [staffId], references: [id])
   salesReturnLines SalesReturnLine[]
+  consumables SaleConsumable[]
 
   @@index([saleId])
   @@index([itemId])
   @@index([staffId])
+}
+
+// Default consumables linked to a service. The actual used quantity is entered on the POS bill.
+model ServiceConsumable {
+  id               String   @id @default(cuid())
+  serviceItemId    String
+  consumableItemId String
+  defaultQtyMilli  Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  serviceItem    Item @relation("ServiceConsumableService", fields: [serviceItemId], references: [id])
+  consumableItem Item @relation("ServiceConsumableConsumable", fields: [consumableItemId], references: [id])
+
+  @@unique([serviceItemId, consumableItemId])
+  @@index([consumableItemId])
+}
+
+// Actual consumable usage recorded against a service line on a sale.
+model SaleConsumable {
+  id            String   @id @default(cuid())
+  saleId        String
+  saleItemId    String
+  itemId        String
+  itemName      String
+  unit          String
+  qtyMilli      Int
+  unitCostPaisa Int
+  costPaisa     Int
+  createdAt     DateTime @default(now())
+
+  sale       Sale       @relation(fields: [saleId], references: [id])
+  saleItem   SaleItem   @relation(fields: [saleItemId], references: [id])
+  item       Item       @relation(fields: [itemId], references: [id])
+  returnLines SalesReturnConsumable[]
+
+  @@index([saleId])
+  @@index([saleItemId])
+  @@index([itemId])
 }
 
 model SalePayment {
@@ -565,10 +610,33 @@ model SalesReturn {
   voucher     Voucher      @relation(fields: [voucherId], references: [id])
   createdBy   User         @relation(fields: [createdById], references: [id])
   lines       SalesReturnLine[]
+  restoredConsumables SalesReturnConsumable[]
 
   @@index([saleId])
   @@index([customerId])
   @@index([adDate])
+}
+
+// Consumable usage restored by a sales return, linked to the original sale usage row.
+model SalesReturnConsumable {
+  id               String   @id @default(cuid())
+  salesReturnId    String
+  saleConsumableId String
+  itemId           String
+  itemName         String
+  unit             String
+  qtyMilli         Int
+  unitCostPaisa    Int
+  costPaisa        Int
+  createdAt        DateTime @default(now())
+
+  salesReturn    SalesReturn    @relation(fields: [salesReturnId], references: [id])
+  saleConsumable SaleConsumable @relation(fields: [saleConsumableId], references: [id])
+  item           Item           @relation(fields: [itemId], references: [id])
+
+  @@index([salesReturnId])
+  @@index([saleConsumableId])
+  @@index([itemId])
 }
 
 model SalesReturnLine {

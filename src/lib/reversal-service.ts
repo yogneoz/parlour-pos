@@ -44,10 +44,10 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
       openingTillSession: true,
       handoverTillSession: true,
       fiscalYearClose: { select: { fiscalYear: true } },
-      sale: { include: { items: true, payments: true } },
+      sale: { include: { items: true, payments: true, consumables: true } },
       purchase: { include: { lines: true } },
       stockAdjustment: true,
-      salesReturn: { include: { lines: true } },
+      salesReturn: { include: { lines: true, restoredConsumables: true } },
       purchaseReturn: { include: { lines: true } },
       walletTransaction: true,
     },
@@ -83,12 +83,34 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
   // ---- Stock side effects (all validated before anything is written) ----
 
   // Sale: retail products go back into stock at their current average cost.
+  // Consumables used by services go back at their recorded cost (weighted average updated).
   if (original.sale) {
     for (const item of original.sale.items) {
       if (item.kind !== "RETAIL_PRODUCT") continue;
       await tx.item.update({
         where: { id: item.itemId },
         data: { stockQtyMilli: { increment: item.qtyMilli } },
+      });
+    }
+    const consumableEffects = new Map<string, { qtyMilli: number; valuePaisa: number }>();
+    for (const c of original.sale.consumables) {
+      const cur = consumableEffects.get(c.itemId) ?? { qtyMilli: 0, valuePaisa: 0 };
+      cur.qtyMilli += c.qtyMilli;
+      cur.valuePaisa += c.costPaisa;
+      consumableEffects.set(c.itemId, cur);
+    }
+    for (const [itemId, effect] of consumableEffects) {
+      const fresh = await tx.item.findUnique({ where: { id: itemId } });
+      if (!fresh) throw new Error("A consumable used in this sale no longer exists.");
+      const next = nextWeightedAverage({
+        stockQtyMilli: fresh.stockQtyMilli,
+        avgCostPaisa: fresh.avgCostPaisa,
+        inQtyMilli: effect.qtyMilli,
+        inValuePaisa: effect.valuePaisa,
+      });
+      await tx.item.update({
+        where: { id: itemId },
+        data: { stockQtyMilli: next.stockQtyMilli, avgCostPaisa: next.avgCostPaisa },
       });
     }
   }
@@ -144,7 +166,8 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
     });
   }
 
-  // Sales return: remove the restocked products at the cost they were put back with.
+  // Sales return: remove the restocked products and restored consumables at the cost they
+  // were put back with.
   if (original.salesReturn) {
     const effects = new Map<string, { qtyMilli: number; valuePaisa: number }>();
     for (const line of original.salesReturn.lines) {
@@ -153,6 +176,13 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
       cur.qtyMilli += line.restockQtyMilli;
       cur.valuePaisa += line.restockCostPaisa;
       effects.set(line.itemId, cur);
+    }
+    for (const restored of original.salesReturn.restoredConsumables) {
+      if (restored.qtyMilli <= 0) continue;
+      const cur = effects.get(restored.itemId) ?? { qtyMilli: 0, valuePaisa: 0 };
+      cur.qtyMilli += restored.qtyMilli;
+      cur.valuePaisa += restored.costPaisa;
+      effects.set(restored.itemId, cur);
     }
     const updates: Array<{ id: string; stockQtyMilli: number; avgCostPaisa: number }> = [];
     for (const [itemId, effect] of effects) {

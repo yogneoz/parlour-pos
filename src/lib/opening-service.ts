@@ -2,6 +2,7 @@
 // balanced OPENING voucher (prefix OPN). The other side goes to Owner's Capital (3000).
 
 import { CODES } from "@/lib/coa";
+import { BASE_UNIT_ERROR, isBaseUnit } from "@/lib/items";
 import { dualDate, nepalToday } from "@/lib/dates";
 import { formatNPR, MAX_PAISA } from "@/lib/money";
 import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/post";
@@ -89,6 +90,9 @@ export async function postOpeningBalances(tx: Tx, input: OpeningBalanceInput) {
     if (!item) throw new Error("An opening stock item no longer exists.");
     if (item.kind !== "RETAIL_PRODUCT" && item.kind !== "SALON_CONSUMABLE") {
       throw new Error(`${item.name} is a service. Services do not keep stock.`);
+    }
+    if (item.kind === "SALON_CONSUMABLE" && !isBaseUnit(item.unit)) {
+      throw new Error(`${item.name}: ${BASE_UNIT_ERROR}`);
     }
     if (!Number.isInteger(s.qtyMilli) || s.qtyMilli <= 0) {
       throw new Error(`Enter an opening quantity greater than zero for ${item.name}.`);

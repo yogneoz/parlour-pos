@@ -28,6 +28,7 @@ export async function checkoutAction(
         qtyMilli?: unknown;
         lineDiscountPaisa?: unknown;
         staffId?: unknown;
+        consumables?: Array<{ itemId?: unknown; qtyMilli?: unknown }>;
       }>;
       customerId?: unknown;
       discountPaisa?: unknown;
@@ -45,6 +46,12 @@ export async function checkoutAction(
       qtyMilli: Number(l.qtyMilli ?? 0),
       lineDiscountPaisa: Number(l.lineDiscountPaisa ?? 0),
       staffId: typeof l.staffId === "string" && l.staffId ? l.staffId : null,
+      consumables: Array.isArray(l.consumables)
+        ? l.consumables.map((c) => ({
+            itemId: String(c?.itemId ?? ""),
+            qtyMilli: Number(c?.qtyMilli ?? 0),
+          }))
+        : [],
     }));
     const payments: SalePaymentInput[] = p.payments.map((pay) => ({
       mode: String(pay.mode ?? "") as SalePaymentInput["mode"],

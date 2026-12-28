@@ -6,7 +6,14 @@ import { prisma } from "@/lib/db";
 import { formatDualDate, nepalToday } from "@/lib/dates";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import type { PosBank, PosCustomer, PosItem, PosStaff } from "@/lib/pos-types";
+import type {
+  PosBank,
+  PosConsumable,
+  PosConsumableDefault,
+  PosCustomer,
+  PosItem,
+  PosStaff,
+} from "@/lib/pos-types";
 import { PosTerminal } from "./pos-terminal";
 
 export const metadata: Metadata = { title: "POS Billing" };
@@ -14,8 +21,17 @@ export const metadata: Metadata = { title: "POS Billing" };
 export default async function PosPage() {
   const user = await requireUser();
 
-  const [openTill, itemRows, customerRows, bankRows, staffRows, walletRows, company] =
-    await Promise.all([
+  const [
+    openTill,
+    itemRows,
+    consumableRows,
+    serviceLinkRows,
+    customerRows,
+    bankRows,
+    staffRows,
+    walletRows,
+    company,
+  ] = await Promise.all([
       prisma.tillSession.findFirst({ where: { status: "OPEN" }, select: { sessionNo: true } }),
       prisma.item.findMany({
         where: { active: true, kind: { in: ["SERVICE", "RETAIL_PRODUCT"] } },
@@ -30,6 +46,19 @@ export default async function PosPage() {
           sku: true,
           barcode: true,
         },
+      }),
+      prisma.item.findMany({
+        where: { active: true, kind: "SALON_CONSUMABLE" },
+        orderBy: { name: "asc" },
+        select: { id: true, name: true, unit: true, stockQtyMilli: true },
+      }),
+      prisma.serviceConsumable.findMany({
+        where: {
+          serviceItem: { active: true, kind: "SERVICE" },
+          consumableItem: { active: true, kind: "SALON_CONSUMABLE" },
+        },
+        orderBy: [{ createdAt: "asc" }],
+        select: { serviceItemId: true, consumableItemId: true, defaultQtyMilli: true },
       }),
       prisma.customer.findMany({
         where: { active: true },
@@ -53,10 +82,21 @@ export default async function PosPage() {
       }),
     ]);
 
-  const items: PosItem[] = itemRows.map((i) => ({
-    ...i,
-    kind: i.kind === "RETAIL_PRODUCT" ? "RETAIL_PRODUCT" : "SERVICE",
-  }));
+  const consumables: PosConsumable[] = consumableRows;
+  const linksByService = new Map<string, PosConsumableDefault[]>();
+  for (const link of serviceLinkRows) {
+    const list = linksByService.get(link.serviceItemId) ?? [];
+    list.push({ consumableItemId: link.consumableItemId, defaultQtyMilli: link.defaultQtyMilli });
+    linksByService.set(link.serviceItemId, list);
+  }
+  const items: PosItem[] = itemRows.map((i) => {
+    const kind = i.kind === "RETAIL_PRODUCT" ? "RETAIL_PRODUCT" : "SERVICE";
+    return {
+      ...i,
+      kind,
+      consumables: kind === "SERVICE" ? (linksByService.get(i.id) ?? []) : [],
+    };
+  });
   const walletByCustomer = new Map(walletRows.map((w) => [w.customerId, w.balancePaisa]));
   const customers: PosCustomer[] = customerRows.map((c) => ({
     ...c,
@@ -128,6 +168,7 @@ export default async function PosPage() {
         <PosTerminal
           tillSessionNo={openTill.sessionNo}
           items={items}
+          consumables={consumables}
           customers={customers}
           banks={banks}
           staff={staff}

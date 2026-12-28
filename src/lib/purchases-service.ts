@@ -10,6 +10,7 @@ import { partyBalancePaisa } from "@/lib/accounting/parties";
 import { nextWeightedAverage, qtyValuePaisa } from "@/lib/accounting/inventory";
 import type { VoucherLineInput } from "@/lib/accounting/voucher";
 import { ADJUSTMENT_TYPE_LABELS, isAdjustmentType } from "@/lib/stock";
+import { BASE_UNIT_ERROR, isBaseUnit } from "@/lib/items";
 import { vatForTaxable } from "@/lib/tax";
 import { consumeBatchesFifo, createBatch } from "@/lib/batches";
 
@@ -87,6 +88,9 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
     if (!item) throw new Error("A purchase line refers to an item that no longer exists.");
     if (item.kind !== "RETAIL_PRODUCT" && item.kind !== "SALON_CONSUMABLE") {
       throw new Error(`${item.name} is a service. Only products and salon consumables are purchased into stock.`);
+    }
+    if (item.kind === "SALON_CONSUMABLE" && !isBaseUnit(item.unit)) {
+      throw new Error(`${item.name}: ${BASE_UNIT_ERROR}`);
     }
     if (!Number.isInteger(line.qtyMilli) || line.qtyMilli <= 0) {
       throw new Error(`Enter a quantity greater than zero for ${item.name}.`);

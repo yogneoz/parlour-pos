@@ -40,7 +40,10 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
 
   const sale = await tx.sale.findUnique({
     where: { id: saleId },
-    include: { items: true, voucher: { select: { voucherNo: true, status: true } } },
+    include: {
+      items: { include: { consumables: true } },
+      voucher: { select: { voucherNo: true, status: true } },
+    },
   });
   if (!sale) throw new Error("Sale not found.");
   if (sale.voucher.status === "REVERSED") {
@@ -50,9 +53,11 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
   // Previous returns of this sale define how much can still be returned.
   const priorReturns = await tx.salesReturn.findMany({
     where: { saleId, voucher: { status: { not: "REVERSED" } } },
-    include: { lines: true },
+    include: { lines: true, restoredConsumables: true },
   });
   const priorQtyBySaleItem = new Map<string, number>();
+  const priorConsumableQty = new Map<string, number>();
+  const priorConsumableCost = new Map<string, number>();
   let priorGross = 0;
   let priorDiscount = 0;
   let priorVat = 0;
@@ -64,6 +69,10 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
     priorTotal += r.totalPaisa;
     for (const l of r.lines) {
       priorQtyBySaleItem.set(l.saleItemId, (priorQtyBySaleItem.get(l.saleItemId) ?? 0) + l.qtyMilli);
+    }
+    for (const c of r.restoredConsumables) {
+      priorConsumableQty.set(c.saleConsumableId, (priorConsumableQty.get(c.saleConsumableId) ?? 0) + c.qtyMilli);
+      priorConsumableCost.set(c.saleConsumableId, (priorConsumableCost.get(c.saleConsumableId) ?? 0) + c.costPaisa);
     }
   }
 
@@ -137,6 +146,13 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
     restockCostPaisa: number;
   };
   const drafts: LineDraft[] = [];
+  type ConsumableDraft = {
+    saleConsumable: (typeof sale.items)[number]["consumables"][number];
+    qtyMilli: number;
+    unitCostPaisa: number;
+    costPaisa: number;
+  };
+  const consumableDrafts: ConsumableDraft[] = [];
   let lineDiscountBeforeBillSum = 0;
   for (const [saleItemId, qtyMilli] of currentQtyBySaleItem) {
     const item = saleItems.get(saleItemId)!;
@@ -167,6 +183,28 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
       unitCostPaisa: unitCost,
       restockCostPaisa: restockQty > 0 ? qtyValuePaisa(restockQty, unitCost) : 0,
     });
+    // Restore the same share of recorded consumable usage as the returned service quantity.
+    for (const c of item.consumables) {
+      const priorQtyC = priorConsumableQty.get(c.id) ?? 0;
+      const priorCostC = priorConsumableCost.get(c.id) ?? 0;
+      const cumQtyC =
+        cumQty === item.qtyMilli
+          ? c.qtyMilli
+          : allocateProportional(c.qtyMilli, cumQty, item.qtyMilli);
+      const restoredQty = cumQtyC - priorQtyC;
+      if (restoredQty <= 0) continue;
+      const cumCostC =
+        cumQty === item.qtyMilli
+          ? c.costPaisa
+          : allocateProportional(c.costPaisa, cumQty, item.qtyMilli);
+      const restoredCost = Math.max(0, cumCostC - priorCostC);
+      consumableDrafts.push({
+        saleConsumable: c,
+        qtyMilli: Math.min(restoredQty, c.qtyMilli - priorQtyC),
+        unitCostPaisa: c.unitCostPaisa,
+        costPaisa: restoredCost,
+      });
+    }
     lineDiscountBeforeBillSum += lineDisc;
   }
 
@@ -274,6 +312,12 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
     .filter((d) => d.saleItem.kind === "RETAIL_PRODUCT")
     .reduce((s, d) => s + d.grossPaisa, 0);
   const restockCostTotal = drafts.reduce((s, d) => s + d.restockCostPaisa, 0);
+  const consumablesRestoreCostTotal = consumableDrafts.reduce((s, c) => s + c.costPaisa, 0);
+  if (consumablesRestoreCostTotal > MAX_PAISA) throw new Error("Consumable return value is too large.");
+  const invConsumablesId =
+    consumablesRestoreCostTotal > 0 ? await accountIdByCode(tx, CODES.INVENTORY_CONSUMABLES) : null;
+  const cogsConsumablesId =
+    consumablesRestoreCostTotal > 0 ? await accountIdByCode(tx, CODES.COGS_CONSUMABLES) : null;
 
   const lines: VoucherLineInput[] = [];
   if (serviceReturned > 0) lines.push({ accountId: serviceRevId, debitPaisa: serviceReturned, creditPaisa: 0 });
@@ -299,6 +343,10 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
     lines.push({ accountId: invRetailId, debitPaisa: restockCostTotal, creditPaisa: 0 });
     lines.push({ accountId: cogsId, debitPaisa: 0, creditPaisa: restockCostTotal });
   }
+  if (consumablesRestoreCostTotal > 0 && invConsumablesId && cogsConsumablesId) {
+    lines.push({ accountId: invConsumablesId, debitPaisa: consumablesRestoreCostTotal, creditPaisa: 0 });
+    lines.push({ accountId: cogsConsumablesId, debitPaisa: 0, creditPaisa: consumablesRestoreCostTotal });
+  }
 
   const voucher = await postVoucher(tx, {
     type: "SALES_RETURN",
@@ -320,7 +368,7 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
       discountPaisa: refundDiscount,
       vatPaisa: refundVat,
       totalPaisa: refundTotal,
-      restockCostPaisa: restockCostTotal,
+      restockCostPaisa: restockCostTotal + consumablesRestoreCostTotal,
       refundMode,
       bankAccountId: bank?.id ?? null,
       voucherId: voucher.id,
@@ -344,11 +392,22 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
           restockCostPaisa: d.restockCostPaisa,
         })),
       },
+      restoredConsumables: {
+        create: consumableDrafts.map((c) => ({
+          saleConsumableId: c.saleConsumable.id,
+          itemId: c.saleConsumable.itemId,
+          itemName: c.saleConsumable.itemName,
+          unit: c.saleConsumable.unit,
+          qtyMilli: c.qtyMilli,
+          unitCostPaisa: c.unitCostPaisa,
+          costPaisa: c.costPaisa,
+        })),
+      },
     },
-    include: { lines: true },
+    include: { lines: true, restoredConsumables: true },
   });
 
-  // Restock products at their original cost (weighted average updated).
+  // Restock products and consumables at their recorded cost (weighted average updated).
   const restockByItem = new Map<string, { qtyMilli: number; valuePaisa: number }>();
   for (const d of drafts) {
     if (d.restockQtyMilli <= 0) continue;
@@ -356,6 +415,13 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
     cur.qtyMilli += d.restockQtyMilli;
     cur.valuePaisa += d.restockCostPaisa;
     restockByItem.set(d.saleItem.itemId, cur);
+  }
+  for (const c of consumableDrafts) {
+    const id = c.saleConsumable.itemId;
+    const cur = restockByItem.get(id) ?? { qtyMilli: 0, valuePaisa: 0 };
+    cur.qtyMilli += c.qtyMilli;
+    cur.valuePaisa += c.costPaisa;
+    restockByItem.set(id, cur);
   }
   for (const [itemId, r] of restockByItem) {
     const fresh = await tx.item.findUniqueOrThrow({ where: { id: itemId } });
@@ -393,7 +459,7 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
     action: "SALES_RETURN_POST",
     entity: "SalesReturn",
     entityId: salesReturn.id,
-    details: `${voucher.voucherNo}: return of ${sale.invoiceNo}, refund ${formatNPR(refundTotal)} by ${refundMode}${refundVat > 0 ? `, VAT ${refundVat}` : ""}, restock cost ${restockCostTotal} paisa`,
+    details: `${voucher.voucherNo}: return of ${sale.invoiceNo}, refund ${formatNPR(refundTotal)} by ${refundMode}${refundVat > 0 ? `, VAT ${refundVat}` : ""}, restock cost ${restockCostTotal + consumablesRestoreCostTotal} paisa${consumablesRestoreCostTotal > 0 ? ` (consumables ${consumablesRestoreCostTotal} paisa)` : ""}`,
   });
 
   return salesReturn;

@@ -2,6 +2,18 @@
 
 import type { PaymentMode } from "@/lib/sales";
 
+export type PosConsumable = {
+  id: string;
+  name: string;
+  unit: string;
+  stockQtyMilli: number;
+};
+
+export type PosConsumableDefault = {
+  consumableItemId: string;
+  defaultQtyMilli: number;
+};
+
 export type PosItem = {
   id: string;
   name: string;
@@ -11,6 +23,7 @@ export type PosItem = {
   stockQtyMilli: number;
   sku: string | null;
   barcode: string | null;
+  consumables: PosConsumableDefault[];
 };
 
 export type PosCustomer = {
@@ -45,6 +58,7 @@ export type PosCheckoutPayload = {
     qtyMilli: number;
     lineDiscountPaisa: number;
     staffId: string | null;
+    consumables: Array<{ itemId: string; qtyMilli: number }>;
   }>;
   customerId: string | null;
   discountPaisa: number;

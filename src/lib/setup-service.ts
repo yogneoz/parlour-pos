@@ -7,7 +7,7 @@ import { parseCsvTable } from "@/lib/csv";
 import { audit, type Tx } from "@/lib/accounting/post";
 import { parseRupeesToPaisa } from "@/lib/money";
 import { parseQtyToMilli } from "@/lib/quantity";
-import { isItemKind, ITEM_KIND_LABELS, type ItemKind } from "@/lib/items";
+import { BASE_UNIT_ERROR, isBaseUnit, isItemKind, ITEM_KIND_LABELS, type ItemKind } from "@/lib/items";
 
 const MAX_CSV_ROWS = 2000;
 
@@ -175,7 +175,11 @@ export async function importItemsCsv(
       const kind = itemKindFromCsv(values.kind ?? "");
       const name = limit(values.name ?? "", 120, "Name");
       if (!name) throw new Error("Name is required.");
-      const unit = limit(values.unit || (kind === "SERVICE" ? "service" : "pcs"), 20, "Unit");
+      let unit = limit(values.unit || (kind === "SERVICE" ? "service" : "pcs"), 20, "Unit").trim();
+      if (kind === "SALON_CONSUMABLE") {
+        unit = unit.toLowerCase();
+        if (!isBaseUnit(unit)) throw new Error(BASE_UNIT_ERROR);
+      }
       const salePricePaisa = money(values.saleprice ?? "", "Sale price");
       const purchasePricePaisa = money(values.purchaseprice ?? "", "Purchase cost");
       const sku = values.sku ? limit(values.sku, 60, "SKU") : null;

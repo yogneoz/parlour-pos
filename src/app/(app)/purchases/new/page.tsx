@@ -37,7 +37,7 @@ export default async function NewPurchasePage() {
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold tracking-tight">New Purchase</h1>
           <p className="text-sm text-muted-foreground">
-            Record a vendor bill. Stock and weighted average cost update for products and salon consumables.
+            Record a vendor bill. Stock and weighted average cost update for products and salon consumables. Buy consumables in their base unit (ml, g or pcs).
           </p>
         </div>
         <Button asChild variant="outline">

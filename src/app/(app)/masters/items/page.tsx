@@ -31,6 +31,20 @@ export default async function ItemsPage({
   const items = await prisma.item.findMany({ orderBy: [{ kind: "asc" }, { name: "asc" }] });
   const editingNew = edit === "new";
   const editing = edit && !editingNew ? items.find((i) => i.id === edit) : undefined;
+  const [consumableOptions, linkedConsumables] = await Promise.all([
+    prisma.item.findMany({
+      where: { kind: "SALON_CONSUMABLE" },
+      orderBy: [{ active: "desc" }, { name: "asc" }],
+      select: { id: true, name: true, unit: true, active: true },
+    }),
+    editing && editing.kind === "SERVICE"
+      ? prisma.serviceConsumable.findMany({
+          where: { serviceItemId: editing.id },
+          orderBy: { createdAt: "asc" },
+          select: { consumableItemId: true, defaultQtyMilli: true },
+        })
+      : Promise.resolve([]),
+  ]);
   const showForm = editingNew || Boolean(editing);
   const activeFilter = ITEM_KINDS.includes(kindFilter as ItemKind) ? (kindFilter as ItemKind) : null;
   const visible = activeFilter ? items.filter((i) => i.kind === activeFilter) : items;
@@ -66,7 +80,9 @@ export default async function ItemsPage({
           <CardHeader>
             <CardTitle>{editing ? `Edit ${editing.name}` : "New item"}</CardTitle>
             <CardDescription>
-              Prices are stored in paisa. Reorder level is used for low stock alerts in Phase 3.
+              Prices are stored in paisa. Salon consumables use a base unit (ml, g or pcs).
+              Services can link their usual consumables here; staff record the actual used
+              quantity on the POS bill.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -88,6 +104,8 @@ export default async function ItemsPage({
                     }
                   : null
               }
+              consumables={consumableOptions}
+              linkedConsumables={linkedConsumables}
             />
           </CardContent>
         </Card>

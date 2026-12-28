@@ -88,7 +88,7 @@ export default async function NewSalesReturnPage({
     include: {
       customer: { select: { name: true } },
       voucher: { select: { status: true } },
-      items: { orderBy: { id: "asc" } },
+      items: { orderBy: { id: "asc" }, include: { consumables: true } },
       salesReturns: {
         where: { voucher: { status: { not: "REVERSED" } } },
         include: { lines: true },
@@ -155,13 +155,19 @@ export default async function NewSalesReturnPage({
                 unitPricePaisa: item.unitPricePaisa,
                 lineTotalPaisa: item.lineTotalPaisa,
                 discountPaisa: item.discountPaisa,
+                consumables: item.consumables.map((c) => ({
+                  itemName: c.itemName,
+                  unit: c.unit,
+                  qtyMilli: c.qtyMilli,
+                  costPaisa: c.costPaisa,
+                })),
               };
             })}
           />
           <p className="text-xs text-muted-foreground">
-            <Badge variant="secondary">Accounting</Badge> Restocked products go back at their
-            original sale cost and weighted average cost is updated. VAT and discounts are reversed
-            in proportion to the returned quantity.
+            <Badge variant="secondary">Accounting</Badge> Restocked products and restored
+            consumables go back at their recorded cost and weighted average cost is updated. VAT
+            and discounts are reversed in proportion to the returned quantity.
           </p>
         </>
       )}

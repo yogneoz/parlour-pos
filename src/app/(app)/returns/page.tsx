@@ -48,8 +48,9 @@ export default async function ReturnsPage({
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold tracking-tight">Returns</h1>
           <p className="text-sm text-muted-foreground">
-            Partial sales returns restock products and refund cash, bank or customer due. Purchase
-            returns take stock out, restate weighted average cost and reduce vendor payable.
+            Partial sales returns restock products, restore service consumables and refund cash,
+            bank or customer due. Purchase returns take stock out, restate weighted average cost
+            and reduce vendor payable.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

@@ -14,6 +14,7 @@ import type { ActionState } from "@/lib/forms";
 import type {
   PosBank,
   PosCheckoutPayload,
+  PosConsumable,
   PosCustomer,
   PosItem,
   PosStaff,
@@ -23,7 +24,14 @@ import { formatQtyFromMilli, parseQtyToMilli } from "@/lib/quantity";
 import { qtyValuePaisa } from "@/lib/accounting/inventory";
 import { cn } from "@/lib/utils";
 
-type CartLine = { itemId: string; qty: string; lineDiscount: string; staffId: string };
+type CartConsumable = { itemId: string; qty: string };
+type CartLine = {
+  itemId: string;
+  qty: string;
+  lineDiscount: string;
+  staffId: string;
+  consumables: CartConsumable[];
+};
 type PaymentMode = "CASH" | "BANK" | "CREDIT" | "WALLET";
 type PaymentLine = { key: number; mode: PaymentMode; amount: string; bankAccountId: string };
 
@@ -43,17 +51,24 @@ function paisaOf(text: string): number | null {
   }
 }
 
+type ParsedConsumable = { itemId: string; consumable: PosConsumable; qtyMilli: number };
 type ParsedLine = {
   item: PosItem;
   qtyMilli: number;
   lineTotalPaisa: number;
   lineDiscountPaisa: number;
   netPaisa: number;
+  consumables: ParsedConsumable[];
 };
 type ParsedPayment = PaymentLine & { amountPaisa: number };
 
-function computeCart(cart: CartLine[], itemById: Map<string, PosItem>) {
+function computeCart(
+  cart: CartLine[],
+  itemById: Map<string, PosItem>,
+  consumableById: Map<string, PosConsumable>,
+) {
   let error: string | null = null;
+  const usedTotals = new Map<string, number>();
   const lines: ParsedLine[] = cart.map((line) => {
     const item = itemById.get(line.itemId)!;
     let qtyMilli = qtyOf(line.qty) ?? 0;
@@ -84,14 +99,47 @@ function computeCart(cart: CartLine[], itemById: Map<string, PosItem>) {
         lineDiscountPaisa = d;
       }
     }
+    const consumables: ParsedConsumable[] = [];
+    if (item.kind === "SERVICE") {
+      for (const entry of line.consumables) {
+        const consumable = consumableById.get(entry.itemId);
+        if (!consumable) {
+          error = error ?? "A consumable on this bill is no longer available.";
+          continue;
+        }
+        let usedMilli = 0;
+        const text = entry.qty.trim();
+        if (text) {
+          const parsed = qtyOf(text);
+          if (parsed === null || parsed < 0) {
+            error = error ?? `Enter a valid used quantity for ${consumable.name}.`;
+          } else {
+            usedMilli = parsed;
+          }
+        }
+        if (usedMilli > 0) {
+          consumables.push({ itemId: consumable.id, consumable, qtyMilli: usedMilli });
+          usedTotals.set(consumable.id, (usedTotals.get(consumable.id) ?? 0) + usedMilli);
+        }
+      }
+    }
     return {
       item,
       qtyMilli,
       lineTotalPaisa,
       lineDiscountPaisa,
       netPaisa: Math.max(0, lineTotalPaisa - lineDiscountPaisa),
+      consumables,
     };
   });
+  for (const [consumableId, totalMilli] of usedTotals) {
+    const consumable = consumableById.get(consumableId);
+    if (consumable && totalMilli > consumable.stockQtyMilli) {
+      error =
+        error ??
+        `Not enough stock for ${consumable.name}. Needed ${formatQtyFromMilli(totalMilli)} ${consumable.unit}, in stock ${formatQtyFromMilli(consumable.stockQtyMilli)} ${consumable.unit}.`;
+    }
+  }
   const subtotalPaisa = lines.reduce((s, l) => s + l.lineTotalPaisa, 0);
   const lineDiscountTotal = lines.reduce((s, l) => s + l.lineDiscountPaisa, 0);
   return { lines, subtotalPaisa, lineDiscountTotal, error };
@@ -132,6 +180,7 @@ function computePayments(payments: PaymentLine[], singleAmountText: string) {
 export function PosTerminal({
   tillSessionNo,
   items,
+  consumables,
   customers,
   banks,
   staff,
@@ -140,6 +189,7 @@ export function PosTerminal({
 }: {
   tillSessionNo: string;
   items: PosItem[];
+  consumables: PosConsumable[];
   customers: PosCustomer[];
   banks: PosBank[];
   staff: PosStaff[];
@@ -160,6 +210,10 @@ export function PosTerminal({
   const keyRef = useRef(2);
 
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const consumableById = useMemo(
+    () => new Map(consumables.map((c) => [c.id, c])),
+    [consumables],
+  );
   const staffById = useMemo(() => new Map(staff.map((s) => [s.id, s])), [staff]);
 
   const query = search.trim().toLowerCase();
@@ -177,7 +231,7 @@ export function PosTerminal({
     subtotalPaisa,
     lineDiscountTotal,
     error: cartError,
-  } = computeCart(cart, itemById);
+  } = computeCart(cart, itemById, consumableById);
   const maxBillDiscount = Math.max(0, subtotalPaisa - lineDiscountTotal);
   const { discountPaisa, invalid: discountInvalid } = computeBillDiscount(discount, maxBillDiscount);
   const taxablePaisa = Math.max(0, subtotalPaisa - lineDiscountTotal - discountPaisa);
@@ -249,7 +303,25 @@ export function PosTerminal({
         const next = item.kind === "SERVICE" ? Math.floor(cur / 1000) * 1000 + 1000 : cur + 1000;
         return prev.map((l) => (l.itemId === item.id ? { ...l, qty: formatQtyFromMilli(next) } : l));
       }
-      return [...prev, { itemId: item.id, qty: "1", lineDiscount: "", staffId: "" }];
+      const defaultConsumables: CartConsumable[] =
+        item.kind === "SERVICE"
+          ? item.consumables
+              .filter((link) => consumableById.has(link.consumableItemId))
+              .map((link) => ({
+                itemId: link.consumableItemId,
+                qty: link.defaultQtyMilli > 0 ? formatQtyFromMilli(link.defaultQtyMilli) : "",
+              }))
+          : [];
+      return [
+        ...prev,
+        {
+          itemId: item.id,
+          qty: "1",
+          lineDiscount: "",
+          staffId: "",
+          consumables: defaultConsumables,
+        },
+      ];
     });
   };
 
@@ -277,6 +349,41 @@ export function PosTerminal({
 
   const removeLine = (itemId: string) =>
     setCart((prev) => prev.filter((l) => l.itemId !== itemId));
+
+  const addConsumable = (serviceItemId: string, consumableItemId: string) =>
+    setCart((prev) =>
+      prev.map((l) =>
+        l.itemId === serviceItemId && !l.consumables.some((c) => c.itemId === consumableItemId)
+          ? { ...l, consumables: [...l.consumables, { itemId: consumableItemId, qty: "" }] }
+          : l,
+      ),
+    );
+
+  const updateConsumableQty = (serviceItemId: string, consumableItemId: string, raw: string) => {
+    const clean = raw.replace(/[^\d.]/g, "");
+    if (!/^\d*\.?\d{0,3}$/.test(clean) || clean.length > 9) return;
+    setCart((prev) =>
+      prev.map((l) =>
+        l.itemId === serviceItemId
+          ? {
+              ...l,
+              consumables: l.consumables.map((c) =>
+                c.itemId === consumableItemId ? { ...c, qty: clean } : c,
+              ),
+            }
+          : l,
+      ),
+    );
+  };
+
+  const removeConsumable = (serviceItemId: string, consumableItemId: string) =>
+    setCart((prev) =>
+      prev.map((l) =>
+        l.itemId === serviceItemId
+          ? { ...l, consumables: l.consumables.filter((c) => c.itemId !== consumableItemId) }
+          : l,
+      ),
+    );
 
   const updatePayment = (key: number, patch: Partial<PaymentLine>) =>
     setPayments((prev) => prev.map((p) => (p.key === key ? { ...p, ...patch } : p)));
@@ -311,6 +418,7 @@ export function PosTerminal({
         qtyMilli: l.qtyMilli,
         lineDiscountPaisa: l.lineDiscountPaisa,
         staffId: cart.find((c) => c.itemId === l.item.id)?.staffId || null,
+        consumables: l.consumables.map((c) => ({ itemId: c.itemId, qtyMilli: c.qtyMilli })),
       })),
     customerId: customerId || null,
     discountPaisa,
@@ -430,6 +538,9 @@ export function PosTerminal({
                 {parsedLines.map(({ item, lineTotalPaisa, lineDiscountPaisa, netPaisa }) => {
                   const line = cart.find((l) => l.itemId === item.id)!;
                   const st = line.staffId ? staffById.get(line.staffId) : null;
+                  const availableConsumables = consumables.filter(
+                    (c) => !line.consumables.some((used) => used.itemId === c.id),
+                  );
                   let commission = 0;
                   if (st && netPaisa > 0) {
                     try {
@@ -520,6 +631,78 @@ export function PosTerminal({
                         <p className="mt-1 text-[11px] text-muted-foreground">
                           Commission for {st.name}: {formatNPR(commission)}
                         </p>
+                      )}
+                      {item.kind === "SERVICE" && (
+                        <div className="mt-2 rounded-md border border-dashed bg-muted/20 p-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                              Consumables used
+                            </span>
+                            {availableConsumables.length > 0 && (
+                              <Select
+                                value=""
+                                onChange={(e) => {
+                                  if (e.target.value) addConsumable(item.id, e.target.value);
+                                }}
+                                className="h-7 w-auto max-w-44 text-xs"
+                                aria-label={`Add consumable to ${item.name}`}
+                              >
+                                <option value="">+ Add consumable</option>
+                                {availableConsumables.map((c) => (
+                                  <option key={c.id} value={c.id}>
+                                    {c.name} ({formatQtyFromMilli(c.stockQtyMilli)} {c.unit})
+                                  </option>
+                                ))}
+                              </Select>
+                            )}
+                          </div>
+                          {line.consumables.length === 0 ? (
+                            <p className="mt-1 text-[11px] text-muted-foreground">
+                              None recorded. Add a consumable if this service used one.
+                            </p>
+                          ) : (
+                            <div className="mt-1.5 space-y-1.5">
+                              {line.consumables.map((used) => {
+                                const cons = consumableById.get(used.itemId);
+                                if (!cons) return null;
+                                return (
+                                  <div key={used.itemId} className="flex items-center gap-2">
+                                    <div className="min-w-0 flex-1">
+                                      <p className="truncate text-xs font-medium">{cons.name}</p>
+                                      <p className="text-[10px] text-muted-foreground">
+                                        In stock {formatQtyFromMilli(cons.stockQtyMilli)} {cons.unit}
+                                      </p>
+                                    </div>
+                                    <Input
+                                      value={used.qty}
+                                      onChange={(e) =>
+                                        updateConsumableQty(item.id, cons.id, e.target.value)
+                                      }
+                                      inputMode="decimal"
+                                      placeholder="0"
+                                      className="h-7 w-16 px-2 text-right text-xs"
+                                      aria-label={`${cons.name} used for ${item.name}`}
+                                    />
+                                    <span className="w-7 text-[11px] text-muted-foreground">
+                                      {cons.unit}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => removeConsumable(item.id, cons.id)}
+                                      className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-destructive cursor-pointer"
+                                      aria-label={`Remove ${cons.name} from ${item.name}`}
+                                    >
+                                      <X className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                          <p className="mt-1 text-[10px] text-muted-foreground">
+                            Enter the total used for this service line. Blank or zero means not used.
+                          </p>
+                        </div>
                       )}
                     </div>
                   );

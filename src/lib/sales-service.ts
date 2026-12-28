@@ -12,6 +12,7 @@ import type { VoucherLineInput } from "@/lib/accounting/voucher";
 import { verifyPin } from "@/lib/auth/password";
 import { vatForTaxable } from "@/lib/tax";
 import { consumeBatchesFifo } from "@/lib/batches";
+import { isBaseUnit } from "@/lib/items";
 
 export type SalePaymentInput = {
   mode: "CASH" | "BANK" | "CREDIT" | "WALLET";
@@ -24,6 +25,7 @@ export type CreateSaleItemInput = {
   qtyMilli: number;
   lineDiscountPaisa?: number;
   staffId?: string | null;
+  consumables?: Array<{ itemId: string; qtyMilli: number }>;
 };
 
 export type CreateSaleInput = {
@@ -53,8 +55,17 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
   }
   if (discountPaisa > MAX_PAISA) throw new Error("Discount is too large.");
 
-  // Load items and staff for all lines.
-  const itemIds = [...new Set(rawItems.map((l) => l.itemId).filter(Boolean))];
+  // Load items, used consumables and staff for all lines.
+  const itemIdSet = new Set<string>();
+  for (const line of rawItems) {
+    if (line.itemId) itemIdSet.add(line.itemId);
+    if (Array.isArray(line.consumables)) {
+      for (const used of line.consumables) {
+        if (used?.itemId) itemIdSet.add(used.itemId);
+      }
+    }
+  }
+  const itemIds = [...itemIdSet];
   const itemRows = await tx.item.findMany({ where: { id: { in: itemIds } } });
   const itemById = new Map(itemRows.map((i) => [i.id, i]));
 
@@ -66,6 +77,12 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
     : [];
   const staffById = new Map(staffRows.map((s) => [s.id, s]));
 
+  type ConsumableDraft = {
+    item: (typeof itemRows)[number];
+    qtyMilli: number;
+    unitCostPaisa: number;
+    costPaisa: number;
+  };
   type Prepared = {
     item: (typeof itemRows)[number];
     kind: "SERVICE" | "RETAIL_PRODUCT";
@@ -80,13 +97,16 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
     staffName: string | null;
     commissionRateBp: number;
     commissionPaisa: number;
+    consumables: ConsumableDraft[];
   };
   const prepared: Prepared[] = [];
   const qtyByItem = new Map<string, number>();
+  const consumableQtyByItem = new Map<string, number>();
   let subtotalPaisa = 0;
   let serviceGross = 0;
   let productGross = 0;
   let cogsTotal = 0;
+  let consumablesCostTotal = 0;
   let lineDiscountTotal = 0;
   let commissionTotal = 0;
 
@@ -123,6 +143,45 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
     const unitCostPaisa = item.kind === "RETAIL_PRODUCT" ? item.avgCostPaisa : 0;
     const costPaisa = item.kind === "RETAIL_PRODUCT" ? qtyValuePaisa(qtyMilli, unitCostPaisa) : 0;
 
+    const rawConsumables = Array.isArray(raw.consumables) ? raw.consumables : [];
+    if (rawConsumables.length > 0 && item.kind !== "SERVICE") {
+      throw new Error("Consumables can be used only on service lines.");
+    }
+    const consumables: ConsumableDraft[] = [];
+    const seenConsumables = new Set<string>();
+    for (const used of rawConsumables) {
+      const consumableId = used?.itemId;
+      if (!consumableId) throw new Error("A consumable line is missing its item.");
+      if (seenConsumables.has(consumableId)) {
+        throw new Error("The same consumable is listed twice on one service line.");
+      }
+      seenConsumables.add(consumableId);
+      const usedQty = used.qtyMilli;
+      if (!Number.isInteger(usedQty) || usedQty <= 0) {
+        throw new Error("Used consumable quantity must be greater than zero.");
+      }
+      const consumable = itemById.get(consumableId);
+      if (!consumable) throw new Error("A consumable in the bill no longer exists.");
+      if (!consumable.active) throw new Error(`${consumable.name} is inactive and cannot be used.`);
+      if (consumable.kind !== "SALON_CONSUMABLE") {
+        throw new Error(`${consumable.name} is not a salon consumable.`);
+      }
+      if (!isBaseUnit(consumable.unit)) {
+        throw new Error(`${consumable.name} must use a base unit (ml, g or pcs) before it can be used.`);
+      }
+      const consumableUnitCost = consumable.avgCostPaisa;
+      const consumableCost = qtyValuePaisa(usedQty, consumableUnitCost);
+      consumables.push({
+        item: consumable,
+        qtyMilli: usedQty,
+        unitCostPaisa: consumableUnitCost,
+        costPaisa: consumableCost,
+      });
+      consumableQtyByItem.set(consumableId, (consumableQtyByItem.get(consumableId) ?? 0) + usedQty);
+      consumablesCostTotal += consumableCost;
+    }
+    if (consumablesCostTotal > MAX_PAISA) throw new Error("Consumable cost is too large.");
+
     let staffId: string | null = null;
     let staffName: string | null = null;
     let commissionRateBp = 0;
@@ -152,6 +211,7 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
       staffName,
       commissionRateBp,
       commissionPaisa,
+      consumables,
     });
     qtyByItem.set(item.id, (qtyByItem.get(item.id) ?? 0) + qtyMilli);
     subtotalPaisa += lineTotalPaisa;
@@ -162,12 +222,20 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
     commissionTotal += commissionPaisa;
   }
 
-  // Stock check uses the total quantity of each product across all lines.
+  // Stock check uses the total quantity of each product or consumable across all lines.
   for (const [itemId, qtyMilli] of qtyByItem) {
     const item = itemById.get(itemId)!;
     if (item.kind === "RETAIL_PRODUCT" && qtyMilli > item.stockQtyMilli) {
       throw new Error(
         `Not enough stock for ${item.name}. In stock: ${formatQtyFromMilli(item.stockQtyMilli)} ${item.unit}.`,
+      );
+    }
+  }
+  for (const [itemId, qtyMilli] of consumableQtyByItem) {
+    const item = itemById.get(itemId)!;
+    if (qtyMilli > item.stockQtyMilli) {
+      throw new Error(
+        `Not enough stock for ${item.name}. Needed ${formatQtyFromMilli(qtyMilli)} ${item.unit}, in stock ${formatQtyFromMilli(item.stockQtyMilli)} ${item.unit}.`,
       );
     }
   }
@@ -310,6 +378,10 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
   const productRevId = await accountIdByCode(tx, CODES.PRODUCT_SALES);
   const cogsId = await accountIdByCode(tx, CODES.COGS_RETAIL);
   const inventoryRetailId = await accountIdByCode(tx, CODES.INVENTORY_RETAIL);
+  const cogsConsumablesId =
+    consumablesCostTotal > 0 ? await accountIdByCode(tx, CODES.COGS_CONSUMABLES) : null;
+  const inventoryConsumablesId =
+    consumablesCostTotal > 0 ? await accountIdByCode(tx, CODES.INVENTORY_CONSUMABLES) : null;
   const salariesId = commissionTotal > 0 ? await accountIdByCode(tx, CODES.SALARIES) : null;
   const commissionPayableId =
     commissionTotal > 0 ? await accountIdByCode(tx, CODES.COMMISSION_PAYABLE) : null;
@@ -347,6 +419,14 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
     lines.push({ accountId: cogsId, debitPaisa: cogsTotal, creditPaisa: 0 });
     lines.push({ accountId: inventoryRetailId, debitPaisa: 0, creditPaisa: cogsTotal });
   }
+  if (consumablesCostTotal > 0 && cogsConsumablesId && inventoryConsumablesId) {
+    lines.push({ accountId: cogsConsumablesId, debitPaisa: consumablesCostTotal, creditPaisa: 0 });
+    lines.push({
+      accountId: inventoryConsumablesId,
+      debitPaisa: 0,
+      creditPaisa: consumablesCostTotal,
+    });
+  }
   if (commissionTotal > 0 && salariesId && commissionPayableId) {
     lines.push({ accountId: salariesId, debitPaisa: commissionTotal, creditPaisa: 0 });
     lines.push({ accountId: commissionPayableId, debitPaisa: 0, creditPaisa: commissionTotal });
@@ -376,26 +456,8 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
       vatPaisa,
       vatRatePercent: vat.ratePercent,
       totalPaisa,
-      costTotalPaisa: cogsTotal,
+      costTotalPaisa: cogsTotal + consumablesCostTotal,
       notes: input.notes || null,
-      items: {
-        create: prepared.map((p) => ({
-          itemId: p.item.id,
-          itemName: p.item.name,
-          kind: p.kind,
-          unit: p.item.unit,
-          qtyMilli: p.qtyMilli,
-          unitPricePaisa: p.unitPricePaisa,
-          lineTotalPaisa: p.lineTotalPaisa,
-          discountPaisa: p.discountPaisa,
-          unitCostPaisa: p.unitCostPaisa,
-          costPaisa: p.costPaisa,
-          staffId: p.staffId,
-          staffName: p.staffName,
-          commissionRateBp: p.commissionRateBp,
-          commissionPaisa: p.commissionPaisa,
-        })),
-      },
       payments: {
         create: [
           ...(cashTotal > 0 ? [{ mode: "CASH", amountPaisa: cashTotal, accountId: tillId }] : []),
@@ -412,8 +474,43 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
         ],
       },
     },
-    include: { items: true, payments: true, voucher: { include: { lines: true } }, customer: true },
   });
+
+  for (const p of prepared) {
+    const createdItem = await tx.saleItem.create({
+      data: {
+        saleId: sale.id,
+        itemId: p.item.id,
+        itemName: p.item.name,
+        kind: p.kind,
+        unit: p.item.unit,
+        qtyMilli: p.qtyMilli,
+        unitPricePaisa: p.unitPricePaisa,
+        lineTotalPaisa: p.lineTotalPaisa,
+        discountPaisa: p.discountPaisa,
+        unitCostPaisa: p.unitCostPaisa,
+        costPaisa: p.costPaisa,
+        staffId: p.staffId,
+        staffName: p.staffName,
+        commissionRateBp: p.commissionRateBp,
+        commissionPaisa: p.commissionPaisa,
+      },
+    });
+    for (const c of p.consumables) {
+      await tx.saleConsumable.create({
+        data: {
+          saleId: sale.id,
+          saleItemId: createdItem.id,
+          itemId: c.item.id,
+          itemName: c.item.name,
+          unit: c.item.unit,
+          qtyMilli: c.qtyMilli,
+          unitCostPaisa: c.unitCostPaisa,
+          costPaisa: c.costPaisa,
+        },
+      });
+    }
+  }
 
   for (const p of prepared) {
     if (p.kind === "RETAIL_PRODUCT") {
@@ -423,6 +520,13 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
       });
       await consumeBatchesFifo(tx, { itemId: p.item.id, qtyMilli: p.qtyMilli });
     }
+  }
+  for (const [itemId, qtyMilli] of consumableQtyByItem) {
+    await tx.item.update({
+      where: { id: itemId },
+      data: { stockQtyMilli: { decrement: qtyMilli } },
+    });
+    await consumeBatchesFifo(tx, { itemId, qtyMilli });
   }
 
   if (walletTotal > 0 && customer) {
@@ -470,8 +574,17 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
     action: "SALE_POST",
     entity: "Sale",
     entityId: sale.id,
-    details: `${voucher.voucherNo}: total ${totalPaisa} paisa, cash ${cashTotal}, bank ${[...bankTotals.values()].reduce((a, b) => a + b, 0)}, credit ${creditTotal}, wallet ${walletTotal}, discount ${totalDiscountPaisa}${approverUsername ? `, approved by ${approverUsername}` : ""}${vatPaisa > 0 ? `, VAT ${vatPaisa}` : ""}`,
+    details: `${voucher.voucherNo}: total ${totalPaisa} paisa, cash ${cashTotal}, bank ${[...bankTotals.values()].reduce((a, b) => a + b, 0)}, credit ${creditTotal}, wallet ${walletTotal}, discount ${totalDiscountPaisa}${approverUsername ? `, approved by ${approverUsername}` : ""}${vatPaisa > 0 ? `, VAT ${vatPaisa}` : ""}${consumablesCostTotal > 0 ? `, consumables cost ${consumablesCostTotal} paisa` : ""}`,
   });
 
-  return sale;
+  return tx.sale.findUniqueOrThrow({
+    where: { id: sale.id },
+    include: {
+      items: true,
+      payments: true,
+      voucher: { include: { lines: true } },
+      customer: true,
+      consumables: true,
+    },
+  });
 }

@@ -7,8 +7,18 @@ import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth/current-user";
 import { audit } from "@/lib/accounting/post";
 import { friendlyError } from "@/lib/errors";
-import { isItemKind, tracksStock } from "@/lib/items";
+import {
+  BASE_UNIT_ERROR,
+  isBaseUnit,
+  isItemKind,
+  tracksStock,
+} from "@/lib/items";
 import { parseQtyToMilli } from "@/lib/quantity";
+import {
+  clearServiceConsumables,
+  syncServiceConsumables,
+  type ServiceConsumableLinkInput,
+} from "@/lib/service-consumables";
 import {
   checkboxField,
   optionalField,
@@ -17,6 +27,39 @@ import {
   textField,
   type ActionState,
 } from "@/lib/forms";
+
+function parseServiceLinks(formData: FormData): ServiceConsumableLinkInput[] {
+  const raw = String(formData.get("serviceLinks") ?? "").trim();
+  if (!raw) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("Could not read the linked consumables. Refresh the page and try again.");
+  }
+  if (!Array.isArray(parsed)) {
+    throw new Error("Could not read the linked consumables. Refresh the page and try again.");
+  }
+  const links: ServiceConsumableLinkInput[] = [];
+  for (const entry of parsed) {
+    if (!entry || typeof entry !== "object") continue;
+    const row = entry as { consumableItemId?: unknown; qty?: unknown };
+    const consumableItemId = String(row.consumableItemId ?? "").trim();
+    if (!consumableItemId) continue;
+    const qtyText = String(row.qty ?? "").trim();
+    let defaultQtyMilli = 0;
+    if (qtyText) {
+      try {
+        defaultQtyMilli = parseQtyToMilli(qtyText);
+      } catch {
+        throw new Error("Default quantities must be numbers with up to 3 decimals.");
+      }
+    }
+    if (defaultQtyMilli < 0) throw new Error("Default quantity cannot be negative.");
+    links.push({ consumableItemId, defaultQtyMilli });
+  }
+  return links;
+}
 
 export async function saveItemAction(
   _prev: ActionState,
@@ -30,11 +73,16 @@ export async function saveItemAction(
     const name = requiredField(formData, "name", "Item name", 120);
     const sku = optionalField(formData, "sku", 60);
     const barcode = optionalField(formData, "barcode", 60);
-    const unit = requiredField(formData, "unit", "Unit", 20);
+    let unit = requiredField(formData, "unit", "Unit", 20).trim();
+    if (kind === "SALON_CONSUMABLE") {
+      unit = unit.toLowerCase();
+      if (!isBaseUnit(unit)) throw new Error(BASE_UNIT_ERROR);
+    }
     const salePricePaisa = paisaField(formData, "salePrice", "Sale price");
     const purchasePricePaisa = paisaField(formData, "purchasePrice", "Purchase cost");
     const notes = optionalField(formData, "notes", 500);
     const active = checkboxField(formData, "active");
+    const serviceLinks = kind === "SERVICE" ? parseServiceLinks(formData) : [];
 
     let reorderLevelMilli = 0;
     const reorderRaw = textField(formData, "reorderLevel");
@@ -61,9 +109,17 @@ export async function saveItemAction(
     };
 
     await prisma.$transaction(async (tx) => {
+      let itemId = id;
       if (id) {
         const existing = await tx.item.findUnique({ where: { id } });
         if (!existing) throw new Error("Item not found.");
+        if (
+          existing.kind === "SALON_CONSUMABLE" &&
+          existing.unit !== unit &&
+          existing.stockQtyMilli !== 0
+        ) {
+          throw new Error("This consumable already has stock. Its unit cannot be changed.");
+        }
         await tx.item.update({ where: { id }, data });
         await audit(tx, {
           userId: user.id,
@@ -74,12 +130,27 @@ export async function saveItemAction(
         });
       } else {
         const created = await tx.item.create({ data });
+        itemId = created.id;
         await audit(tx, {
           userId: user.id,
           action: "ITEM_CREATE",
           entity: "Item",
           entityId: created.id,
           details: `${kind} ${name}`,
+        });
+      }
+
+      if (kind === "SERVICE") {
+        await syncServiceConsumables(tx, {
+          serviceItemId: itemId,
+          links: serviceLinks,
+          userId: user.id,
+        });
+      } else if (id) {
+        await clearServiceConsumables(tx, {
+          serviceItemId: itemId,
+          serviceName: name,
+          userId: user.id,
         });
       }
     });
@@ -90,6 +161,7 @@ export async function saveItemAction(
     return { error: friendlyError(err) };
   }
   revalidatePath("/masters/items");
+  revalidatePath("/pos");
   revalidatePath("/");
   redirect("/masters/items?saved=1");
 }

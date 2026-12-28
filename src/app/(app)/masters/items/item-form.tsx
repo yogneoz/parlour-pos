@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { Plus, X } from "lucide-react";
 import { saveItemAction } from "./actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +14,14 @@ import { useFormValues } from "@/lib/use-form-values";
 import type { ActionState } from "@/lib/forms";
 import { paisaToInput } from "@/lib/money";
 import { formatQtyFromMilli } from "@/lib/quantity";
-import { ITEM_KINDS, ITEM_KIND_LABELS, tracksStock } from "@/lib/items";
+import {
+  BASE_UNITS,
+  BASE_UNIT_LABELS,
+  isBaseUnit,
+  ITEM_KINDS,
+  ITEM_KIND_LABELS,
+  tracksStock,
+} from "@/lib/items";
 
 export type ItemFormValues = {
   id: string;
@@ -29,14 +37,44 @@ export type ItemFormValues = {
   active: boolean;
 };
 
-export function ItemForm({ item }: { item: ItemFormValues | null }) {
+export type ItemConsumableOption = {
+  id: string;
+  name: string;
+  unit: string;
+  active: boolean;
+};
+
+export type ItemServiceLinkValue = {
+  consumableItemId: string;
+  defaultQtyMilli: number;
+};
+
+type LinkRow = { key: number; consumableItemId: string; qty: string };
+
+export function ItemForm({
+  item,
+  consumables,
+  linkedConsumables = [],
+}: {
+  item: ItemFormValues | null;
+  consumables: ItemConsumableOption[];
+  linkedConsumables?: ItemServiceLinkValue[];
+}) {
   const [state, formAction] = useActionState<ActionState, FormData>(saveItemAction, {});
   const initialKind = ITEM_KINDS.includes(item?.kind as (typeof ITEM_KINDS)[number])
     ? (item!.kind as (typeof ITEM_KINDS)[number])
     : "SERVICE";
   const [kind, setKind] = useState<string>(initialKind);
   const [active, setActive] = useState(item?.active ?? true);
-  const { field } = useFormValues({
+  const [links, setLinks] = useState<LinkRow[]>(() =>
+    linkedConsumables.map((link, index) => ({
+      key: index + 1,
+      consumableItemId: link.consumableItemId,
+      qty: link.defaultQtyMilli > 0 ? formatQtyFromMilli(link.defaultQtyMilli) : "",
+    })),
+  );
+  const linkKeyRef = useRef(linkedConsumables.length + 1);
+  const { values, setValues, field } = useFormValues({
     name: item?.name ?? "",
     sku: item?.sku ?? "",
     barcode: item?.barcode ?? "",
@@ -48,6 +86,46 @@ export function ItemForm({ item }: { item: ItemFormValues | null }) {
   });
   const stock = tracksStock(kind);
 
+  const consumableById = useMemo(
+    () => new Map(consumables.map((c) => [c.id, c])),
+    [consumables],
+  );
+  const usedIds = new Set(links.map((l) => l.consumableItemId).filter(Boolean));
+  const canAddLink = consumables.some((c) => !usedIds.has(c.id));
+
+  const changeKind = (nextKind: string) => {
+    setKind(nextKind);
+    setValues((v) => {
+      if (nextKind === "SALON_CONSUMABLE") {
+        return isBaseUnit(v.unit) ? v : { ...v, unit: "ml" };
+      }
+      if (isBaseUnit(v.unit)) {
+        return { ...v, unit: nextKind === "SERVICE" ? "service" : "pcs" };
+      }
+      return v;
+    });
+  };
+
+  const addLink = () => {
+    const next = consumables.find((c) => !usedIds.has(c.id));
+    if (!next) return;
+    setLinks((prev) => [
+      ...prev,
+      { key: linkKeyRef.current++, consumableItemId: next.id, qty: "" },
+    ]);
+  };
+
+  const updateLink = (key: number, patch: Partial<LinkRow>) =>
+    setLinks((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+
+  const setLinkQty = (key: number, raw: string) => {
+    const clean = raw.replace(/[^\d.]/g, "");
+    if (!/^\d*\.?\d{0,3}$/.test(clean) || clean.length > 9) return;
+    updateLink(key, { qty: clean });
+  };
+
+  const removeLink = (key: number) => setLinks((prev) => prev.filter((l) => l.key !== key));
+
   return (
     <form action={formAction} className="grid gap-4 sm:grid-cols-2">
       <input type="hidden" name="id" value={item?.id ?? ""} />
@@ -56,13 +134,13 @@ export function ItemForm({ item }: { item: ItemFormValues | null }) {
         label="Item kind"
         hint={
           kind === "SERVICE"
-            ? "Service: no stock is kept or deducted."
+            ? "Service: staff record the consumables used on the POS bill."
             : kind === "RETAIL_PRODUCT"
               ? "Retail product: stock tracked with weighted average cost."
-              : "Salon consumable: stock tracked, used in services or salon work."
+              : "Salon consumable: bought and used in a base unit (ml, g or pcs)."
         }
       >
-        <Select name="kind" value={kind} onChange={(e) => setKind(e.target.value)}>
+        <Select name="kind" value={kind} onChange={(e) => changeKind(e.target.value)}>
           {ITEM_KINDS.map((k) => (
             <option key={k} value={k}>
               {ITEM_KIND_LABELS[k]}
@@ -81,16 +159,42 @@ export function ItemForm({ item }: { item: ItemFormValues | null }) {
         <Input {...field("barcode")} placeholder="Scan or type barcode" maxLength={60} />
       </Field>
 
-      <Field label="Unit" hint="e.g. service, pcs, ml, g, bottle">
-        <Input {...field("unit")} maxLength={20} required />
+      <Field
+        label="Unit"
+        hint={
+          kind === "SALON_CONSUMABLE"
+            ? "Base unit. Buy and use this consumable in ml, g or pcs."
+            : kind === "SERVICE"
+              ? "e.g. service"
+              : "e.g. pcs, bottle"
+        }
+      >
+        {kind === "SALON_CONSUMABLE" ? (
+          <Select {...field("unit")}>
+            {BASE_UNITS.map((u) => (
+              <option key={u} value={u}>
+                {BASE_UNIT_LABELS[u]}
+              </option>
+            ))}
+          </Select>
+        ) : (
+          <Input {...field("unit")} maxLength={20} required />
+        )}
       </Field>
-      <Field label="Sale price (Rs.)">
+      <Field
+        label="Sale price (Rs.)"
+        hint={kind === "SALON_CONSUMABLE" ? "Consumables are not sold at the counter; keep 0." : undefined}
+      >
         <Input {...field("salePrice")} inputMode="decimal" placeholder="0.00" />
       </Field>
 
       <Field
         label="Purchase cost (Rs.)"
-        hint="Starting cost per unit. Purchases update the weighted average cost in Phase 3."
+        hint={
+          kind === "SALON_CONSUMABLE"
+            ? `Cost per ${values.unit || "base unit"}. Purchases update the weighted average cost.`
+            : "Starting cost per unit. Purchases update the weighted average cost."
+        }
       >
         <Input {...field("purchasePrice")} inputMode="decimal" placeholder="0.00" />
       </Field>
@@ -106,6 +210,100 @@ export function ItemForm({ item }: { item: ItemFormValues | null }) {
           className={!stock ? "bg-muted/50" : undefined}
         />
       </Field>
+
+      {kind === "SERVICE" && (
+        <div className="space-y-3 rounded-lg border bg-muted/20 p-3 sm:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-medium">Consumables used by this service</p>
+              <p className="text-xs text-muted-foreground">
+                Optional. Link the consumables this service usually uses. Staff enter the actual
+                used quantity on the POS bill.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={addLink}
+              disabled={!canAddLink}
+            >
+              <Plus className="h-3.5 w-3.5" /> Add consumable
+            </Button>
+          </div>
+          {consumables.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No salon consumables exist yet. Add one with the Salon Consumable kind first.
+            </p>
+          ) : links.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No consumables linked. Staff can still add consumables to this service on the POS
+              bill.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {links.map((link) => {
+                const selected = consumableById.get(link.consumableItemId);
+                return (
+                  <div key={link.key} className="flex items-start gap-2">
+                    <Select
+                      value={link.consumableItemId}
+                      onChange={(e) => updateLink(link.key, { consumableItemId: e.target.value })}
+                      className="h-9 min-w-0 flex-1 text-sm"
+                      aria-label="Linked consumable"
+                    >
+                      <option value="">Choose consumable...</option>
+                      {consumables.map((c) => (
+                        <option
+                          key={c.id}
+                          value={c.id}
+                          disabled={c.id !== link.consumableItemId && usedIds.has(c.id)}
+                        >
+                          {c.name} ({c.unit}){c.active ? "" : " — inactive"}
+                        </option>
+                      ))}
+                    </Select>
+                    <div className="flex items-center gap-1.5">
+                      <Input
+                        value={link.qty}
+                        onChange={(e) => setLinkQty(link.key, e.target.value)}
+                        inputMode="decimal"
+                        placeholder="Default"
+                        className="h-9 w-24 text-right text-sm"
+                        aria-label={`Default quantity for ${selected?.name ?? "consumable"}`}
+                      />
+                      <span className="w-7 text-xs text-muted-foreground">
+                        {selected?.unit ?? ""}
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-9 w-9"
+                      onClick={() => removeLink(link.key)}
+                      aria-label={`Remove ${selected?.name ?? "consumable"}`}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <p className="text-xs text-muted-foreground">
+            The default quantity prefills the POS bill. Leave it blank for zero. Returning a
+            service restores the same share of the recorded usage.
+          </p>
+          <input
+            type="hidden"
+            name="serviceLinks"
+            value={JSON.stringify(
+              links.map((l) => ({ consumableItemId: l.consumableItemId, qty: l.qty })),
+            )}
+          />
+        </div>
+      )}
 
       <Field label="Notes" className="sm:col-span-2">
         <Textarea {...field("notes")} rows={2} maxLength={500} placeholder="Optional note" />
