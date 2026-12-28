@@ -93,7 +93,9 @@ src/lib/accounting/parties.ts    customer / vendor sub-ledger balance from AR / 
 src/lib/till.ts             denominations, movement signs, expected cash formula
 src/lib/till-service.ts     openTill / addTillMovement / closeTill (take a tx; opening float + handover vouchers)
 src/lib/sales.ts            payment mode labels; src/lib/stock.ts adjustment types; src/lib/pos-types.ts
-src/lib/sales-service.ts    createSale (POS billing, split payments, COGS, stock, till movement)
+src/lib/sales-service.ts    createSale (POS billing, split payments, retail and consumable COGS, stock, till movement)
+src/lib/service-consumables.ts  service-to-consumable link sync and audit
+src/lib/demo-data.ts        clearPracticeData / seedDemoData / resetDemoData for practice records
 src/lib/dues-service.ts     collectCustomerDue (Receipt voucher)
 src/lib/purchases-service.ts  createPurchase (WAC), payVendor, adjustStock
 src/lib/manual-voucher-service.ts  postManualVoucher: balanced JOURNAL / expense PAYMENT / CREDIT_NOTE / DEBIT_NOTE vouchers with optional party
@@ -168,6 +170,7 @@ scripts/verify-manual-voucher.ts  checks for manual journal/expense vouchers, op
 scripts/verify-credit-debit-notes.ts  checks for credit/debit notes, optional party, validation and reversal (rolled back)
 scripts/verify-party-statements.ts  checks for customer/vendor statements, opening/closing balances and reversals (rolled back)
 scripts/verify-followups.ts  checks for the follow-up pack: returns, VAT, wallet, staff/commission, stocktake/batches, opening/CSV, year-end lock, discount approval, backup daily + second copy, reports (rolled back, backup files cleaned)
+scripts/verify-consumables.ts  checks for base-unit consumables, service links, POS usage, cost posting, partial/full returns, reversals (rolled back)
 ```
 
 ## 6. NFRS / NAS Chart of Accounts (seed)
@@ -220,6 +223,13 @@ under 1020 in Phase 2 with `isBank = true`.
 - Vendor payment (`PAYMENT`): Dr Accounts Payable 2000 (party = vendor), Cr Cash in Till or Bank.
 - Stock adjustment (`STOCK_ADJUSTMENT`): Dr Direct Salon Consumables Used 5100 (consumables)
   or COGS - Retail 5000 (products) at weighted average cost, Cr the matching inventory account.
+- Service consumables: salon consumables use base units (ml, g, pcs). A POS service line can
+  record actual used consumables (defaults come from the service link, or staff add one). The
+  `SALES` voucher adds Dr 5100 Direct Salon Consumables Used / Cr 1210 Inventory - Salon
+  Consumables at weighted average cost, snapshots each use in `SaleConsumable` (qty, unit,
+  unit cost, cost, service line) and deducts stock + FIFO batches. Sales returns restore the
+  proportional recorded usage in `SalesReturnConsumable` with Dr 1210 / Cr 5100 at recorded
+  cost and update weighted average cost; sale and return reversals put stock and cost back.
 - Contra: Dr Bank, Cr Cash in Till (or reverse).
 - Till over/short: post to 6060 Cash Over/Short.
 - VAT (follow-up pack): `CompanyProfile.vatEnabled` / `vatRatePercent` (whole percent 1-100)
@@ -588,6 +598,32 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   second-copy folder and backup warnings, LAN HTTPS guide (`LAN_HTTPS.md`) and proxy
   (`scripts/https-proxy.mjs`), `scripts/verify-followups.ts` in `npm run check`. TDS is not
   calculated; batches are not restored on sale reversal or return (stock value stays exact).
+- [x] **Service consumable tracking** (done)
+  Migration `service_consumables` adds `ServiceConsumable`, `SaleConsumable` and
+  `SalesReturnConsumable`. Salon consumable items require base units (ml, g or pcs) in the
+  item form, server validation, purchase entry, opening stock and CSV import, and their unit is
+  locked once stock exists. Service items link default consumables and default amounts in
+  Items & Services (`src/lib/service-consumables.ts`, audited as `SERVICE_CONSUMABLE_UPDATE`).
+  POS service lines show linked consumables with editable actual used quantities plus
+  "Add consumable"; stock is checked across the whole bill and blank/zero means not used.
+  `createSale` posts Dr 5100 / Cr 1210 at weighted average cost, snapshots usage, deducts stock
+  and FIFO batches, includes consumable cost in `Sale.costTotalPaisa`, and leaves service
+  revenue/VAT/commission unchanged. `createSalesReturn` restores the proportional share of
+  recorded usage (cumulative across partial returns, exact on full return) at recorded cost
+  with Dr 1210 / Cr 5100 and confirms it on the return form. Reversing a sale or sales return
+  restores or removes the matching consumable stock and cost. `scripts/verify-consumables.ts`
+  (40 checks) is in `npm run check`.
+- [x] **Practice / demo data reset** (done)
+  `src/lib/demo-data.ts` has `clearPracticeData` (deletes all business records and audit
+  history in dependency order, keeps users, shop profile, backup settings and system accounts,
+  removes non-system accounts and resets system opening balances), `seedDemoData` (refuses a
+  non-empty database and loads the demo items, service links, customer, vendor, staff,
+  purchase and open till) and `resetDemoData` (clear then seed in one transaction). Admin
+  Settings page has a "Practice / demo data" card with Reset demo data and Clear practice data
+  buttons (`demo-panel.tsx`, `demo-actions.ts`), each asks for confirmation and saves a safety
+  backup first. CLI: `npm run demo:reset` and `npm run demo:clear` (`scripts/demo.ts`), also
+  with a safety backup first. Audit actions: `DEMO_CLEAR`, `DEMO_SEED`, `DEMO_RESET`.
+  `scripts/verify-demo-reset.ts` (22 checks) is in `npm run check`.
 
 ## 15. Change Log
 
@@ -687,3 +723,15 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   and expand-all/collapse-all toggles saved in localStorage, default 288 px rail resizable by
   drag, double-click reset or arrow/Home/End keys (240-520 px, saved width), and the same
   controls in the mobile drawer with no resize handle. Bumped `public/sw.js` cache to v3.
+- Service consumables: migration `service_consumables` (`ServiceConsumable`, `SaleConsumable`,
+  `SalesReturnConsumable`), base-unit rules (`BASE_UNITS` ml/g/pcs) in items, purchases, opening
+  stock and CSV import, service link editor in the item form, POS consumable entry on service
+  lines (prefilled defaults, extra consumables, stock validation), sale posting to 5100/1210
+  at weighted average cost with usage snapshots and stock/batch deduction, partial and full
+  return restoration at recorded cost, and sale/return reversal stock and cost handling.
+  Added `scripts/verify-consumables.ts` to `npm run check`; bumped `public/sw.js` cache to v4; docs updated.
+- Practice / demo data reset: added `src/lib/demo-data.ts` (clear, seed, reset),
+  `scripts/demo.ts` (`npm run demo:reset`, `npm run demo:clear`), admin Settings card with
+  confirm and automatic safety backup, audit rows `DEMO_CLEAR` / `DEMO_SEED` / `DEMO_RESET`,
+  and `scripts/verify-demo-reset.ts` (22 checks) in `npm run check`; bumped `public/sw.js`
+  cache to v5; docs updated.

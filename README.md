@@ -49,6 +49,20 @@ To install the app on phones and other devices, serve it over HTTPS with the inc
 Change these PINs in **Settings → Change my PIN** after first sign-in. Admin can add or
 disable users and reset PINs in Settings.
 
+## Practice / demo data
+
+The demo set adds 2 services, 2 base-unit consumables, 1 retail product, 1 customer,
+1 vendor, 1 staff member, 1 opening stock purchase and 1 open till.
+
+- **Reset demo data:** `npm run demo:reset` or **Settings → Practice / demo data → Reset demo data**.
+  Removes all practice records, then loads fresh demo data.
+- **Clear practice data:** `npm run demo:clear` or **Settings → Practice / demo data → Clear
+  practice data**. Removes all practice records and leaves the app empty.
+
+Both commands save a safety backup first. They keep users, PINs, shop profile, chart of
+accounts and backup settings. They remove all sales, purchases, items, parties, staff, stock,
+tills, vouchers and audit history.
+
 ## Status
 
 - Phase 1 — Foundation, COA and PWA: done
@@ -98,3 +112,11 @@ disable users and reset PINs in Settings.
     staff on bill lines
   - Daily backups with a second-copy folder (USB / network) and backup alerts; LAN HTTPS guide
     and dependency-free proxy (`LAN_HTTPS.md`, `scripts/https-proxy.mjs`)
+- Service consumable tracking: done (salon consumables use base units ml, g or pcs; services
+  link their usual consumables with default amounts; staff enter actual used quantity on each
+  POS service line while retail products stay separate; sale deducts consumable stock at
+  weighted average cost to 5100/1210; partial and full returns restore the same share of
+  recorded usage at its recorded cost; sale and return reversals put stock and cost back)
+- Practice / demo data reset: done (Settings → Practice / demo data has Reset demo data and
+  Clear practice data buttons, each with confirm and a safety backup first; CLI commands
+  `npm run demo:reset` and `npm run demo:clear`)

@@ -9,6 +9,7 @@ import {
   FolderOpen,
   KeyRound,
   LockKeyhole,
+  RotateCcw,
   ScrollText,
   ShieldCheck,
   Store,
@@ -28,6 +29,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { BackupPanel, type BackupRow } from "./backup-panel";
+import { DemoPanel } from "./demo-panel";
 import { PinForm } from "./pin-form";
 import { ShopProfileForm } from "./shop-profile-form";
 import { UsersPanel, type SettingsUser } from "./users-panel";
@@ -54,10 +56,11 @@ export default async function SettingsPage({
     saved?: string;
     daily?: string;
     u?: string;
+    backup?: string;
   }>;
 }) {
   const user = await requireAdmin();
-  const { backed, restored, saved, daily, u } = await searchParams;
+  const { backed, restored, saved, daily, u, backup } = await searchParams;
   await ensureWal();
 
   const dbFile = resolveDbFile();
@@ -110,6 +113,7 @@ export default async function SettingsPage({
   ];
 
   const savedUser = (u ?? "").trim().slice(0, 40);
+  const savedBackup = (backup ?? "").trim().slice(0, 100);
   const savedText =
     saved === "profile"
       ? "Shop profile saved. The header and receipts now use these details."
@@ -125,7 +129,15 @@ export default async function SettingsPage({
               ? `User ${savedUser} disabled. They cannot sign in until enabled again.`
               : saved === "resetpin" && savedUser
                 ? `PIN reset for ${savedUser}. Share the new PIN with them; it also removes any wrong-PIN block.`
-                : null;
+                : saved === "demo-reset"
+                  ? `Practice data reset. Fresh demo data loaded.${
+                      savedBackup ? ` Safety backup saved: ${savedBackup}.` : ""
+                    }`
+                  : saved === "demo-clear"
+                    ? `Practice data cleared. All practice records were removed.${
+                        savedBackup ? ` Safety backup saved: ${savedBackup}.` : ""
+                      }`
+                    : null;
 
   const settingsUsers: SettingsUser[] = users.map((row) => ({
     id: row.id,
@@ -265,6 +277,23 @@ export default async function SettingsPage({
               </span>
             </Link>
           ))}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <RotateCcw className="h-4 w-4 text-primary" /> Practice / demo data
+          </CardTitle>
+          <CardDescription>
+            Reset puts the demo data back to a clean state. Clear removes all practice records,
+            including audit history, and leaves the app empty for your own data. Both actions
+            save a safety backup first. Users, PINs, shop profile, chart of accounts and backup
+            settings are kept.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <DemoPanel />
         </CardContent>
       </Card>
 
