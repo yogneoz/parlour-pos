@@ -35,6 +35,13 @@ export type ItemFormValues = {
   reorderLevelMilli: number;
   notes: string | null;
   active: boolean;
+  categoryId: string | null;
+};
+
+export type ItemCategoryOption = {
+  id: string;
+  name: string;
+  active: boolean;
 };
 
 export type ItemConsumableOption = {
@@ -54,10 +61,12 @@ type LinkRow = { key: number; consumableItemId: string; qty: string };
 export function ItemForm({
   item,
   consumables,
+  categories,
   linkedConsumables = [],
 }: {
   item: ItemFormValues | null;
   consumables: ItemConsumableOption[];
+  categories: ItemCategoryOption[];
   linkedConsumables?: ItemServiceLinkValue[];
 }) {
   const [state, formAction] = useActionState<ActionState, FormData>(saveItemAction, {});
@@ -83,6 +92,7 @@ export function ItemForm({
     purchasePrice: item ? paisaToInput(item.purchasePricePaisa) : "",
     reorderLevel: item && item.reorderLevelMilli > 0 ? formatQtyFromMilli(item.reorderLevelMilli) : "",
     notes: item?.notes ?? "",
+    categoryId: item?.categoryId ?? "",
   });
   const stock = tracksStock(kind);
 
@@ -157,6 +167,25 @@ export function ItemForm({
       </Field>
       <Field label="Barcode" hint="Optional. Must be unique.">
         <Input {...field("barcode")} placeholder="Scan or type barcode" maxLength={60} />
+      </Field>
+
+      <Field
+        label="Category"
+        hint={
+          categories.length === 0
+            ? "No categories yet. Add them in Item Categories."
+            : "Filters Quick pick on POS and splits sales in the MIS report."
+        }
+      >
+        <Select {...field("categoryId")} disabled={categories.length === 0}>
+          <option value="">No category</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+              {c.active ? "" : " (inactive)"}
+            </option>
+          ))}
+        </Select>
       </Field>
 
       <Field

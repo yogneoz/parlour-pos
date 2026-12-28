@@ -45,6 +45,7 @@ export default async function PosPage() {
           stockQtyMilli: true,
           sku: true,
           barcode: true,
+          category: { select: { id: true, name: true } },
         },
       }),
       prisma.item.findMany({
@@ -63,7 +64,7 @@ export default async function PosPage() {
       prisma.customer.findMany({
         where: { active: true },
         orderBy: { name: "asc" },
-        select: { id: true, name: true, phone: true, creditLimitPaisa: true },
+        select: { id: true, name: true, phone: true, creditLimitPaisa: true, creditDays: true },
       }),
       prisma.bankAccount.findMany({
         where: { active: true, account: { active: true } },
@@ -92,8 +93,16 @@ export default async function PosPage() {
   const items: PosItem[] = itemRows.map((i) => {
     const kind = i.kind === "RETAIL_PRODUCT" ? "RETAIL_PRODUCT" : "SERVICE";
     return {
-      ...i,
+      id: i.id,
+      name: i.name,
       kind,
+      unit: i.unit,
+      salePricePaisa: i.salePricePaisa,
+      stockQtyMilli: i.stockQtyMilli,
+      sku: i.sku,
+      barcode: i.barcode,
+      categoryId: i.category?.id ?? null,
+      categoryName: i.category?.name ?? null,
       consumables: kind === "SERVICE" ? (linksByService.get(i.id) ?? []) : [],
     };
   });

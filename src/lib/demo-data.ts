@@ -87,6 +87,9 @@ export async function clearPracticeData(
   await tx.itemBatch.deleteMany();
   await tx.fiscalYearClose.deleteMany();
   await tx.serviceConsumable.deleteMany();
+  await tx.paymentSettlement.deleteMany();
+  await tx.vatReturn.deleteMany();
+  await tx.itemPriceHistory.deleteMany();
   await tx.tillMovement.deleteMany();
   const tills = await tx.tillSession.deleteMany();
 
@@ -102,6 +105,7 @@ export async function clearPracticeData(
   const vendors = await tx.vendor.deleteMany();
   const staff = await tx.staff.deleteMany();
   const items = await tx.item.deleteMany();
+  await tx.category.deleteMany();
   const accountsRemoved = await tx.account.deleteMany({ where: { isSystem: false } });
   await tx.account.updateMany({ where: { isSystem: true }, data: { openingBalancePaisa: 0 } });
 

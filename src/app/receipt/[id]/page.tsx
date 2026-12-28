@@ -7,6 +7,7 @@ import { adToBs, formatAdReadable, formatBsReadable } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
 import { formatQtyFromMilli } from "@/lib/quantity";
 import { paymentModeLabel } from "@/lib/sales";
+import { providerLabel } from "@/lib/payments";
 import { ReceiptToolbar } from "./receipt-toolbar";
 
 export const metadata: Metadata = { title: "Receipt" };
@@ -123,6 +124,9 @@ export default async function ReceiptPage({
         <div className="row"><span>Bill No.</span><span>{sale.invoiceNo}</span></div>
         <div className="row"><span>AD Date</span><span>{formatAdReadable(sale.adDate)}</span></div>
         <div className="row"><span>BS Date</span><span>{formatBsReadable(adToBs(sale.adDate))}</span></div>
+        {sale.dueBsDate ? (
+          <div className="row"><span>Due date</span><span>{formatBsReadable(sale.dueBsDate)} BS</span></div>
+        ) : null}
         <div className="row"><span>Customer</span><span>{sale.customer ? sale.customer.name : "Walk-in"}</span></div>
         {sale.customer?.phone ? (
           <div className="row"><span>Phone</span><span>{sale.customer.phone}</span></div>
@@ -186,8 +190,23 @@ export default async function ReceiptPage({
         <div className="row"><span>Payment</span><span /></div>
         {sale.payments.map((p) => (
           <div className="row" key={p.id}>
-            <span>{paymentModeLabel(p.mode, p.bankAccount?.name)}</span>
-            <span>{formatNPR(p.amountPaisa)}</span>
+            <span>
+              {paymentModeLabel(p.mode, p.bankAccount?.name)}
+              {p.mode === "BANK" && p.provider ? (
+                <span className="muted">
+                  {" "}· {providerLabel(p.provider)}
+                  {p.providerTxnId ? ` · ${p.providerTxnId}` : ""}
+                </span>
+              ) : null}
+            </span>
+            <span>
+              {formatNPR(p.amountPaisa)}
+              {p.feePaisa > 0 ? (
+                <span className="muted">
+                  {" "}(fee {formatNPR(p.feePaisa)}, net {formatNPR(p.amountPaisa - p.feePaisa)})
+                </span>
+              ) : null}
+            </span>
           </div>
         ))}
 

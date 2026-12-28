@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth/current-user";
 import { audit } from "@/lib/accounting/post";
 import { friendlyError } from "@/lib/errors";
+import { normalizeCreditDays } from "@/lib/credit";
 import {
   checkboxField,
   optionalField,
@@ -26,6 +27,8 @@ export async function saveVendorAction(
     const contactPerson = shortField(formData, "contactPerson", "Contact person", 120);
     const phone = shortField(formData, "phone", "Phone", 30);
     const address = shortField(formData, "address", "Address", 200);
+    const creditDaysRaw = textField(formData, "creditDays").trim();
+    const creditDays = normalizeCreditDays(creditDaysRaw === "" ? 0 : Number(creditDaysRaw));
     const notes = optionalField(formData, "notes", 500);
     const active = checkboxField(formData, "active");
 
@@ -35,7 +38,7 @@ export async function saveVendorAction(
         if (!existing) throw new Error("Vendor not found.");
         await tx.vendor.update({
           where: { id },
-          data: { name, contactPerson, phone, address, notes, active },
+          data: { name, contactPerson, phone, address, creditDays, notes, active },
         });
         await audit(tx, {
           userId: user.id,
@@ -46,7 +49,7 @@ export async function saveVendorAction(
         });
       } else {
         const created = await tx.vendor.create({
-          data: { name, contactPerson, phone, address, notes, active },
+          data: { name, contactPerson, phone, address, creditDays, notes, active },
         });
         await audit(tx, {
           userId: user.id,

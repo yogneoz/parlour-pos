@@ -4,8 +4,9 @@ import { CheckCircle2, HandCoins, Wallet } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { CODES } from "@/lib/coa";
-import { formatBsReadable } from "@/lib/dates";
+import { adToBs, formatBsReadable } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
+import { loadOpenBills } from "@/lib/due-bills";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -44,15 +45,29 @@ export default async function DuesPage({
     }),
   ]);
 
+  const openBills = await loadOpenBills(prisma, { partyType: "CUSTOMER" });
+  const customerNameById = new Map(customerRows.map((c) => [c.id, c.name]));
+  const overdueByCustomer = new Map<string, number>();
+  for (const b of openBills) {
+    if (b.overdueDays > 0) {
+      overdueByCustomer.set(b.partyId, (overdueByCustomer.get(b.partyId) ?? 0) + b.openPaisa);
+    }
+  }
+  const dueWithDate = openBills.filter((b) => b.dueDate).slice(0, 15);
+
   const dueByCustomer = new Map<string, number>();
   for (const l of arLines) {
     if (!l.partyId) continue;
     dueByCustomer.set(l.partyId, (dueByCustomer.get(l.partyId) ?? 0) + l.debitPaisa - l.creditPaisa);
   }
   const withDue = customerRows
-    .map((c) => ({ ...c, duePaisa: dueByCustomer.get(c.id) ?? 0 }))
+    .map((c) => ({
+      ...c,
+      duePaisa: dueByCustomer.get(c.id) ?? 0,
+      overduePaisa: overdueByCustomer.get(c.id) ?? 0,
+    }))
     .filter((c) => c.duePaisa > 0 && c.active)
-    .sort((a, b) => b.duePaisa - a.duePaisa);
+    .sort((a, b) => b.overduePaisa - a.overduePaisa || b.duePaisa - a.duePaisa);
   const totalDue = withDue.reduce((s, c) => s + c.duePaisa, 0);
   const collectable = withDue.map((c) => ({
     id: c.id,
@@ -100,8 +115,9 @@ export default async function DuesPage({
                     <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
                       <th className="px-4 py-2 font-medium">Customer</th>
                       <th className="px-4 py-2 font-medium">Phone</th>
-                      <th className="px-4 py-2 text-right font-medium">Credit limit</th>
+                      <th className="hidden px-4 py-2 text-right font-medium md:table-cell">Credit limit</th>
                       <th className="px-4 py-2 text-right font-medium">Outstanding</th>
+                      <th className="hidden px-4 py-2 text-right font-medium sm:table-cell">Overdue</th>
                       <th className="px-4 py-2 text-right font-medium">Action</th>
                     </tr>
                   </thead>
@@ -110,11 +126,20 @@ export default async function DuesPage({
                       <tr key={c.id} className="border-t last:border-b-0">
                         <td className="px-4 py-2 font-medium">{c.name}</td>
                         <td className="px-4 py-2 text-xs">{c.phone || "—"}</td>
-                        <td className="px-4 py-2 text-right font-mono text-xs">
+                        <td className="hidden px-4 py-2 text-right font-mono text-xs md:table-cell">
                           {c.creditLimitPaisa > 0 ? formatNPR(c.creditLimitPaisa) : "—"}
                         </td>
                         <td className="px-4 py-2 text-right font-mono text-xs font-semibold text-primary">
                           {formatNPR(c.duePaisa)}
+                        </td>
+                        <td className="hidden px-4 py-2 text-right sm:table-cell">
+                          {c.overduePaisa > 0 ? (
+                            <span className="font-mono text-xs font-semibold text-destructive">
+                              {formatNPR(c.overduePaisa)}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          )}
                         </td>
                         <td className="px-4 py-2 text-right">
                           <Button asChild variant="outline" size="sm">
@@ -149,6 +174,67 @@ export default async function DuesPage({
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="text-base">Open credit bills and due dates</CardTitle>
+            <Badge variant="secondary">{dueWithDate.length}</Badge>
+          </div>
+          <CardDescription>
+            Unpaid credit bills, oldest first. Due date = bill date + customer credit days (0 = due
+            on the bill date). Receipts settle the oldest bill first.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-0">
+          {dueWithDate.length === 0 ? (
+            <p className="px-6 py-8 text-center text-sm text-muted-foreground">
+              No open credit bills with a due date.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                    <th className="px-4 py-2 font-medium">Customer</th>
+                    <th className="px-4 py-2 font-medium">Invoice</th>
+                    <th className="hidden px-4 py-2 font-medium md:table-cell">Bill date</th>
+                    <th className="px-4 py-2 font-medium">Due date</th>
+                    <th className="px-4 py-2 text-right font-medium">Unpaid</th>
+                    <th className="px-4 py-2 font-medium">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {dueWithDate.map((b) => (
+                    <tr key={`${b.voucherId}-${b.partyId}`} className="border-t last:border-b-0">
+                      <td className="px-4 py-2 text-xs font-medium">
+                        {customerNameById.get(b.partyId) ?? "Customer"}
+                      </td>
+                      <td className="px-4 py-2 font-mono text-xs">{b.docNo}</td>
+                      <td className="hidden px-4 py-2 text-xs md:table-cell">
+                        {formatBsReadable(adToBs(b.docDate))} BS
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2 text-xs">
+                        {b.dueBsDate ? `${formatBsReadable(b.dueBsDate)} BS` : "—"}
+                      </td>
+                      <td className="px-4 py-2 text-right font-mono text-xs font-semibold">
+                        {formatNPR(b.openPaisa)}
+                      </td>
+                      <td className="px-4 py-2">
+                        {b.overdueDays > 0 ? (
+                          <Badge variant="destructive">Overdue {b.overdueDays}d</Badge>
+                        ) : (
+                          <Badge variant="success">Due</Badge>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader className="pb-3">

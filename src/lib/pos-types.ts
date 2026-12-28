@@ -23,6 +23,8 @@ export type PosItem = {
   stockQtyMilli: number;
   sku: string | null;
   barcode: string | null;
+  categoryId: string | null;
+  categoryName: string | null;
   consumables: PosConsumableDefault[];
 };
 
@@ -31,6 +33,7 @@ export type PosCustomer = {
   name: string;
   phone: string;
   creditLimitPaisa: number;
+  creditDays: number;
   walletBalancePaisa: number;
 };
 
@@ -50,6 +53,9 @@ export type PosPaymentPayload = {
   mode: PaymentMode;
   amountPaisa: number;
   bankAccountId: string | null;
+  provider: string | null;
+  providerTxnId: string | null;
+  feePaisa: number;
 };
 
 export type PosCheckoutPayload = {

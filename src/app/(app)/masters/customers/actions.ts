@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth/current-user";
 import { audit } from "@/lib/accounting/post";
 import { friendlyError } from "@/lib/errors";
+import { normalizeCreditDays } from "@/lib/credit";
 import {
   checkboxField,
   optionalField,
@@ -27,6 +28,8 @@ export async function saveCustomerAction(
     const phone = shortField(formData, "phone", "Phone", 30);
     const address = shortField(formData, "address", "Address", 200);
     const creditLimitPaisa = paisaField(formData, "creditLimit", "Credit limit");
+    const creditDaysRaw = textField(formData, "creditDays").trim();
+    const creditDays = normalizeCreditDays(creditDaysRaw === "" ? 0 : Number(creditDaysRaw));
     const notes = optionalField(formData, "notes", 500);
     const active = checkboxField(formData, "active");
 
@@ -36,7 +39,7 @@ export async function saveCustomerAction(
         if (!existing) throw new Error("Customer not found.");
         await tx.customer.update({
           where: { id },
-          data: { name, phone, address, creditLimitPaisa, notes, active },
+          data: { name, phone, address, creditLimitPaisa, creditDays, notes, active },
         });
         await audit(tx, {
           userId: user.id,
@@ -47,7 +50,7 @@ export async function saveCustomerAction(
         });
       } else {
         const created = await tx.customer.create({
-          data: { name, phone, address, creditLimitPaisa, notes, active },
+          data: { name, phone, address, creditLimitPaisa, creditDays, notes, active },
         });
         await audit(tx, {
           userId: user.id,

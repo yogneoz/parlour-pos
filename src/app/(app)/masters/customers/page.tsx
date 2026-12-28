@@ -66,6 +66,7 @@ export default async function CustomersPage({
                       phone: editing.phone,
                       address: editing.address,
                       creditLimitPaisa: editing.creditLimitPaisa,
+                      creditDays: editing.creditDays,
                       notes: editing.notes,
                       active: editing.active,
                     }
@@ -99,6 +100,7 @@ export default async function CustomersPage({
                     <th className="px-4 py-2 font-medium">Phone</th>
                     <th className="hidden px-4 py-2 font-medium md:table-cell">Address</th>
                     <th className="px-4 py-2 text-right font-medium">Credit limit</th>
+                    <th className="hidden px-4 py-2 text-right font-medium sm:table-cell">Credit days</th>
                     <th className="px-4 py-2 font-medium">Status</th>
                     <th className="px-4 py-2 text-right font-medium">Action</th>
                   </tr>
@@ -113,6 +115,9 @@ export default async function CustomersPage({
                       </td>
                       <td className="px-4 py-2 text-right font-mono text-xs">
                         {c.creditLimitPaisa > 0 ? formatNPR(c.creditLimitPaisa) : "—"}
+                      </td>
+                      <td className="hidden px-4 py-2 text-right font-mono text-xs sm:table-cell">
+                        {c.creditDays > 0 ? c.creditDays : "Due on bill"}
                       </td>
                       <td className="px-4 py-2">
                         <Badge variant={c.active ? "success" : "muted"}>

@@ -18,6 +18,7 @@ export type CustomerFormValues = {
   phone: string;
   address: string;
   creditLimitPaisa: number;
+  creditDays: number;
   notes: string | null;
   active: boolean;
 };
@@ -30,6 +31,7 @@ export function CustomerForm({ customer }: { customer: CustomerFormValues | null
     phone: customer?.phone ?? "",
     address: customer?.address ?? "",
     creditLimit: customer ? paisaToInput(customer.creditLimitPaisa) : "",
+    creditDays: customer ? String(customer.creditDays) : "0",
     notes: customer?.notes ?? "",
   });
 
@@ -49,6 +51,9 @@ export function CustomerForm({ customer }: { customer: CustomerFormValues | null
       </Field>
       <Field label="Credit limit (Rs.)" hint="Maximum unpaid due allowed. 0 means no credit limit set.">
         <Input {...field("creditLimit")} inputMode="decimal" placeholder="0.00" />
+      </Field>
+      <Field label="Credit days" hint="Days allowed to pay a credit bill. 0 means due on the bill date.">
+        <Input {...field("creditDays")} inputMode="numeric" placeholder="0" />
       </Field>
 
       <Field label="Notes" className="sm:col-span-2">

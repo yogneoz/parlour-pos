@@ -14,7 +14,11 @@ export default async function NewPurchasePage() {
   await requireUser();
 
   const [vendors, items, banks, company] = await Promise.all([
-    prisma.vendor.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    prisma.vendor.findMany({
+      where: { active: true },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, creditDays: true },
+    }),
     prisma.item.findMany({
       where: { active: true, kind: { in: ["RETAIL_PRODUCT", "SALON_CONSUMABLE"] } },
       orderBy: [{ kind: "asc" }, { name: "asc" }],

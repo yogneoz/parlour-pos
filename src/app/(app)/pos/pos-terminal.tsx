@@ -1,12 +1,12 @@
 "use client";
 
 import { useActionState, useMemo, useRef, useState } from "react";
-import { Minus, Plus, Search, ShoppingCart, Trash2, X } from "lucide-react";
+import { Minus, Plus, Search, ShoppingCart, Trash2, X, Zap } from "lucide-react";
 import { checkoutAction } from "./actions";
 import { Field, FormError } from "@/components/form-field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -22,6 +22,7 @@ import type {
 import { formatNPR, paisaToInput, parseRupeesToPaisa, percentBpOfPaisa } from "@/lib/money";
 import { formatQtyFromMilli, parseQtyToMilli } from "@/lib/quantity";
 import { qtyValuePaisa } from "@/lib/accounting/inventory";
+import { PAYMENT_PROVIDERS } from "@/lib/payments";
 import { cn } from "@/lib/utils";
 
 type CartConsumable = { itemId: string; qty: string };
@@ -33,7 +34,15 @@ type CartLine = {
   consumables: CartConsumable[];
 };
 type PaymentMode = "CASH" | "BANK" | "CREDIT" | "WALLET";
-type PaymentLine = { key: number; mode: PaymentMode; amount: string; bankAccountId: string };
+type PaymentLine = {
+  key: number;
+  mode: PaymentMode;
+  amount: string;
+  bankAccountId: string;
+  provider: string;
+  providerTxnId: string;
+  fee: string;
+};
 
 function qtyOf(text: string): number | null {
   try {
@@ -60,7 +69,7 @@ type ParsedLine = {
   netPaisa: number;
   consumables: ParsedConsumable[];
 };
-type ParsedPayment = PaymentLine & { amountPaisa: number };
+type ParsedPayment = PaymentLine & { amountPaisa: number; feePaisa: number };
 
 function computeCart(
   cart: CartLine[],
@@ -171,7 +180,21 @@ function computePayments(payments: PaymentLine[], singleAmountText: string) {
     if (p.mode === "BANK" && !p.bankAccountId) {
       error = error ?? "Choose a bank account for the bank/QR payment.";
     }
-    return { ...p, amountPaisa };
+    let feePaisa = 0;
+    if (p.mode === "BANK" && p.fee.trim()) {
+      const fee = paisaOf(p.fee);
+      if (fee === null || fee < 0) {
+        error = error ?? "Enter a valid provider fee (zero or more).";
+      } else if (amountPaisa > 0 && fee >= amountPaisa) {
+        error = error ?? "Provider fee must be less than the payment amount.";
+      } else {
+        feePaisa = fee;
+      }
+    }
+    if (p.mode === "BANK" && p.providerTxnId.trim() && !p.provider) {
+      error = error ?? "Choose the QR / wallet provider for the transaction id.";
+    }
+    return { ...p, amountPaisa, feePaisa };
   });
   const paidPaisa = lines.reduce((s, p) => s + p.amountPaisa, 0);
   return { lines, error, paidPaisa };
@@ -202,11 +225,21 @@ export function PosTerminal({
   const [cart, setCart] = useState<CartLine[]>([]);
   const [customerId, setCustomerId] = useState("");
   const [discount, setDiscount] = useState("");
+  const [notes, setNotes] = useState("");
   const [managerUsername, setManagerUsername] = useState("");
   const [managerPin, setManagerPin] = useState("");
   const [payments, setPayments] = useState<PaymentLine[]>([
-    { key: 1, mode: "CASH", amount: "", bankAccountId: "" },
+    {
+      key: 1,
+      mode: "CASH",
+      amount: "",
+      bankAccountId: "",
+      provider: "",
+      providerTxnId: "",
+      fee: "",
+    },
   ]);
+  const [categoryFilter, setCategoryFilter] = useState("");
   const keyRef = useRef(2);
 
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
@@ -217,11 +250,24 @@ export function PosTerminal({
   const staffById = useMemo(() => new Map(staff.map((s) => [s.id, s])), [staff]);
 
   const query = search.trim().toLowerCase();
-  const visibleItems = items.filter((i) => {
-    if (tab !== "ALL" && i.kind !== tab) return false;
-    if (!query) return true;
-    return [i.name, i.sku ?? "", i.barcode ?? ""].some((t) => t.toLowerCase().includes(query));
-  });
+  const searchResults = query
+    ? items.filter((i) =>
+        [i.name, i.sku ?? "", i.barcode ?? ""].some((t) => t.toLowerCase().includes(query)),
+      )
+    : [];
+  const categoryOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const i of items) {
+      if (i.categoryId && i.categoryName) map.set(i.categoryId, i.categoryName);
+    }
+    return [...map.entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [items]);
+  const visibleItems = items.filter(
+    (i) =>
+      (tab === "ALL" || i.kind === tab) && (!categoryFilter || i.categoryId === categoryFilter),
+  );
   const serviceCount = items.filter((i) => i.kind === "SERVICE").length;
   const productCount = items.length - serviceCount;
 
@@ -402,6 +448,9 @@ export function PosTerminal({
           mode: "CASH",
           amount: remaining > 0 ? paisaToInput(remaining) : "",
           bankAccountId: "",
+          provider: "",
+          providerTxnId: "",
+          fee: "",
         },
       ];
     });
@@ -426,27 +475,28 @@ export function PosTerminal({
       mode: p.mode,
       amountPaisa: p.amountPaisa,
       bankAccountId: p.mode === "BANK" ? p.bankAccountId : null,
+      provider: p.mode === "BANK" && p.provider ? p.provider : null,
+      providerTxnId:
+        p.mode === "BANK" && p.provider ? p.providerTxnId.trim() || null : null,
+      feePaisa: p.mode === "BANK" ? p.feePaisa : 0,
     })),
-    notes: null,
+    notes: notes.trim() || null,
     managerUsername: needsApproval ? managerUsername.trim() || null : null,
     managerPin: needsApproval ? managerPin.trim() || null : null,
   };
 
   return (
-    <div className="grid gap-5 lg:grid-cols-5">
-      {/* ---------------- Item picker ---------------- */}
-      <div className="space-y-4 lg:col-span-3">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search item, SKU or scan barcode..."
-            className="h-11 pl-9"
-            aria-label="Search items"
-          />
-        </div>
-
+    <div className="grid gap-5 lg:grid-cols-3">
+      {/* ---------------- Quick pick (right on desktop) ---------------- */}
+      <div className="order-1 lg:order-2 lg:col-span-1">
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Zap className="h-4 w-4 text-primary" /> Quick pick
+            </CardTitle>
+            <CardDescription>Tap a service or product to add it to the bill.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
         <div className="flex flex-wrap gap-2">
           {(
             [
@@ -467,14 +517,28 @@ export function PosTerminal({
           ))}
         </div>
 
+        {categoryOptions.length > 0 && (
+          <Select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="h-8 text-xs"
+            aria-label="Filter Quick pick by category"
+          >
+            <option value="">All categories</option>
+            {categoryOptions.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+        )}
+
         {visibleItems.length === 0 ? (
-          <Card className="border-dashed">
-            <CardContent className="py-10 text-center text-sm text-muted-foreground">
-              No items match your search.
-            </CardContent>
-          </Card>
+          <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+            No items in this tab yet.
+          </p>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
             {visibleItems.map((item) => {
               const outOfStock = item.kind === "RETAIL_PRODUCT" && item.stockQtyMilli <= 0;
               const inCart = cart.find((l) => l.itemId === item.id);
@@ -516,11 +580,13 @@ export function PosTerminal({
             })}
           </div>
         )}
+          </CardContent>
+        </Card>
       </div>
 
-      {/* ---------------- Cart & payment ---------------- */}
-      <div className="lg:col-span-2">
-        <Card className="lg:sticky lg:top-20">
+      {/* ---------------- Current bill (left, wider on desktop) ---------------- */}
+      <div className="order-2 lg:order-1 lg:col-span-2">
+        <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
             <CardTitle className="flex items-center gap-2 text-base">
               <ShoppingCart className="h-4 w-4" />
@@ -528,10 +594,114 @@ export function PosTerminal({
             </CardTitle>
             <Badge variant="secondary">{tillSessionNo}</Badge>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-3">
+            <div className="space-y-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setSearch("");
+                  }}
+                  placeholder="Search item, SKU or scan barcode..."
+                  className={cn("h-11 pl-9", search && "pr-16")}
+                  aria-label="Search items"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    aria-label="Clear search"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              {query && (
+                <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
+                  {searchResults.length === 0 ? (
+                    <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+                      No items match &ldquo;{search.trim()}&rdquo;.
+                    </p>
+                  ) : (
+                    <ul className="max-h-[24rem] divide-y overflow-y-auto">
+                      {searchResults.map((item) => {
+                        const outOfStock =
+                          item.kind === "RETAIL_PRODUCT" && item.stockQtyMilli <= 0;
+                        const inCart = cart.find((l) => l.itemId === item.id);
+                        const inCartQty = inCart ? qtyOf(inCart.qty) : null;
+                        return (
+                          <li key={item.id}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                addItem(item);
+                                setSearch("");
+                              }}
+                              disabled={outOfStock}
+                              aria-label={`Add ${item.name} to the bill`}
+                              className="flex w-full cursor-pointer items-start justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/50 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              <div className="min-w-0 space-y-1.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="rounded-md bg-accent px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary">
+                                    {item.sku ?? "NO SKU"}
+                                  </span>
+                                  <span className="text-sm font-semibold leading-snug">
+                                    {item.name}
+                                  </span>
+                                  {inCart && (
+                                    <Badge variant="default">
+                                      In bill
+                                      {inCartQty !== null
+                                        ? `: ${formatQtyFromMilli(inCartQty)} ${item.unit}`
+                                        : ""}
+                                    </Badge>
+                                  )}
+                                </div>
+                                <p className="text-xs text-muted-foreground">
+                                  Barcode: {item.barcode ?? "—"} · Category:{" "}
+                                  {item.categoryName ??
+                                    (item.kind === "SERVICE" ? "Service" : "Retail product")}{" "}
+                                  · Unit: {item.unit}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {item.kind === "SERVICE" ? (
+                                    <Badge variant="secondary">Service</Badge>
+                                  ) : outOfStock ? (
+                                    <Badge variant="destructive">Out of stock</Badge>
+                                  ) : (
+                                    <Badge variant="success">
+                                      In stock: {formatQtyFromMilli(item.stockQtyMilli)} {item.unit}
+                                    </Badge>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 flex-col items-end gap-1.5">
+                                <span className="font-mono text-sm font-semibold">
+                                  {formatNPR(item.salePricePaisa)}
+                                </span>
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
+                                  <Plus className="h-3.5 w-3.5" />
+                                  {outOfStock ? "Unavailable" : "Select / Add"}
+                                </span>
+                              </div>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+
             {cart.length === 0 ? (
               <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-                Tap a service or product to add it to the bill.
+                Search or use Quick pick to add a service or product.
               </p>
             ) : (
               <div className="space-y-2">
@@ -710,83 +880,105 @@ export function PosTerminal({
               </div>
             )}
 
-            <div className="space-y-2 border-t pt-3 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Subtotal</span>
-                <span className="font-mono font-medium">{formatNPR(subtotalPaisa)}</span>
+            <div className="grid gap-4 border-t pt-3 md:grid-cols-5">
+              <div className="space-y-3 md:col-span-3">
+                <Field
+                  label="Customer"
+                  hint={
+                    selectedCustomer
+                      ? [
+                          selectedCustomer.creditLimitPaisa
+                            ? `Credit limit ${formatNPR(selectedCustomer.creditLimitPaisa)}`
+                            : null,
+                          `Credit days: ${selectedCustomer.creditDays}`,
+                          `Wallet ${formatNPR(selectedCustomer.walletBalancePaisa)}`,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : "Optional for cash sales. Required for credit or wallet."
+                  }
+                >
+                  <Select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+                    <option value="">Walk-in customer</option>
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                        {c.phone ? ` · ${c.phone}` : ""}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+
+                <Field label="Bill remarks (optional)">
+                  <textarea
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    rows={3}
+                    maxLength={300}
+                    placeholder="Add a note for this bill, such as a service request or reference."
+                    aria-label="Bill remarks"
+                    className="min-h-[72px] w-full resize-y rounded-md border border-input bg-card px-3 py-2 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                </Field>
               </div>
-              {lineDiscountTotal > 0 && (
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Line discounts</span>
-                  <span className="font-mono font-medium">-{formatNPR(lineDiscountTotal)}</span>
+
+              <div className="flex flex-col gap-2 rounded-xl border bg-muted/20 p-3 text-sm md:col-span-2">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">Subtotal:</span>
+                  <span className="font-mono font-semibold">{formatNPR(subtotalPaisa)}</span>
                 </div>
-              )}
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">Bill discount (Rs.)</span>
-                <Input
-                  value={discount}
-                  onChange={(e) => setDiscount(e.target.value)}
-                  inputMode="decimal"
-                  placeholder="0.00"
-                  className="h-8 w-28 text-right"
-                  aria-label="Discount in rupees"
-                />
-              </div>
-              {discountInvalid && (
-                <p className="text-xs text-destructive">
-                  Discount must be a valid amount up to {formatNPR(maxBillDiscount)}.
-                </p>
-              )}
-              {vat.enabled && (
-                <>
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Taxable value</span>
-                    <span className="font-mono font-medium">{formatNPR(taxablePaisa)}</span>
+                {lineDiscountTotal > 0 && (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-muted-foreground">Line discounts:</span>
+                    <span className="font-mono font-semibold">-{formatNPR(lineDiscountTotal)}</span>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">VAT ({vat.ratePercent}%)</span>
-                    <span className="font-mono font-medium">{formatNPR(vatPaisa)}</span>
-                  </div>
-                </>
-              )}
-              <div className="flex items-center justify-between border-t pt-2 text-base">
-                <span className="font-semibold">Total</span>
-                <span className="font-mono font-bold text-primary">{formatNPR(totalPaisa)}</span>
+                )}
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 py-1 pl-3 pr-1.5">
+                  <span className="text-xs font-semibold text-amber-900">Bill discount (Rs.):</span>
+                  <Input
+                    value={discount}
+                    onChange={(e) => setDiscount(e.target.value)}
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    className="h-8 w-24 bg-card px-2 text-right text-sm"
+                    aria-label="Discount in rupees"
+                  />
+                </div>
+                {discountInvalid && (
+                  <p className="text-xs text-destructive">
+                    Discount must be a valid amount up to {formatNPR(maxBillDiscount)}.
+                  </p>
+                )}
+                {vat.enabled && (
+                  <>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-muted-foreground">Taxable value:</span>
+                      <span className="font-mono font-semibold">{formatNPR(taxablePaisa)}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-muted-foreground">VAT ({vat.ratePercent}%):</span>
+                      <span className="font-mono font-semibold">{formatNPR(vatPaisa)}</span>
+                    </div>
+                  </>
+                )}
+                <div className="mt-auto flex items-baseline justify-between gap-3 border-t pt-2">
+                  <span className="text-base font-bold">Total:</span>
+                  <span className="font-mono text-base font-bold text-primary">
+                    {formatNPR(totalPaisa)}
+                  </span>
+                </div>
+                {commissionTotal > 0 && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Staff commission: {formatNPR(commissionTotal)}
+                  </p>
+                )}
               </div>
-              {commissionTotal > 0 && (
-                <p className="text-xs text-muted-foreground">
-                  Staff commission on this bill: {formatNPR(commissionTotal)}
-                </p>
-              )}
             </div>
 
-            <Field
-              label="Customer"
-              hint={
-                selectedCustomer
-                  ? [
-                      selectedCustomer.creditLimitPaisa
-                        ? `Credit limit ${formatNPR(selectedCustomer.creditLimitPaisa)}`
-                        : null,
-                      `Wallet ${formatNPR(selectedCustomer.walletBalancePaisa)}`,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")
-                  : "Optional for cash sales. Required for credit or wallet."
-              }
+            <form
+              action={formAction}
+              className="space-y-3 rounded-xl border bg-background/40 p-3"
             >
-              <Select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
-                <option value="">Walk-in customer</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                    {c.phone ? ` · ${c.phone}` : ""}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-
-            <form action={formAction} className="space-y-4">
               <input type="hidden" name="payload" value={JSON.stringify(payload)} />
 
               <div className="space-y-2">
@@ -801,7 +993,7 @@ export function PosTerminal({
                 </div>
 
                 {parsedPayments.map((p) => (
-                  <div key={p.key} className="space-y-2 rounded-lg border bg-background/60 p-2.5">
+                  <div key={p.key} className="space-y-2">
                     <div className="flex items-center gap-2">
                       <Select
                         value={p.mode}
@@ -847,19 +1039,58 @@ export function PosTerminal({
                       )}
                     </div>
                     {p.mode === "BANK" && (
-                      <Select
-                        value={p.bankAccountId}
-                        onChange={(e) => updatePayment(p.key, { bankAccountId: e.target.value })}
-                        className="h-9"
-                        aria-label="Bank account"
-                      >
-                        <option value="">Choose bank / QR account...</option>
-                        {banks.map((b) => (
-                          <option key={b.id} value={b.id}>
-                            {b.name}
-                          </option>
-                        ))}
-                      </Select>
+                      <div className="space-y-2">
+                        <Select
+                          value={p.bankAccountId}
+                          onChange={(e) => updatePayment(p.key, { bankAccountId: e.target.value })}
+                          className="h-9"
+                          aria-label="Bank account"
+                        >
+                          <option value="">Choose bank / QR account...</option>
+                          {banks.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.name}
+                            </option>
+                          ))}
+                        </Select>
+                        <div className="grid gap-2 sm:grid-cols-3">
+                          <Select
+                            value={p.provider}
+                            onChange={(e) => updatePayment(p.key, { provider: e.target.value })}
+                            className="h-9 text-xs"
+                            aria-label="QR / wallet provider"
+                          >
+                            <option value="">Provider (optional)</option>
+                            {PAYMENT_PROVIDERS.map((pr) => (
+                              <option key={pr.code} value={pr.code}>
+                                {pr.label}
+                              </option>
+                            ))}
+                          </Select>
+                          <Input
+                            value={p.providerTxnId}
+                            onChange={(e) => updatePayment(p.key, { providerTxnId: e.target.value })}
+                            maxLength={60}
+                            placeholder="Txn / ref id"
+                            className="h-9 text-xs"
+                            aria-label="Provider transaction id"
+                          />
+                          <Input
+                            value={p.fee}
+                            onChange={(e) => updatePayment(p.key, { fee: e.target.value })}
+                            inputMode="decimal"
+                            placeholder="Fee Rs."
+                            className="h-9 text-right text-xs"
+                            aria-label="Provider fee in rupees"
+                          />
+                        </div>
+                        {p.feePaisa > 0 && (
+                          <p className="text-[11px] text-muted-foreground">
+                            Provider fee {formatNPR(p.feePaisa)} (expense). Net to bank:{" "}
+                            {formatNPR(Math.max(0, p.amountPaisa - p.feePaisa))}.
+                          </p>
+                        )}
+                      </div>
                     )}
                   </div>
                 ))}
@@ -885,6 +1116,15 @@ export function PosTerminal({
                 {hasCredit && !customerId && (
                   <p className="text-xs font-medium text-destructive">
                     Choose a customer above for a credit sale.
+                  </p>
+                )}
+                {hasCredit && selectedCustomer && (
+                  <p className="text-xs text-muted-foreground">
+                    Credit due date:{" "}
+                    {selectedCustomer.creditDays > 0
+                      ? `${selectedCustomer.creditDays} day${selectedCustomer.creditDays === 1 ? "" : "s"} after the bill date`
+                      : "on the bill date"}
+                    . The due date is saved on the bill and shown on the receipt.
                   </p>
                 )}
                 {walletError && <p className="text-xs font-medium text-destructive">{walletError}</p>}
@@ -926,7 +1166,7 @@ export function PosTerminal({
               <FormError error={state.error} />
 
               <SubmitButton
-                className="h-12 w-full text-base"
+                className="h-11 w-full text-base"
                 disabled={!canSubmit}
                 pendingText="Saving sale..."
               >

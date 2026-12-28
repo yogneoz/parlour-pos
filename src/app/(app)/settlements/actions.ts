@@ -1,0 +1,55 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { prisma } from "@/lib/db";
+import { requireUser } from "@/lib/auth/current-user";
+import { parseAdDate } from "@/lib/dates";
+import { friendlyError } from "@/lib/errors";
+import { recordSettlement } from "@/lib/settlement-service";
+import { optionalField, paisaField, textField, type ActionState } from "@/lib/forms";
+
+export async function recordSettlementAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const user = await requireUser();
+  try {
+    const provider = textField(formData, "provider");
+    const bankAccountId = textField(formData, "bankAccountId");
+    if (!bankAccountId) throw new Error("Choose a bank account.");
+    const grossPaisa = paisaField(formData, "gross", "Gross amount", {
+      required: true,
+      nonNegative: false,
+    });
+    const feePaisa = paisaField(formData, "fee", "Fee", { nonNegative: false });
+    const reference = optionalField(formData, "reference", 80);
+    const note = optionalField(formData, "note", 300);
+    const adDateRaw = textField(formData, "adDate");
+    let adDate: Date | undefined;
+    if (adDateRaw) {
+      try {
+        adDate = parseAdDate(adDateRaw);
+      } catch {
+        throw new Error("Enter a valid settlement date.");
+      }
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await recordSettlement(tx, {
+        provider,
+        adDate,
+        grossPaisa,
+        feePaisa,
+        bankAccountId,
+        reference,
+        note,
+        userId: user.id,
+      });
+    });
+  } catch (err) {
+    return { error: friendlyError(err) };
+  }
+  revalidatePath("/settlements");
+  redirect("/settlements?saved=1");
+}
