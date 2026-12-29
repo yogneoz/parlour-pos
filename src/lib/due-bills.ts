@@ -32,8 +32,10 @@ export async function loadOpenBills(
   opts: { partyType: "CUSTOMER" | "VENDOR"; asOf?: Date; today?: Date },
 ): Promise<OpenBill[]> {
   const isCustomer = opts.partyType === "CUSTOMER";
-  const asOf = opts.asOf ?? new Date();
   const today = opts.today ?? nepalToday();
+  // Stored dates are 12:00 UTC of the Nepal day, so "now" would drop today's bills
+  // until 17:45 NPT. Default the cutoff to today's stored date instead.
+  const asOf = opts.asOf ?? today;
 
   const lines = await db.voucherLine.findMany({
     where: {
