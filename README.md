@@ -115,8 +115,9 @@ tills, vouchers and audit history.
   - Daily backups with a second-copy folder (USB / network) and backup alerts; LAN HTTPS guide
     and dependency-free proxy (`LAN_HTTPS.md`, `scripts/https-proxy.mjs`)
 - Service consumable tracking: done (salon consumables use base units ml, g or pcs; services
-  link their usual consumables with default amounts; staff enter actual used quantity on each
-  POS service line while retail products stay separate; sale deducts consumable stock at
+  link their usual consumables with hint amounts; on each POS service line staff search and
+  select any number of consumables used and enter the actual quantity, nothing is added
+  automatically, while retail products stay separate; sale deducts consumable stock at
   weighted average cost to 5100/1210; partial and full returns restore the same share of
   recorded usage at its recorded cost; sale and return reversals put stock and cost back)
 - Practice / demo data reset: done (Settings → Practice / demo data has Reset demo data and

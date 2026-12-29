@@ -246,8 +246,8 @@ export function ItemForm({
             <div>
               <p className="text-sm font-medium">Consumables used by this service</p>
               <p className="text-xs text-muted-foreground">
-                Optional. Link the consumables this service usually uses. Staff enter the actual
-                used quantity on the POS bill.
+                Optional. Link the consumables this service usually uses. On POS, staff search
+                and pick the consumables used.
               </p>
             </div>
             <Button
@@ -321,8 +321,9 @@ export function ItemForm({
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            The default quantity prefills the POS bill. Leave it blank for zero. Returning a
-            service restores the same share of the recorded usage.
+            Linked consumables show first in the POS consumable search, with the default quantity
+            as a hint. They are not added to the bill automatically. Leave the default blank for
+            zero. Returning a service restores the same share of the recorded usage.
           </p>
           <input
             type="hidden"

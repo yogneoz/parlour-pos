@@ -51,7 +51,14 @@ export default async function PosPage() {
       prisma.item.findMany({
         where: { active: true, kind: "SALON_CONSUMABLE" },
         orderBy: { name: "asc" },
-        select: { id: true, name: true, unit: true, stockQtyMilli: true },
+        select: {
+          id: true,
+          name: true,
+          sku: true,
+          barcode: true,
+          unit: true,
+          stockQtyMilli: true,
+        },
       }),
       prisma.serviceConsumable.findMany({
         where: {
