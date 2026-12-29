@@ -818,7 +818,8 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   now adds a shop name (`parlour.local`) to the certificate and DNS/hosts, and uses
   `https://parlour.local:3443` for passkeys. `scripts/verify-features.ts` has 76 checks.
 - CI workflow and open bills fix: added `.github/workflows/ci.yml` to run the type check, lint,
-  build and `npm run check` on pull requests against a fresh migrated and seeded test database
+  build and `npm run check` on pull requests and pushes to `main` against a fresh migrated and
+  seeded test database
   (`prisma/ci.db`). `loadOpenBills()` now defaults `asOf` to `nepalToday()` (12:00 UTC of the
   Nepal civil day) instead of `new Date()`, so today's credit bills show on the Dues page all
   day; this also removes the time-of-day failure in `scripts/verify-features.ts`.
