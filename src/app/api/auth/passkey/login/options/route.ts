@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import {
   PASSKEY_CHALLENGE_TTL_MS,
   PASSKEY_COOKIE,
+  PASSKEY_IP_ERROR,
+  isPasskeyRpId,
   newChallenge,
   passkeyContext,
   passkeyCookieOptions,
@@ -19,6 +21,11 @@ export async function POST(request: Request) {
   }
   const username = String(body.username ?? "").trim().toLowerCase();
   if (!username) return NextResponse.json({ error: "Choose your user first." }, { status: 400 });
+
+  const { rpId } = passkeyContext(request);
+  if (!isPasskeyRpId(rpId)) {
+    return NextResponse.json({ error: PASSKEY_IP_ERROR }, { status: 400 });
+  }
 
   const user = await prisma.user.findUnique({
     where: { username },
@@ -44,7 +51,6 @@ export async function POST(request: Request) {
     );
   }
 
-  const { rpId } = passkeyContext(request);
   const challenge = newChallenge();
   const res = NextResponse.json({
     challenge,

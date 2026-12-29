@@ -8,8 +8,8 @@ retail shop in Nepal. Runs on one Windows PC over the shop Wi-Fi and installs as
 - Dual AD / BS dates with Nepali fiscal year (Shrawan 1 – Ashadh end)
 - Money stored as integer paisa
 - Local sign-in with PIN, optional password and passkeys (Admin, Cashier), lockout after 5
-  wrong tries. Passkeys need HTTPS or localhost (see [LAN_HTTPS.md](LAN_HTTPS.md)). No cloud,
-  no CDN, no third-party auth.
+  wrong tries. Passkeys need localhost or an HTTPS shop name, not an IP address (see
+  [LAN_HTTPS.md](LAN_HTTPS.md)). No cloud, no CDN, no third-party auth.
 
 Backups are saved automatically each time a till is closed, once a day when the app is opened,
 and on demand. Set a second-copy folder (USB drive or network folder) in Settings → Backups so
@@ -38,7 +38,8 @@ Open `http://<shop-pc-ip>:3000` from any device on the same Wi-Fi. In Edge or Ch
 "Install app" to add it as a desktop or phone app.
 
 To install the app on phones and other devices, serve it over HTTPS with the included
-`scripts/https-proxy.mjs` front door. See [LAN_HTTPS.md](LAN_HTTPS.md).
+`scripts/https-proxy.mjs` front door. Passkeys also need a shop name on the Wi-Fi, not an
+IP address. See [LAN_HTTPS.md](LAN_HTTPS.md).
 
 ## Default logins
 
@@ -135,4 +136,6 @@ tills, vouchers and audit history.
     snapshot, locks a filed return with its IRD acknowledgement number, and carries credit
     forward from the previous BS month only with a warning when that month is missing or draft
   - Password and passkey login: each user can set a password and add passkeys (WebAuthn) in
-    `/account`; login accepts PIN, password or passkey with the same lockout
+    `/account`; login accepts PIN, password or passkey with the same lockout. Passkeys need
+    `localhost` or the HTTPS shop name, not an IP address; on an IP address the page shows a
+    clear note and PIN or password still work

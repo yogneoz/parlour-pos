@@ -4,6 +4,8 @@ import { getCurrentUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import {
   PASSKEY_COOKIE,
+  PASSKEY_IP_ERROR,
+  isPasskeyRpId,
   openChallenge,
   passkeyContext,
   passkeyCookieOptions,
@@ -36,6 +38,7 @@ export async function POST(request: Request) {
 
   try {
     const { rpId, origin } = passkeyContext(request);
+    if (!isPasskeyRpId(rpId)) throw new Error(PASSKEY_IP_ERROR);
     const result = verifyRegistration({
       attestationObject: String(body.attestationObject ?? ""),
       clientDataJSON: String(body.clientDataJSON ?? ""),

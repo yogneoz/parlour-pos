@@ -527,7 +527,8 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   Browsers block service workers and "Install app" on plain `http://<lan-ip>` addresses.
   On a LAN IP over HTTP the app still works while the PC is reachable. For install and
   offline shell on other devices, serve the app over HTTPS on the LAN with
-  `scripts/https-proxy.mjs` (steps in `LAN_HTTPS.md`).
+  `scripts/https-proxy.mjs` (steps in `LAN_HTTPS.md`). Passkeys also need an HTTPS site name
+  (a domain name, not an IP address); browsers reject IP addresses as WebAuthn RP IDs.
 - Bump `CACHE_VERSION` in `public/sw.js` when shell files change.
 
 ## 14. Phase Status
@@ -658,11 +659,18 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   Login supports PIN, password and passkey: `User.passwordHash` (bcrypt; raw spaces kept,
   8-72 bytes), `PasskeyCredential`, local WebAuthn in `src/lib/auth/webauthn.ts` (ES256, DER
   signatures, "none" attestation, trimmed CBOR decoder, HMAC challenge cookie), passkey routes
-  under `/api/auth/passkey/`, `/account` page for own PIN, password and passkeys. Password tries
-  on accounts without a password give a hint and do not count toward lockout. Settlements and
-  VAT use the shared date helpers (`parseAdDate`, `formatAdDate`, `nepalToday`).
-  `scripts/verify-features.ts` (71 checks) is in `npm run check`. Bumped `public/sw.js` cache to
-  v9.
+  under `/api/auth/passkey/`, `/account` page for own PIN, password and passkeys. Passkeys need
+  a WebAuthn RP ID that is a domain name: Chrome rejects an IP address with `SecurityError`.
+  `passkeyContext` derives the RP ID from the request host; the passkey routes reject IP
+  literal hosts with `PASSKEY_IP_ERROR` (`isPasskeyRpId` in `src/lib/auth/webauthn.ts`), and
+  `src/lib/passkey-client.ts` reports `passkeySupport()` as ready, insecure, ip or
+  unsupported so the login and account pages disable the buttons and show a clear note.
+  `LAN_HTTPS.md` gives the shop PC a name (for example `parlour.local`) in router DNS or a
+  hosts file and includes it in the certificate; the HTTPS address for passkeys is
+  `https://parlour.local:3443`. Password tries on accounts without a password give a hint and
+  do not count toward lockout. Settlements and VAT use the shared date helpers (`parseAdDate`,
+  `formatAdDate`, `nepalToday`). `scripts/verify-features.ts` (76 checks) is in `npm run check`.
+  Bumped `public/sw.js` cache to v9.
 
 ## 15. Change Log
 
@@ -801,4 +809,11 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   Aging overdue days use the as-of date; shared date helpers replace local date code; dues row
   keys include the party; WebAuthn trimmed (DER-only signatures, small CBOR subset, shared
   cookie helper, unused fields removed); dead helpers and unused `OpenBill` fields removed.
-  `scripts/verify-features.ts` has 71 checks.
+  `scripts/verify-features.ts` has 77 checks.
+- Passkey HTTPS fix: real Chrome rejected passkey setup on the HTTPS shop IP address with
+  `SecurityError` ("This is an invalid domain") because WebAuthn RP IDs must be domain names.
+  The passkey API routes now reject IP-literal hosts with a clear message, `passkeySupport()`
+  detects IP addresses, insecure pages and unsupported browsers, and the login and account
+  pages show the matching note and disable the passkey buttons on an IP address. `LAN_HTTPS.md`
+  now adds a shop name (`parlour.local`) to the certificate and DNS/hosts, and uses
+  `https://parlour.local:3443` for passkeys. `scripts/verify-features.ts` has 76 checks.

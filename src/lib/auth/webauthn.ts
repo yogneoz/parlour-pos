@@ -13,6 +13,7 @@ import {
   verify as cryptoVerify,
   type KeyObject,
 } from "node:crypto";
+import { isIP } from "node:net";
 
 export const PASSKEY_COOKIE = "parlour_passkey";
 export const PASSKEY_CHALLENGE_TTL_MS = 5 * 60 * 1000;
@@ -388,7 +389,18 @@ export function openChallenge(
   }
 }
 
-/** RP id and origin from the incoming request (works on localhost and LAN HTTPS). */
+/** Shown when the app is opened by an IP address, which browsers do not accept for passkeys. */
+export const PASSKEY_IP_ERROR =
+  "Passkeys need a site name, not an IP address. Open the app with its HTTPS network name (for example https://parlour.local:3443) or localhost on this PC.";
+
+/** True when a hostname can be a WebAuthn RP ID: a domain name or localhost, not an IP address. */
+export function isPasskeyRpId(rpId: string): boolean {
+  const host = rpId.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host || /\s/.test(host) || host.includes("/")) return false;
+  return isIP(host) === 0;
+}
+
+/** RP id and origin from the incoming request (works on localhost and LAN HTTPS with a site name). */
 export function passkeyContext(request: Request): { rpId: string; origin: string } {
   const url = new URL(request.url);
   const host = (

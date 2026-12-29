@@ -9,6 +9,8 @@ import {
 import { getLoginBlock } from "@/lib/auth/throttle";
 import {
   PASSKEY_COOKIE,
+  PASSKEY_IP_ERROR,
+  isPasskeyRpId,
   openChallenge,
   passkeyContext,
   passkeyCookieOptions,
@@ -72,6 +74,7 @@ export async function POST(request: Request) {
 
   try {
     const { rpId, origin } = passkeyContext(request);
+    if (!isPasskeyRpId(rpId)) throw new Error(PASSKEY_IP_ERROR);
     if (credential.rpId && credential.rpId !== rpId) {
       throw new Error(
         `This passkey was set up for ${credential.rpId}. Open the app at that address to use it.`,

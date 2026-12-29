@@ -26,8 +26,10 @@ import {
   PASSKEY_CHALLENGE_TTL_MS,
   decodeCbor,
   fromB64url,
+  isPasskeyRpId,
   newChallenge,
   openChallenge,
+  passkeyContext,
   sealChallenge,
   toB64url,
   verifyAssertion,
@@ -168,8 +170,8 @@ async function main() {
     [cborInt(-2), cborBytes(fromB64url(jwk.x ?? ""))],
     [cborInt(-3), cborBytes(fromB64url(jwk.y ?? ""))],
   ]);
-  const rpId = "127.0.0.1";
-  const origin = "http://127.0.0.1:3001";
+  const rpId = "localhost";
+  const origin = "http://localhost:3001";
   const rpIdHash = createHash("sha256").update(rpId).digest();
   const credentialIdRaw = Buffer.from("verify-passkey-0001");
   const counter4 = (n: number) => {
@@ -304,6 +306,22 @@ async function main() {
     openChallenge(
       sealChallenge({ kind: "reg", challenge: "c", userId: "u1", exp: Date.now() - 1000 }),
     ) === null,
+  );
+  check("passkey RP ID accepts localhost", isPasskeyRpId("localhost"));
+  check("passkey RP ID accepts an HTTPS shop name", isPasskeyRpId("parlour.local"));
+  check(
+    "passkey RP ID rejects IPv4 addresses",
+    !isPasskeyRpId("10.10.2.50") && !isPasskeyRpId("127.0.0.1"),
+  );
+  check("passkey RP ID rejects IPv6 addresses", !isPasskeyRpId("[::1]") && !isPasskeyRpId("::1"));
+  const proxied = passkeyContext(
+    new Request("http://127.0.0.1:3000/api/auth/passkey/login/options", {
+      headers: { "x-forwarded-host": "parlour.local:3443", "x-forwarded-proto": "https" },
+    }),
+  );
+  check(
+    "passkey context uses the forwarded HTTPS shop name",
+    proxied.rpId === "parlour.local" && proxied.origin === "https://parlour.local:3443",
   );
 
   // ---------------------------------------------------------------------------

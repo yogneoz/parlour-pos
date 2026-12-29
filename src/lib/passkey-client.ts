@@ -1,14 +1,44 @@
 // Browser helpers for passkey sign-in and passkey setup. Loaded only in client
 // components. Uses the browser WebAuthn API; no external library.
 
+export type PasskeySupport = "unknown" | "ready" | "insecure" | "ip" | "unsupported";
+
+function isIpHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, "");
+  return host.includes(":") || /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
+}
+
+/** Browser passkey support for the current page. "unknown" on the server. */
+export function passkeySupport(): PasskeySupport {
+  if (typeof window === "undefined") return "unknown";
+  if (window.isSecureContext !== true) return "insecure";
+  if (isIpHost(window.location.hostname)) return "ip";
+  if (
+    typeof window.PublicKeyCredential === "undefined" ||
+    typeof navigator === "undefined" ||
+    typeof navigator.credentials === "undefined"
+  ) {
+    return "unsupported";
+  }
+  return "ready";
+}
+
+/** Plain note for a page where passkeys cannot work, or null when they can. */
+export function passkeySupportMessage(state: PasskeySupport): string | null {
+  if (state === "ip") {
+    return "Passkeys need a site name, not an IP address. Open the shop at its HTTPS name (for example https://parlour.local:3443) or use localhost on this PC. Use PIN or password instead.";
+  }
+  if (state === "insecure") {
+    return "Passkeys need HTTPS or localhost. Open the HTTPS shop name (see LAN_HTTPS.md). Use PIN or password instead.";
+  }
+  if (state === "unsupported") {
+    return "This browser does not support passkeys. Use PIN or password instead.";
+  }
+  return null;
+}
+
 export function passkeySupported(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.isSecureContext === true &&
-    typeof window.PublicKeyCredential !== "undefined" &&
-    typeof navigator !== "undefined" &&
-    typeof navigator.credentials !== "undefined"
-  );
+  return passkeySupport() === "ready";
 }
 
 function b64urlToBytes(text: string): Uint8Array<ArrayBuffer> {
@@ -35,7 +65,9 @@ function passkeyError(err: unknown, fallback: string): Error {
       return new Error("This device already has a passkey for this account.");
     }
     if (err.name === "SecurityError") {
-      return new Error("Passkey needs the same address (HTTPS or localhost) where it was set up.");
+      return new Error(
+        "Passkeys cannot be used at this address. Open the app by its HTTPS site name (not an IP address) or use localhost on this PC.",
+      );
     }
   }
   if (err instanceof Error && err.message) return err;
@@ -71,8 +103,9 @@ function cleanTransports(value: unknown): AuthenticatorTransport[] | undefined {
 
 /** Sign in with a passkey for the chosen username. Returns the redirect path on success. */
 export async function signInWithPasskey(username: string, next: string): Promise<string> {
-  if (!passkeySupported()) {
-    throw new Error("Passkeys need HTTPS or localhost. Open the HTTPS address (see LAN_HTTPS.md).");
+  const support = passkeySupport();
+  if (support !== "ready") {
+    throw new Error(passkeySupportMessage(support) ?? "Passkeys are not available here.");
   }
   try {
     const options = await postJson("/api/auth/passkey/login/options", { username });
@@ -111,8 +144,9 @@ export async function signInWithPasskey(username: string, next: string): Promise
 
 /** Create a new passkey for the signed-in user. */
 export async function registerPasskey(label: string): Promise<void> {
-  if (!passkeySupported()) {
-    throw new Error("Passkeys need HTTPS or localhost. Open the HTTPS address (see LAN_HTTPS.md).");
+  const support = passkeySupport();
+  if (support !== "ready") {
+    throw new Error(passkeySupportMessage(support) ?? "Passkeys are not available here.");
   }
   try {
     const options = await postJson("/api/auth/passkey/register/options", {});

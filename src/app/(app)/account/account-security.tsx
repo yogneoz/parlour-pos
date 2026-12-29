@@ -10,7 +10,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
-import { passkeySupported, registerPasskey } from "@/lib/passkey-client";
+import {
+  passkeySupport,
+  passkeySupportMessage,
+  registerPasskey,
+  type PasskeySupport,
+} from "@/lib/passkey-client";
 import {
   changeMyPinAction,
   removeMyPasskeyAction,
@@ -152,8 +157,14 @@ const passkeySubscribe = () => () => {};
 
 export function PasskeysCard({ passkeys }: { passkeys: PasskeyRow[] }) {
   const router = useRouter();
-  // Server HTML assumes no support; the browser value loads after hydration.
-  const supported = useSyncExternalStore(passkeySubscribe, passkeySupported, () => false);
+  // The browser value loads after hydration; the server renders the neutral state.
+  const support = useSyncExternalStore<PasskeySupport>(
+    passkeySubscribe,
+    passkeySupport,
+    () => "unknown",
+  );
+  const supported = support === "ready";
+  const supportMessage = passkeySupportMessage(support);
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -186,16 +197,13 @@ export function PasskeysCard({ passkeys }: { passkeys: PasskeyRow[] }) {
         </div>
         <CardDescription>
           A passkey signs you in with Windows Hello, your phone fingerprint or face, or a password
-          manager. Passkeys work on localhost or the HTTPS shop address (see LAN_HTTPS.md). Up to 10
-          passkeys per user.
+          manager. Passkeys work on localhost or the HTTPS shop name, not an IP address (see
+          LAN_HTTPS.md). Up to 10 passkeys per user.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {supported === false && (
-          <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            This browser or address does not support passkeys. Open the app at localhost or the HTTPS
-            shop address. On plain LAN HTTP, use PIN or password.
-          </p>
+        {supportMessage && (
+          <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">{supportMessage}</p>
         )}
         <div className="flex flex-wrap items-end gap-2">
           <Field label="Passkey name (optional)" className="min-w-48 flex-1">
@@ -210,7 +218,7 @@ export function PasskeysCard({ passkeys }: { passkeys: PasskeyRow[] }) {
           <Button
             type="button"
             onClick={addPasskey}
-            disabled={busy || supported === false}
+            disabled={busy || !supported}
           >
             <Plus className="h-4 w-4" />
             {busy ? "Waiting for your device..." : "Add passkey"}

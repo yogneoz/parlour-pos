@@ -6,7 +6,12 @@ import { loginAction, type LoginState } from "./actions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { passkeySupported, signInWithPasskey } from "@/lib/passkey-client";
+import {
+  passkeySupport,
+  passkeySupportMessage,
+  signInWithPasskey,
+  type PasskeySupport,
+} from "@/lib/passkey-client";
 import { cn } from "@/lib/utils";
 
 export type LoginUser = { username: string; name: string; role: string };
@@ -23,8 +28,14 @@ export function LoginForm({ next, users }: { next: string; users: LoginUser[] })
   const [password, setPassword] = useState("");
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
-  // Server HTML assumes no support; the browser value loads after hydration.
-  const supported = useSyncExternalStore(passkeySubscribe, passkeySupported, () => false);
+  // The browser value loads after hydration; the server renders the neutral state.
+  const support = useSyncExternalStore<PasskeySupport>(
+    passkeySubscribe,
+    passkeySupport,
+    () => "unknown",
+  );
+  const supported = support === "ready";
+  const supportMessage = passkeySupportMessage(support);
 
   const press = (key: string) => {
     if (key === "clear") setPin("");
@@ -194,15 +205,14 @@ export function LoginForm({ next, users }: { next: string; users: LoginUser[] })
                 variant="outline"
                 className="h-11 w-full"
                 onClick={handlePasskey}
-                disabled={passkeyBusy || !username || supported === false}
+                disabled={passkeyBusy || !username || !supported}
               >
                 <Fingerprint className="h-4 w-4" />
                 {passkeyBusy ? "Waiting for your device..." : "Sign in with passkey"}
               </Button>
-              {supported === false ? (
+              {supportMessage ? (
                 <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                  Passkeys need a secure address: open the app at localhost or the HTTPS shop address (see
-                  LAN_HTTPS.md). You can still sign in with PIN or password.
+                  {supportMessage}
                 </p>
               ) : (
                 <p className="text-center text-[11px] text-muted-foreground">

@@ -4,6 +4,8 @@ import { prisma } from "@/lib/db";
 import {
   PASSKEY_CHALLENGE_TTL_MS,
   PASSKEY_COOKIE,
+  PASSKEY_IP_ERROR,
+  isPasskeyRpId,
   newChallenge,
   passkeyContext,
   passkeyCookieOptions,
@@ -15,6 +17,11 @@ import {
 export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
+
+  const { rpId } = passkeyContext(request);
+  if (!isPasskeyRpId(rpId)) {
+    return NextResponse.json({ error: PASSKEY_IP_ERROR }, { status: 400 });
+  }
 
   const passkeys = await prisma.passkeyCredential.findMany({
     where: { userId: user.id },
@@ -28,7 +35,6 @@ export async function POST(request: Request) {
     );
   }
 
-  const { rpId } = passkeyContext(request);
   const company = await prisma.companyProfile.findUnique({
     where: { id: 1 },
     select: { name: true },
