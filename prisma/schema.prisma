@@ -416,7 +416,8 @@ model SaleItem {
   @@index([staffId])
 }
 
-// Default consumables linked to a service. The actual used quantity is entered on the POS bill.
+// Usual consumables linked to a service. POS lists them first as hints; staff search and add
+// the consumables actually used on the bill.
 model ServiceConsumable {
   id               String   @id @default(cuid())
   serviceItemId    String

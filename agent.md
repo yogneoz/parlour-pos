@@ -237,7 +237,8 @@ under 1020 in Phase 2 with `isBank = true`.
 - Stock adjustment (`STOCK_ADJUSTMENT`): Dr Direct Salon Consumables Used 5100 (consumables)
   or COGS - Retail 5000 (products) at weighted average cost, Cr the matching inventory account.
 - Service consumables: salon consumables use base units (ml, g, pcs). A POS service line can
-  record actual used consumables (defaults come from the service link, or staff add one). The
+  record actual used consumables: staff search and pick each consumable on the bill (service
+  links list usual consumables first as hints; nothing is added automatically). The
   `SALES` voucher adds Dr 5100 Direct Salon Consumables Used / Cr 1210 Inventory - Salon
   Consumables at weighted average cost, snapshots each use in `SaleConsumable` (qty, unit,
   unit cost, cost, service line) and deducts stock + FIFO batches. Sales returns restore the
@@ -618,10 +619,12 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   Migration `service_consumables` adds `ServiceConsumable`, `SaleConsumable` and
   `SalesReturnConsumable`. Salon consumable items require base units (ml, g or pcs) in the
   item form, server validation, purchase entry, opening stock and CSV import, and their unit is
-  locked once stock exists. Service items link default consumables and default amounts in
+  locked once stock exists. Service items link their usual consumables and hint amounts in
   Items & Services (`src/lib/service-consumables.ts`, audited as `SERVICE_CONSUMABLE_UPDATE`).
-  POS service lines show linked consumables with editable actual used quantities plus
-  "Add consumable"; stock is checked across the whole bill and blank/zero means not used.
+  POS service lines start with no consumables: staff search consumable items by name, SKU or
+  barcode and pick the ones used (any number per service line), then enter actual used
+  quantities; linked consumables show first with their default quantity as a hint. Stock is
+  checked across the whole bill and blank/zero means not used.
   `createSale` posts Dr 5100 / Cr 1210 at weighted average cost, snapshots usage, deducts stock
   and FIFO batches, includes consumable cost in `Sale.costTotalPaisa`, and leaves service
   revenue/VAT/commission unchanged. `createSalesReturn` restores the proportional share of
@@ -823,3 +826,15 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   (`prisma/ci.db`). `loadOpenBills()` now defaults `asOf` to `nepalToday()` (12:00 UTC of the
   Nepal civil day) instead of `new Date()`, so today's credit bills show on the Dues page all
   day; this also removes the time-of-day failure in `scripts/verify-features.ts`.
+- POS consumable search picker: adding a service on POS Billing no longer adds linked
+  consumables to the bill. Each service line starts with no consumables. Staff search consumable
+  items (name, SKU or barcode) and select each one used; a service line can carry any number of
+  different consumables. Linked consumables show first in the search list with their default
+  quantity as a hint. Item form helper text updated.
+- POS layout refresh: moved the item search bar and results into the Quick pick card. Desktop
+  width split is `minmax(0,1fr)` for Current bill and `minmax(280px,30%)` for Quick pick (70/30
+  with a 280px floor; still from the `lg` breakpoint, 1024px). Quick pick tiles use a compact
+  two-column grid with smaller text; search results are compact rows. On desktop the Quick pick
+  card is sticky (top 5rem, max height 100vh - 6rem) with its own scroll area, so it stays
+  visible while the bill scrolls. Mobile still shows Quick pick first in one column and does not
+  stick.

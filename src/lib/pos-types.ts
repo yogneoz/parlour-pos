@@ -5,6 +5,8 @@ import type { PaymentMode } from "@/lib/sales";
 export type PosConsumable = {
   id: string;
   name: string;
+  sku: string | null;
+  barcode: string | null;
   unit: string;
   stockQtyMilli: number;
 };

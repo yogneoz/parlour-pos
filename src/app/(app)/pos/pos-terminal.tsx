@@ -15,6 +15,7 @@ import type {
   PosBank,
   PosCheckoutPayload,
   PosConsumable,
+  PosConsumableDefault,
   PosCustomer,
   PosItem,
   PosStaff,
@@ -200,6 +201,126 @@ function computePayments(payments: PaymentLine[], singleAmountText: string) {
   return { lines, error, paidPaisa };
 }
 
+// Search and pick the consumables used by one service line. Linked (usual) consumables show
+// first with their default quantity as a hint, but nothing is added until staff pick it.
+function ConsumablePicker({
+  serviceName,
+  available,
+  usualLinks,
+  onAdd,
+}: {
+  serviceName: string;
+  available: PosConsumable[];
+  usualLinks: PosConsumableDefault[];
+  onAdd: (consumableItemId: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const usualById = new Map(
+    usualLinks.map((link) => [link.consumableItemId, link.defaultQtyMilli]),
+  );
+  const q = query.trim().toLowerCase();
+  const matches = available
+    .filter(
+      (c) =>
+        !q || [c.name, c.sku ?? "", c.barcode ?? ""].some((t) => t.toLowerCase().includes(q)),
+    )
+    .sort((a, b) => {
+      const aUsual = usualById.has(a.id) ? 0 : 1;
+      const bUsual = usualById.has(b.id) ? 0 : 1;
+      return aUsual !== bUsual ? aUsual - bUsual : a.name.localeCompare(b.name);
+    });
+  const pick = (consumableItemId: string) => {
+    onAdd(consumableItemId);
+    setQuery("");
+    setOpen(true);
+  };
+  return (
+    <div
+      className="relative mt-1.5"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
+      }}
+    >
+      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            setQuery("");
+            setOpen(false);
+            return;
+          }
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (q && matches.length > 0) pick(matches[0].id);
+          }
+        }}
+        placeholder="Search by name, SKU or barcode..."
+        className={cn("h-8 pl-8 text-xs", query && "pr-14")}
+        aria-label={`Search consumables for ${serviceName}`}
+        autoComplete="off"
+      />
+      {query && (
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setQuery("")}
+          className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          aria-label="Clear consumable search"
+        >
+          Clear
+        </button>
+      )}
+      {open && (
+        <div className="absolute left-0 right-0 z-20 mt-1 overflow-hidden rounded-lg border bg-card shadow-md">
+          {matches.length === 0 ? (
+            <p className="px-3 py-2 text-[11px] text-muted-foreground">
+              No consumables match &ldquo;{query.trim()}&rdquo;.
+            </p>
+          ) : (
+            <ul className="max-h-48 divide-y overflow-y-auto">
+              {matches.map((c) => {
+                const usualQty = usualById.get(c.id);
+                return (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => pick(c.id)}
+                      aria-label={`Add ${c.name} to ${serviceName}`}
+                      className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-accent/60"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-xs font-medium">{c.name}</span>
+                        <span className="block text-[10px] text-muted-foreground">
+                          {c.sku ? `${c.sku} · ` : ""}In stock{" "}
+                          {formatQtyFromMilli(c.stockQtyMilli)} {c.unit}
+                          {usualQty !== undefined && usualQty > 0
+                            ? ` · default ${formatQtyFromMilli(usualQty)} ${c.unit}`
+                            : ""}
+                        </span>
+                      </span>
+                      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary">
+                        <Plus className="h-3 w-3" /> Add
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function PosTerminal({
   tillSessionNo,
   items,
@@ -349,15 +470,7 @@ export function PosTerminal({
         const next = item.kind === "SERVICE" ? Math.floor(cur / 1000) * 1000 + 1000 : cur + 1000;
         return prev.map((l) => (l.itemId === item.id ? { ...l, qty: formatQtyFromMilli(next) } : l));
       }
-      const defaultConsumables: CartConsumable[] =
-        item.kind === "SERVICE"
-          ? item.consumables
-              .filter((link) => consumableById.has(link.consumableItemId))
-              .map((link) => ({
-                itemId: link.consumableItemId,
-                qty: link.defaultQtyMilli > 0 ? formatQtyFromMilli(link.defaultQtyMilli) : "",
-              }))
-          : [];
+      // Consumables are never added automatically. Staff search and pick the ones used.
       return [
         ...prev,
         {
@@ -365,7 +478,7 @@ export function PosTerminal({
           qty: "1",
           lineDiscount: "",
           staffId: "",
-          consumables: defaultConsumables,
+          consumables: [],
         },
       ];
     });
@@ -486,106 +599,217 @@ export function PosTerminal({
   };
 
   return (
-    <div className="grid gap-5 lg:grid-cols-3">
-      {/* ---------------- Quick pick (right on desktop) ---------------- */}
-      <div className="order-1 lg:order-2 lg:col-span-1">
-        <Card>
-          <CardHeader className="pb-3">
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(280px,30%)]">
+      {/* ---------------- Quick pick (right on desktop, sticky while the bill scrolls) ---------------- */}
+      <div className="order-1 lg:sticky lg:top-20 lg:order-2 lg:self-start">
+        <Card className="flex flex-col overflow-hidden lg:max-h-[calc(100vh-6rem)]">
+          <CardHeader className="shrink-0 space-y-1 px-3 pb-2 pt-3">
             <CardTitle className="flex items-center gap-2 text-base">
               <Zap className="h-4 w-4 text-primary" /> Quick pick
             </CardTitle>
-            <CardDescription>Tap a service or product to add it to the bill.</CardDescription>
+            <CardDescription className="text-xs">
+              Search or tap a service or product to add it to the bill.
+            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
-        <div className="flex flex-wrap gap-2">
-          {(
-            [
-              ["ALL", `All (${items.length})`],
-              ["SERVICE", `Services (${serviceCount})`],
-              ["RETAIL_PRODUCT", `Products (${productCount})`],
-            ] as const
-          ).map(([key, label]) => (
-            <Button
-              key={key}
-              type="button"
-              size="sm"
-              variant={tab === key ? "default" : "outline"}
-              onClick={() => setTab(key)}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
-
-        {categoryOptions.length > 0 && (
-          <Select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="h-8 text-xs"
-            aria-label="Filter Quick pick by category"
-          >
-            <option value="">All categories</option>
-            {categoryOptions.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </Select>
-        )}
-
-        {visibleItems.length === 0 ? (
-          <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-            No items in this tab yet.
-          </p>
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
-            {visibleItems.map((item) => {
-              const outOfStock = item.kind === "RETAIL_PRODUCT" && item.stockQtyMilli <= 0;
-              const inCart = cart.find((l) => l.itemId === item.id);
-              return (
+          <CardContent className="flex min-h-0 flex-1 flex-col gap-2 px-3 pb-3">
+            <div className="relative shrink-0">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setSearch("");
+                }}
+                placeholder="Search or scan item..."
+                className={cn("h-9 pl-8 text-sm", search && "pr-14")}
+                aria-label="Search items"
+              />
+              {search && (
                 <button
-                  key={item.id}
                   type="button"
-                  onClick={() => addItem(item)}
-                  disabled={outOfStock}
-                  className={cn(
-                    "flex flex-col items-start gap-1.5 rounded-xl border bg-card p-3 text-left shadow-sm transition-all hover:border-primary/50 hover:shadow-md active:scale-[0.99] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50",
-                    inCart && "border-primary ring-1 ring-primary/30",
-                  )}
+                  onClick={() => setSearch("")}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  aria-label="Clear search"
                 >
-                  <div className="flex w-full items-start justify-between gap-2">
-                    <span className="text-sm font-semibold leading-snug">{item.name}</span>
-                    {inCart && (
-                      <Badge variant="default" className="shrink-0">
-                        {qtyOf(inCart.qty) !== null ? formatQtyFromMilli(qtyOf(inCart.qty) ?? 0) : "?"} {item.unit}
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="flex w-full items-center justify-between gap-2 text-xs">
-                    <span className="font-mono font-semibold text-primary">
-                      {formatNPR(item.salePricePaisa)}
-                    </span>
-                    {item.kind === "SERVICE" ? (
-                      <Badge variant="secondary">Service</Badge>
-                    ) : outOfStock ? (
-                      <Badge variant="muted">Out of stock</Badge>
-                    ) : (
-                      <span className="text-muted-foreground">
-                        Stock: {formatQtyFromMilli(item.stockQtyMilli)} {item.unit}
-                      </span>
-                    )}
-                  </div>
+                  Clear
                 </button>
-              );
-            })}
-          </div>
-        )}
+              )}
+            </div>
+
+            {query ? (
+              <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border bg-card">
+                {searchResults.length === 0 ? (
+                  <p className="px-3 py-6 text-center text-xs text-muted-foreground">
+                    No items match &ldquo;{search.trim()}&rdquo;.
+                  </p>
+                ) : (
+                  <ul className="divide-y">
+                    {searchResults.map((item) => {
+                      const outOfStock =
+                        item.kind === "RETAIL_PRODUCT" && item.stockQtyMilli <= 0;
+                      const inCart = cart.find((l) => l.itemId === item.id);
+                      const inCartQty = inCart ? qtyOf(inCart.qty) : null;
+                      return (
+                        <li key={item.id}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              addItem(item);
+                              setSearch("");
+                            }}
+                            disabled={outOfStock}
+                            aria-label={`Add ${item.name} to the bill`}
+                            className="flex w-full cursor-pointer items-start justify-between gap-2 px-2.5 py-2 text-left transition-colors hover:bg-accent/50 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="rounded bg-accent px-1 py-0.5 font-mono text-[10px] font-semibold text-primary">
+                                  {item.sku ?? "NO SKU"}
+                                </span>
+                                {inCart && (
+                                  <Badge
+                                    variant="default"
+                                    className="h-4 px-1.5 py-0 text-[10px]"
+                                  >
+                                    In bill
+                                    {inCartQty !== null
+                                      ? ` × ${formatQtyFromMilli(inCartQty)}`
+                                      : ""}
+                                  </Badge>
+                                )}
+                              </div>
+                              <p className="text-xs font-semibold leading-snug">{item.name}</p>
+                              <p className="text-[10px] text-muted-foreground">
+                                {item.kind === "SERVICE"
+                                  ? "Service"
+                                  : outOfStock
+                                    ? "Out of stock"
+                                    : `In stock ${formatQtyFromMilli(item.stockQtyMilli)} ${item.unit}`}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 flex-col items-end gap-0.5">
+                              <span className="font-mono text-xs font-semibold">
+                                {formatNPR(item.salePricePaisa)}
+                              </span>
+                              <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-primary">
+                                <Plus className="h-3 w-3" />
+                                {outOfStock ? "Unavailable" : "Add"}
+                              </span>
+                            </div>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="flex shrink-0 flex-wrap gap-1.5">
+                  {(
+                    [
+                      ["ALL", `All (${items.length})`],
+                      ["SERVICE", `Services (${serviceCount})`],
+                      ["RETAIL_PRODUCT", `Products (${productCount})`],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <Button
+                      key={key}
+                      type="button"
+                      size="sm"
+                      variant={tab === key ? "default" : "outline"}
+                      className="h-7 px-2 text-xs"
+                      onClick={() => setTab(key)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+
+                {categoryOptions.length > 0 && (
+                  <Select
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    className="h-8 shrink-0 text-xs"
+                    aria-label="Filter Quick pick by category"
+                  >
+                    <option value="">All categories</option>
+                    {categoryOptions.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+
+                {visibleItems.length === 0 ? (
+                  <p className="rounded-lg border border-dashed px-3 py-6 text-center text-xs text-muted-foreground">
+                    No items in this tab yet.
+                  </p>
+                ) : (
+                  <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      {visibleItems.map((item) => {
+                        const outOfStock =
+                          item.kind === "RETAIL_PRODUCT" && item.stockQtyMilli <= 0;
+                        const inCart = cart.find((l) => l.itemId === item.id);
+                        const cartQty = inCart ? qtyOf(inCart.qty) : null;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => addItem(item)}
+                            disabled={outOfStock}
+                            className={cn(
+                              "flex min-h-[76px] cursor-pointer flex-col items-stretch gap-1 rounded-lg border bg-card p-2 text-left shadow-sm transition-all hover:border-primary/50 hover:shadow-md active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50",
+                              inCart && "border-primary ring-1 ring-primary/30",
+                            )}
+                          >
+                            <div className="flex w-full items-start justify-between gap-1">
+                              <span className="line-clamp-2 text-xs font-semibold leading-snug">
+                                {item.name}
+                              </span>
+                              {inCart && (
+                                <Badge
+                                  variant="default"
+                                  className="h-4 shrink-0 px-1 py-0 text-[10px]"
+                                >
+                                  ×{cartQty !== null ? formatQtyFromMilli(cartQty) : "?"}
+                                </Badge>
+                              )}
+                            </div>
+                            <div className="mt-auto space-y-0.5">
+                              <div className="font-mono text-[11px] font-semibold text-primary">
+                                {formatNPR(item.salePricePaisa)}
+                              </div>
+                              {item.kind === "SERVICE" ? (
+                                <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                                  Service
+                                </Badge>
+                              ) : outOfStock ? (
+                                <Badge variant="muted" className="px-1.5 py-0 text-[10px]">
+                                  Out of stock
+                                </Badge>
+                              ) : (
+                                <span className="block truncate text-[10px] text-muted-foreground">
+                                  Stock {formatQtyFromMilli(item.stockQtyMilli)} {item.unit}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </CardContent>
         </Card>
       </div>
 
       {/* ---------------- Current bill (left, wider on desktop) ---------------- */}
-      <div className="order-2 lg:order-1 lg:col-span-2">
+      <div className="order-2 min-w-0 lg:order-1">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
             <CardTitle className="flex items-center gap-2 text-base">
@@ -595,110 +819,6 @@ export function PosTerminal({
             <Badge variant="secondary">{tillSessionNo}</Badge>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="space-y-2">
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") setSearch("");
-                  }}
-                  placeholder="Search item, SKU or scan barcode..."
-                  className={cn("h-11 pl-9", search && "pr-16")}
-                  aria-label="Search items"
-                />
-                {search && (
-                  <button
-                    type="button"
-                    onClick={() => setSearch("")}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                    aria-label="Clear search"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-
-              {query && (
-                <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-                  {searchResults.length === 0 ? (
-                    <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-                      No items match &ldquo;{search.trim()}&rdquo;.
-                    </p>
-                  ) : (
-                    <ul className="max-h-[24rem] divide-y overflow-y-auto">
-                      {searchResults.map((item) => {
-                        const outOfStock =
-                          item.kind === "RETAIL_PRODUCT" && item.stockQtyMilli <= 0;
-                        const inCart = cart.find((l) => l.itemId === item.id);
-                        const inCartQty = inCart ? qtyOf(inCart.qty) : null;
-                        return (
-                          <li key={item.id}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                addItem(item);
-                                setSearch("");
-                              }}
-                              disabled={outOfStock}
-                              aria-label={`Add ${item.name} to the bill`}
-                              className="flex w-full cursor-pointer items-start justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/50 disabled:cursor-not-allowed disabled:opacity-60"
-                            >
-                              <div className="min-w-0 space-y-1.5">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="rounded-md bg-accent px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary">
-                                    {item.sku ?? "NO SKU"}
-                                  </span>
-                                  <span className="text-sm font-semibold leading-snug">
-                                    {item.name}
-                                  </span>
-                                  {inCart && (
-                                    <Badge variant="default">
-                                      In bill
-                                      {inCartQty !== null
-                                        ? `: ${formatQtyFromMilli(inCartQty)} ${item.unit}`
-                                        : ""}
-                                    </Badge>
-                                  )}
-                                </div>
-                                <p className="text-xs text-muted-foreground">
-                                  Barcode: {item.barcode ?? "—"} · Category:{" "}
-                                  {item.categoryName ??
-                                    (item.kind === "SERVICE" ? "Service" : "Retail product")}{" "}
-                                  · Unit: {item.unit}
-                                </p>
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  {item.kind === "SERVICE" ? (
-                                    <Badge variant="secondary">Service</Badge>
-                                  ) : outOfStock ? (
-                                    <Badge variant="destructive">Out of stock</Badge>
-                                  ) : (
-                                    <Badge variant="success">
-                                      In stock: {formatQtyFromMilli(item.stockQtyMilli)} {item.unit}
-                                    </Badge>
-                                  )}
-                                </div>
-                              </div>
-                              <div className="flex shrink-0 flex-col items-end gap-1.5">
-                                <span className="font-mono text-sm font-semibold">
-                                  {formatNPR(item.salePricePaisa)}
-                                </span>
-                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
-                                  <Plus className="h-3.5 w-3.5" />
-                                  {outOfStock ? "Unavailable" : "Select / Add"}
-                                </span>
-                              </div>
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </div>
-
             {cart.length === 0 ? (
               <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
                 Search or use Quick pick to add a service or product.
@@ -808,27 +928,29 @@ export function PosTerminal({
                             <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                               Consumables used
                             </span>
-                            {availableConsumables.length > 0 && (
-                              <Select
-                                value=""
-                                onChange={(e) => {
-                                  if (e.target.value) addConsumable(item.id, e.target.value);
-                                }}
-                                className="h-7 w-auto max-w-44 text-xs"
-                                aria-label={`Add consumable to ${item.name}`}
-                              >
-                                <option value="">+ Add consumable</option>
-                                {availableConsumables.map((c) => (
-                                  <option key={c.id} value={c.id}>
-                                    {c.name} ({formatQtyFromMilli(c.stockQtyMilli)} {c.unit})
-                                  </option>
-                                ))}
-                              </Select>
+                            {line.consumables.length > 0 && (
+                              <span className="text-[10px] font-medium text-muted-foreground">
+                                {line.consumables.length} selected
+                              </span>
                             )}
                           </div>
-                          {line.consumables.length === 0 ? (
+                          {availableConsumables.length > 0 && (
+                            <ConsumablePicker
+                              serviceName={item.name}
+                              available={availableConsumables}
+                              usualLinks={item.consumables}
+                              onAdd={(consumableItemId) =>
+                                addConsumable(item.id, consumableItemId)
+                              }
+                            />
+                          )}
+                          {consumables.length === 0 ? (
                             <p className="mt-1 text-[11px] text-muted-foreground">
-                              None recorded. Add a consumable if this service used one.
+                              No salon consumables exist yet. Add them in Items &amp; Services.
+                            </p>
+                          ) : line.consumables.length === 0 ? (
+                            <p className="mt-1 text-[11px] text-muted-foreground">
+                              None added yet. Search and select each consumable this service used.
                             </p>
                           ) : (
                             <div className="mt-1.5 space-y-1.5">
