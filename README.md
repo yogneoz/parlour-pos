@@ -117,7 +117,9 @@ tills, vouchers and audit history.
 - Service consumable tracking: done (salon consumables use base units ml, g or pcs; services
   link their usual consumables with hint amounts; on each POS service line staff search and
   select any number of consumables used and enter the actual quantity, nothing is added
-  automatically, while retail products stay separate; sale deducts consumable stock at
+  automatically; before checkout a soft, non-blocking check offers one-tap buttons to add
+  usual consumables at their default amounts when a service has none added, and flags blank
+  amounts; retail products stay separate; sale deducts consumable stock at
   weighted average cost to 5100/1210; partial and full returns restore the same share of
   recorded usage at its recorded cost; sale and return reversals put stock and cost back)
 - Practice / demo data reset: done (Settings → Practice / demo data has Reset demo data and

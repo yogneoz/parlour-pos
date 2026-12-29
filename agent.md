@@ -623,7 +623,10 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   Items & Services (`src/lib/service-consumables.ts`, audited as `SERVICE_CONSUMABLE_UPDATE`).
   POS service lines start with no consumables: staff search consumable items by name, SKU or
   barcode and pick the ones used (any number per service line), then enter actual used
-  quantities; linked consumables show first with their default quantity as a hint. Stock is
+  quantities; linked consumables show first with their default quantity as a hint. Before
+  checkout a soft, non-blocking check lists services whose usual consumables are linked but
+  none are added (one-tap buttons add each usual item at its default amount) and added
+  consumables with a blank amount (usual ones get a button to fill the usual amount). Stock is
   checked across the whole bill and blank/zero means not used.
   `createSale` posts Dr 5100 / Cr 1210 at weighted average cost, snapshots usage, deducts stock
   and FIFO batches, includes consumable cost in `Sale.costTotalPaisa`, and leaves service
@@ -838,3 +841,8 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   card is sticky (top 5rem, max height 100vh - 6rem) with its own scroll area, so it stays
   visible while the bill scrolls. Mobile still shows Quick pick first in one column and does not
   stick.
+- POS consumables soft check: before checkout, a non-blocking panel warns when a service line
+  has usual consumables linked but none are added (with one-tap buttons that add each usual
+  item at its default amount, blank when no default is set) or when an added consumable has a
+  blank amount (usual items get a button to fill the usual amount). Complete Sale stays
+  enabled; blank amounts are still not recorded.
