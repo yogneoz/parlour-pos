@@ -1,6 +1,6 @@
-// Login attempt throttling. Five wrong PINs for the same user within 15 minutes
-// block that user for 15 minutes. A successful sign-in or a PIN reset/change clears
-// the count, so the user can sign in again right away.
+// Login attempt throttling. Five wrong sign-ins (PIN, password or passkey) for the same
+// user within 15 minutes block that user for 15 minutes. A successful sign-in or a PIN
+// reset/change clears the count, so the user can sign in again right away.
 
 import type { Tx } from "@/lib/accounting/post";
 

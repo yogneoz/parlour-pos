@@ -82,6 +82,7 @@ export async function saveItemAction(
     const purchasePricePaisa = paisaField(formData, "purchasePrice", "Purchase cost");
     const notes = optionalField(formData, "notes", 500);
     const active = checkboxField(formData, "active");
+    const categoryId = textField(formData, "categoryId").trim() || null;
     const serviceLinks = kind === "SERVICE" ? parseServiceLinks(formData) : [];
 
     let reorderLevelMilli = 0;
@@ -106,9 +107,14 @@ export async function saveItemAction(
       reorderLevelMilli,
       notes,
       active,
+      categoryId,
     };
 
     await prisma.$transaction(async (tx) => {
+      if (categoryId) {
+        const category = await tx.category.findUnique({ where: { id: categoryId }, select: { id: true } });
+        if (!category) throw new Error("Choose a valid category.");
+      }
       let itemId = id;
       if (id) {
         const existing = await tx.item.findUnique({ where: { id } });
@@ -120,13 +126,40 @@ export async function saveItemAction(
         ) {
           throw new Error("This consumable already has stock. Its unit cannot be changed.");
         }
+        const priceChanges: string[] = [];
+        if (existing.purchasePricePaisa !== purchasePricePaisa) {
+          await tx.itemPriceHistory.create({
+            data: {
+              itemId: id,
+              field: "COST",
+              oldPaisa: existing.purchasePricePaisa,
+              newPaisa: purchasePricePaisa,
+              changedById: user.id,
+            },
+          });
+          priceChanges.push(`cost ${existing.purchasePricePaisa} -> ${purchasePricePaisa}`);
+        }
+        if (existing.salePricePaisa !== salePricePaisa) {
+          await tx.itemPriceHistory.create({
+            data: {
+              itemId: id,
+              field: "SALE",
+              oldPaisa: existing.salePricePaisa,
+              newPaisa: salePricePaisa,
+              changedById: user.id,
+            },
+          });
+          priceChanges.push(`sale ${existing.salePricePaisa} -> ${salePricePaisa}`);
+        }
         await tx.item.update({ where: { id }, data });
         await audit(tx, {
           userId: user.id,
           action: "ITEM_UPDATE",
           entity: "Item",
           entityId: id,
-          details: `${kind} ${name}`,
+          details: `${kind} ${name}${
+            priceChanges.length ? ` (price changed: ${priceChanges.join(", ")})` : ""
+          }`,
         });
       } else {
         const created = await tx.item.create({ data });

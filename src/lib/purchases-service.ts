@@ -13,6 +13,7 @@ import { ADJUSTMENT_TYPE_LABELS, isAdjustmentType } from "@/lib/stock";
 import { BASE_UNIT_ERROR, isBaseUnit } from "@/lib/items";
 import { vatForTaxable } from "@/lib/tax";
 import { consumeBatchesFifo, createBatch } from "@/lib/batches";
+import { creditDueDate } from "@/lib/credit";
 
 async function requireOpenTill(tx: Tx) {
   const session = await tx.tillSession.findFirst({ where: { status: "OPEN" } });
@@ -180,6 +181,8 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
     lines,
   });
 
+  const purchaseDue =
+    paymentMode === "CREDIT" ? creditDueDate(dual.adDate, vendor.creditDays) : null;
   const purchase = await tx.purchase.create({
     data: {
       purchaseNo: voucher.voucherNo,
@@ -188,6 +191,8 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
       adDate: dual.adDate,
       bsDate: dual.bsDate,
       bsFiscalYear: dual.bsFiscalYear,
+      dueDate: purchaseDue?.dueDate ?? null,
+      dueBsDate: purchaseDue?.dueBsDate ?? null,
       totalPaisa: grandTotalPaisa,
       vatPaisa,
       vatRatePercent: vat.ratePercent,
@@ -260,7 +265,7 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
     action: "PURCHASE_POST",
     entity: "Purchase",
     entityId: purchase.id,
-    details: `${voucher.voucherNo}: ${vendor.name}, ${grandTotalPaisa} paisa by ${paymentMode}${vatPaisa > 0 ? ` (net ${totalPaisa} + VAT ${vatPaisa})` : ""}`,
+    details: `${voucher.voucherNo}: ${vendor.name}, ${grandTotalPaisa} paisa by ${paymentMode}${vatPaisa > 0 ? ` (net ${totalPaisa} + VAT ${vatPaisa})` : ""}${purchaseDue ? `, due ${purchaseDue.dueBsDate}` : ""}`,
   });
 
   return { purchase, voucher };

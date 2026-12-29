@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CheckCircle2, Package, Pencil, Plus } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
+import { formatNepalDateTime } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
 import { formatQtyFromMilli } from "@/lib/quantity";
 import { ITEM_KIND_LABELS, ITEM_KINDS, tracksStock, type ItemKind } from "@/lib/items";
@@ -23,15 +24,22 @@ const KIND_BADGE: Record<string, string> = {
 export default async function ItemsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ edit?: string; saved?: string; kind?: string }>;
+  searchParams: Promise<{ edit?: string; saved?: string; kind?: string; category?: string }>;
 }) {
   await requireUser();
-  const { edit, saved, kind: kindFilter } = await searchParams;
+  const { edit, saved, kind: kindFilter, category: categoryParam } = await searchParams;
 
-  const items = await prisma.item.findMany({ orderBy: [{ kind: "asc" }, { name: "asc" }] });
+  const items = await prisma.item.findMany({
+    orderBy: [{ kind: "asc" }, { name: "asc" }],
+    include: { category: { select: { id: true, name: true } } },
+  });
+  const categories = await prisma.category.findMany({
+    orderBy: [{ active: "desc" }, { name: "asc" }],
+    select: { id: true, name: true, active: true },
+  });
   const editingNew = edit === "new";
   const editing = edit && !editingNew ? items.find((i) => i.id === edit) : undefined;
-  const [consumableOptions, linkedConsumables] = await Promise.all([
+  const [consumableOptions, linkedConsumables, priceHistory] = await Promise.all([
     prisma.item.findMany({
       where: { kind: "SALON_CONSUMABLE" },
       orderBy: [{ active: "desc" }, { name: "asc" }],
@@ -44,10 +52,27 @@ export default async function ItemsPage({
           select: { consumableItemId: true, defaultQtyMilli: true },
         })
       : Promise.resolve([]),
+    editing
+      ? prisma.itemPriceHistory.findMany({
+          where: { itemId: editing.id },
+          orderBy: { changedAt: "desc" },
+          take: 10,
+          include: { changedBy: { select: { name: true } } },
+        })
+      : Promise.resolve([]),
   ]);
   const showForm = editingNew || Boolean(editing);
   const activeFilter = ITEM_KINDS.includes(kindFilter as ItemKind) ? (kindFilter as ItemKind) : null;
-  const visible = activeFilter ? items.filter((i) => i.kind === activeFilter) : items;
+  const categoryFilter = (categoryParam ?? "").trim();
+  const categoryKnown =
+    categoryFilter === "none" || categories.some((c) => c.id === categoryFilter);
+  const activeCategory = categoryKnown ? categoryFilter : "";
+  const visible = items.filter(
+    (i) =>
+      (!activeFilter || i.kind === activeFilter) &&
+      (!activeCategory ||
+        (activeCategory === "none" ? i.categoryId === null : i.categoryId === activeCategory)),
+  );
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -101,27 +126,97 @@ export default async function ItemsPage({
                       reorderLevelMilli: editing.reorderLevelMilli,
                       notes: editing.notes,
                       active: editing.active,
+                      categoryId: editing.categoryId,
                     }
                   : null
               }
               consumables={consumableOptions}
+              categories={categories}
               linkedConsumables={linkedConsumables}
             />
           </CardContent>
         </Card>
       )}
 
-      <div className="flex flex-wrap gap-2">
+      {editing && priceHistory.length > 0 && (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Price history — {editing.name}</CardTitle>
+            <CardDescription>
+              Last 10 changes to the sale price and purchase cost. Each change is also in the audit
+              log.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                    <th className="px-4 py-2 font-medium">When</th>
+                    <th className="px-4 py-2 font-medium">Field</th>
+                    <th className="px-4 py-2 text-right font-medium">Old</th>
+                    <th className="px-4 py-2 text-right font-medium">New</th>
+                    <th className="hidden px-4 py-2 font-medium sm:table-cell">Changed by</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {priceHistory.map((h) => (
+                    <tr key={h.id} className="border-t last:border-b-0">
+                      <td className="whitespace-nowrap px-4 py-2 text-xs">{formatNepalDateTime(h.changedAt)}</td>
+                      <td className="px-4 py-2 text-xs">{h.field === "SALE" ? "Sale price" : "Purchase cost"}</td>
+                      <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(h.oldPaisa)}</td>
+                      <td className="px-4 py-2 text-right font-mono text-xs font-semibold">{formatNPR(h.newPaisa)}</td>
+                      <td className="hidden px-4 py-2 text-xs sm:table-cell">{h.changedBy?.name ?? "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
         <Button asChild variant={activeFilter === null ? "default" : "outline"} size="sm">
-          <Link href="/masters/items">All ({items.length})</Link>
+          <Link href={activeCategory ? `/masters/items?category=${activeCategory}` : "/masters/items"}>
+            All ({items.length})
+          </Link>
         </Button>
         {ITEM_KINDS.map((k) => (
           <Button key={k} asChild variant={activeFilter === k ? "default" : "outline"} size="sm">
-            <Link href={`/masters/items?kind=${k}`}>
+            <Link
+              href={`/masters/items?kind=${k}${activeCategory ? `&category=${activeCategory}` : ""}`}
+            >
               {ITEM_KIND_LABELS[k]} ({items.filter((i) => i.kind === k).length})
             </Link>
           </Button>
         ))}
+        {categories.length > 0 && (
+          <form method="get" action="/masters/items" className="ml-auto flex items-center gap-2">
+            {activeFilter && <input type="hidden" name="kind" value={activeFilter} />}
+            <label htmlFor="category-filter" className="text-xs text-muted-foreground">
+              Category
+            </label>
+            <select
+              id="category-filter"
+              name="category"
+              defaultValue={activeCategory}
+              className="h-8 rounded-md border border-input bg-card px-2 text-xs shadow-sm"
+            >
+              <option value="">All categories</option>
+              <option value="none">Uncategorised</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                  {c.active ? "" : " (inactive)"}
+                </option>
+              ))}
+            </select>
+            <Button type="submit" variant="outline" size="sm">
+              Filter
+            </Button>
+          </form>
+        )}
       </div>
 
       <Card>
@@ -145,6 +240,7 @@ export default async function ItemsPage({
                   <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
                     <th className="px-4 py-2 font-medium">Kind</th>
                     <th className="px-4 py-2 font-medium">Item</th>
+                    <th className="hidden px-4 py-2 font-medium md:table-cell">Category</th>
                     <th className="hidden px-4 py-2 font-medium lg:table-cell">SKU / Barcode</th>
                     <th className="px-4 py-2 font-medium">Unit</th>
                     <th className="px-4 py-2 text-right font-medium">Sale price</th>
@@ -168,6 +264,7 @@ export default async function ItemsPage({
                         </span>
                       </td>
                       <td className="px-4 py-2 font-medium">{i.name}</td>
+                      <td className="hidden px-4 py-2 text-xs md:table-cell">{i.category?.name ?? "—"}</td>
                       <td className="hidden px-4 py-2 font-mono text-xs text-muted-foreground lg:table-cell">
                         {[i.sku, i.barcode].filter(Boolean).join(" · ") || "—"}
                       </td>

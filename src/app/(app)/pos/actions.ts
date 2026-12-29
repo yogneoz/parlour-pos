@@ -32,7 +32,14 @@ export async function checkoutAction(
       }>;
       customerId?: unknown;
       discountPaisa?: unknown;
-      payments?: Array<{ mode?: unknown; amountPaisa?: unknown; bankAccountId?: unknown }>;
+      payments?: Array<{
+        mode?: unknown;
+        amountPaisa?: unknown;
+        bankAccountId?: unknown;
+        provider?: unknown;
+        providerTxnId?: unknown;
+        feePaisa?: unknown;
+      }>;
       notes?: unknown;
       managerUsername?: unknown;
       managerPin?: unknown;
@@ -58,6 +65,12 @@ export async function checkoutAction(
       amountPaisa: Number(pay.amountPaisa ?? 0),
       bankAccountId:
         typeof pay.bankAccountId === "string" && pay.bankAccountId ? pay.bankAccountId : null,
+      provider: typeof pay.provider === "string" && pay.provider.trim() ? pay.provider.trim() : null,
+      providerTxnId:
+        typeof pay.providerTxnId === "string" && pay.providerTxnId.trim()
+          ? pay.providerTxnId.trim()
+          : null,
+      feePaisa: Number(pay.feePaisa ?? 0),
     }));
 
     const sale = await prisma.$transaction((tx) =>

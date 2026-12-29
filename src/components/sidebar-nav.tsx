@@ -24,8 +24,10 @@ import {
   ClipboardList,
   CreditCard,
   FileBarChart,
+  FileCheck2,
   FileMinus,
   FileText,
+  QrCode,
   HandCoins,
   Hourglass,
   Landmark,
@@ -37,8 +39,10 @@ import {
   Search,
   Settings,
   ShoppingBag,
+  Tags,
   Truck,
   Undo2,
+  UserCog,
   UserRound,
   Users,
   Wallet,
@@ -57,7 +61,10 @@ const GROUPS: NavGroup[] = [
     id: "overview",
     title: "Overview",
     icon: LayoutDashboard,
-    links: [{ href: "/", label: "Dashboard", icon: LayoutDashboard }],
+    links: [
+      { href: "/", label: "Dashboard", icon: LayoutDashboard },
+      { href: "/account", label: "My Account", icon: UserCog },
+    ],
   },
   {
     id: "billing",
@@ -92,6 +99,7 @@ const GROUPS: NavGroup[] = [
     icon: BookOpen,
     links: [
       { href: "/till", label: "Till & Day", icon: CreditCard },
+      { href: "/settlements", label: "QR Settlements", icon: QrCode },
       { href: "/journals", label: "Journal & Expense", icon: BookPlus },
       { href: "/notes", label: "Credit & Debit Notes", icon: FileMinus },
       { href: "/reversals", label: "Voucher Reversal", icon: Undo2 },
@@ -103,6 +111,7 @@ const GROUPS: NavGroup[] = [
     icon: Package,
     links: [
       { href: "/masters/items", label: "Items & Services", icon: Package, section: "Catalogue" },
+      { href: "/masters/categories", label: "Item Categories", icon: Tags, section: "Catalogue" },
       { href: "/masters/customers", label: "Customers", icon: Users, section: "Parties" },
       { href: "/masters/vendors", label: "Vendors", icon: Truck, section: "Parties" },
       { href: "/accounts", label: "Chart of Accounts", icon: BookOpen, section: "Setup" },
@@ -116,6 +125,7 @@ const GROUPS: NavGroup[] = [
     icon: FileBarChart,
     links: [
       { href: "/reports", label: "Reports", icon: FileBarChart },
+      { href: "/vat-returns", label: "VAT Returns", icon: FileCheck2 },
       { href: "/settings", label: "Settings & Backup", icon: Settings },
     ],
   },

@@ -65,6 +65,7 @@ export default async function VendorsPage({
                       contactPerson: editing.contactPerson,
                       phone: editing.phone,
                       address: editing.address,
+                      creditDays: editing.creditDays,
                       notes: editing.notes,
                       active: editing.active,
                     }
@@ -97,6 +98,7 @@ export default async function VendorsPage({
                     <th className="px-4 py-2 font-medium">Name</th>
                     <th className="px-4 py-2 font-medium">Contact person</th>
                     <th className="px-4 py-2 font-medium">Phone</th>
+                    <th className="hidden px-4 py-2 text-right font-medium sm:table-cell">Credit days</th>
                     <th className="hidden px-4 py-2 font-medium md:table-cell">Address</th>
                     <th className="px-4 py-2 font-medium">Status</th>
                     <th className="px-4 py-2 text-right font-medium">Action</th>
@@ -108,6 +110,9 @@ export default async function VendorsPage({
                       <td className="px-4 py-2 font-medium">{v.name}</td>
                       <td className="px-4 py-2 text-xs">{v.contactPerson || "—"}</td>
                       <td className="px-4 py-2 text-xs">{v.phone || "—"}</td>
+                      <td className="hidden px-4 py-2 text-right font-mono text-xs sm:table-cell">
+                        {v.creditDays > 0 ? v.creditDays : "Due on bill"}
+                      </td>
                       <td className="hidden px-4 py-2 text-xs text-muted-foreground md:table-cell">
                         {v.address || "—"}
                       </td>

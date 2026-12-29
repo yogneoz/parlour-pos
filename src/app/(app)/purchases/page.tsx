@@ -3,7 +3,8 @@ import Link from "next/link";
 import { CheckCircle2, Plus, ShoppingBag } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
-import { formatAdReadable, formatBsReadable } from "@/lib/dates";
+import { formatAdReadable, formatBsReadable, nepalToday } from "@/lib/dates";
+import { overdueDays } from "@/lib/credit";
 import { formatNPR } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,7 @@ export default async function PurchasesPage({
 }) {
   await requireUser();
   const { created } = await searchParams;
+  const today = nepalToday();
 
   const purchases = await prisma.purchase.findMany({
     orderBy: { createdAt: "desc" },
@@ -85,6 +87,7 @@ export default async function PurchasesPage({
                     <th className="px-4 py-2 font-medium">Date</th>
                     <th className="px-4 py-2 font-medium">Vendor</th>
                     <th className="px-4 py-2 font-medium">Payment</th>
+                    <th className="hidden px-4 py-2 font-medium md:table-cell">Due date</th>
                     <th className="hidden px-4 py-2 text-right font-medium sm:table-cell">Lines</th>
                     <th className="px-4 py-2 text-right font-medium">Total</th>
                     <th className="px-4 py-2 text-right font-medium">Return</th>
@@ -113,6 +116,20 @@ export default async function PurchasesPage({
                         {p.paymentMode === "BANK" && p.bankAccount
                           ? `${MODE_LABEL.BANK} - ${p.bankAccount.name}`
                           : (MODE_LABEL[p.paymentMode] ?? p.paymentMode)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2 text-xs">
+                        {p.paymentMode === "CREDIT" && p.dueBsDate ? (
+                          <>
+                            {formatBsReadable(p.dueBsDate)} BS
+                            {p.dueDate && p.voucher.status !== "REVERSED" && overdueDays(p.dueDate, today) > 0 ? (
+                              <Badge variant="destructive" className="ml-1.5 align-middle">
+                                Overdue {overdueDays(p.dueDate, today)}d
+                              </Badge>
+                            ) : null}
+                          </>
+                        ) : (
+                          "—"
+                        )}
                       </td>
                       <td className="hidden px-4 py-2 text-right text-xs sm:table-cell">{p._count.lines}</td>
                       <td className="px-4 py-2 text-right font-mono text-xs font-semibold">{formatNPR(p.totalPaisa)}</td>

@@ -3,7 +3,14 @@
 // are never written to the audit log.
 
 import { audit, type Tx } from "@/lib/accounting/post";
-import { hashPin, isValidPin, verifyPin } from "@/lib/auth/password";
+import {
+  hashPassword,
+  hashPin,
+  isValidPassword,
+  isValidPin,
+  verifyPassword,
+  verifyPin,
+} from "@/lib/auth/password";
 
 export const USER_ROLES = ["ADMIN", "CASHIER"] as const;
 export type UserRoleValue = (typeof USER_ROLES)[number];
@@ -196,6 +203,49 @@ export async function changeOwnPin(
     entity: "User",
     entityId: user.id,
     details: `${user.username} changed own PIN`,
+  });
+  return user.username;
+}
+
+// ---------------------------------------------------------------------------
+// Password (optional second sign-in method, confirmed with the current PIN)
+// ---------------------------------------------------------------------------
+
+export async function setOwnPassword(
+  tx: Tx,
+  input: { userId: string; currentPin: string; newPassword: string; confirmPassword: string },
+): Promise<string> {
+  const user = await tx.user.findUnique({
+    where: { id: input.userId },
+    select: { id: true, username: true, pinHash: true, passwordHash: true },
+  });
+  if (!user) throw new Error("User not found.");
+
+  const currentPin = input.currentPin.trim();
+  if (!currentPin) throw new Error("Enter your current PIN.");
+  if (!(await verifyPin(currentPin, user.pinHash))) {
+    throw new Error("Current PIN is not correct.");
+  }
+  if (!isValidPassword(input.newPassword)) {
+    throw new Error("Password must be 8 to 72 characters and not only spaces.");
+  }
+  if (input.newPassword !== input.confirmPassword) {
+    throw new Error("New password and Confirm password do not match.");
+  }
+  if (user.passwordHash && (await verifyPassword(input.newPassword, user.passwordHash))) {
+    throw new Error("New password must be different from the current password.");
+  }
+
+  await tx.user.update({
+    where: { id: user.id },
+    data: { passwordHash: await hashPassword(input.newPassword) },
+  });
+  await audit(tx, {
+    userId: user.id,
+    action: "USER_PASSWORD_CHANGE",
+    entity: "User",
+    entityId: user.id,
+    details: `${user.username} ${user.passwordHash ? "changed" : "set"} own password`,
   });
   return user.username;
 }

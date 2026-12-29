@@ -341,7 +341,7 @@ export default async function SettingsPage({
           <CardDescription>
             Add users, disable sign-in for a user, or set a new PIN for them. Disabled users keep
             their old vouchers and audit history. You cannot disable your own account. After 5
-            wrong PINs in 15 minutes, sign-in is blocked for 15 minutes.
+            wrong sign-in attempts in 15 minutes, sign-in is blocked for 15 minutes.
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0">

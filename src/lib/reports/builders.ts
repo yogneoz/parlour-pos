@@ -11,6 +11,7 @@ import {
 import { formatNPR } from "@/lib/money";
 import { formatQtyFromMilli } from "@/lib/quantity";
 import { paymentModeLabel } from "@/lib/sales";
+import { loadOpenBills } from "@/lib/due-bills";
 import type { Tx } from "@/lib/accounting/post";
 import { loadBalances, type BalanceRow } from "@/lib/reports/balances";
 import type { ReportPeriod } from "@/lib/reports/period";
@@ -758,6 +759,45 @@ export async function buildAging(db: Tx, period: ReportPeriod): Promise<ReportDo
   const arTable = makeTable(arAging, customerById);
   const apTable = makeTable(apAging, vendorById);
 
+  // Overdue bills: open credit bills whose saved due date is before the report date.
+  const [arBills, apBills] = await Promise.all([
+    loadOpenBills(db, { partyType: "CUSTOMER", asOf, today: asOf }),
+    loadOpenBills(db, { partyType: "VENDOR", asOf, today: asOf }),
+  ]);
+  const overdueRows = (
+    bills: Awaited<ReturnType<typeof loadOpenBills>>,
+    lookup: Map<string, { name: string }>,
+  ): string[][] =>
+    bills
+      .filter((b) => b.dueDate && b.overdueDays > 0)
+      .map((b) => [
+        lookup.get(b.partyId)?.name ?? "Unknown party",
+        b.docNo,
+        formatBsReadable(adToBs(b.docDate)),
+        b.dueBsDate ? formatBsReadable(b.dueBsDate) : formatBsReadable(adToBs(b.dueDate as Date)),
+        String(b.overdueDays),
+        fmt(b.openPaisa),
+      ]);
+  const arOverdue = overdueRows(arBills, customerById);
+  const apOverdue = overdueRows(apBills, vendorById);
+  const overdueColumns = [
+    { label: "Party" },
+    { label: "Bill no." },
+    { label: "Bill date (BS)" },
+    { label: "Due date (BS)" },
+    { label: "Days overdue", align: "right" as const },
+    { label: "Unpaid", align: "right" as const },
+  ];
+  const overdueBlocks: ReportBlock[] = [];
+  if (arOverdue.length > 0 || apOverdue.length > 0) {
+    overdueBlocks.push(
+      { kind: "heading", text: "Overdue customer bills (past due date)" },
+      { kind: "table", columns: overdueColumns, rows: arOverdue, emptyText: "No overdue customer bills." },
+      { kind: "heading", text: "Overdue vendor bills (past due date)" },
+      { kind: "table", columns: overdueColumns, rows: apOverdue, emptyText: "No overdue vendor bills." },
+    );
+  }
+
   const columns = [
     { label: "Party" },
     { label: "Phone" },
@@ -789,9 +829,10 @@ export async function buildAging(db: Tx, period: ReportPeriod): Promise<ReportDo
         footer: apAging.length ? apTable.footer : undefined,
         emptyText: "No outstanding vendor payables as of this date.",
       },
+      ...overdueBlocks,
       {
         kind: "note",
-        text: "Invoices are aged from their voucher date as of the as-of date. Receipts and payments are applied to the oldest invoice first.",
+        text: "Invoices are aged from their voucher date as of the as-of date. Receipts and payments are applied to the oldest invoice first. Overdue bills are open credit bills past their saved due date (bill date plus credit days; 0 = due on bill date).",
       },
     ],
   };
@@ -827,8 +868,18 @@ export async function buildMis(db: Tx, period: ReportPeriod): Promise<ReportDocu
     string,
     { name: string; unit: string; qtyMilli: number; revenue: number; cost: number }
   >();
-  let serviceRevenue = 0;
-  let productRevenue = 0;
+  const byCategory = new Map<string, number>();
+  const soldItemIds = [...new Set(sales.flatMap((s) => s.items.map((i) => i.itemId)))];
+  const categoryByItem = new Map<string, string>();
+  if (soldItemIds.length > 0) {
+    const itemCategories = await db.item.findMany({
+      where: { id: { in: soldItemIds } },
+      select: { id: true, category: { select: { name: true } } },
+    });
+    for (const row of itemCategories) {
+      if (row.category?.name) categoryByItem.set(row.id, row.category.name);
+    }
+  }
 
   for (const s of sales) {
     grossSales += s.subtotalPaisa;
@@ -858,8 +909,9 @@ export async function buildMis(db: Tx, period: ReportPeriod): Promise<ReportDocu
       entry.revenue += item.lineTotalPaisa;
       entry.cost += item.costPaisa;
       byItem.set(item.itemId, entry);
-      if (item.kind === "SERVICE") serviceRevenue += item.lineTotalPaisa;
-      else productRevenue += item.lineTotalPaisa;
+      const categoryName =
+        categoryByItem.get(item.itemId) ?? (item.kind === "SERVICE" ? "Services" : "Retail products");
+      byCategory.set(categoryName, (byCategory.get(categoryName) ?? 0) + item.lineTotalPaisa);
     }
   }
 
@@ -904,10 +956,9 @@ export async function buildMis(db: Tx, period: ReportPeriod): Promise<ReportDocu
       fmt(i.revenue - i.cost),
     ]);
 
-  const categoryRows = [
-    ["Services", fmt(serviceRevenue), percentText(serviceRevenue, grossSales)],
-    ["Retail products", fmt(productRevenue), percentText(productRevenue, grossSales)],
-  ];
+  const categoryRows = [...byCategory.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([name, revenue]) => [name, fmt(revenue), percentText(revenue, grossSales)]);
 
   return {
     title: "Management Information Summary (MIS)",

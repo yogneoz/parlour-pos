@@ -21,6 +21,7 @@ model User {
   name      String
   role      String   // "ADMIN" | "CASHIER"
   pinHash   String
+  passwordHash String? // optional bcrypt password hash for password sign-in
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -42,6 +43,10 @@ model User {
   appointments     Appointment[]
   stocktakes       Stocktake[]
   itemBatches      ItemBatch[]
+  passkeys         PasskeyCredential[]
+  priceChanges     ItemPriceHistory[]
+  paymentSettlements PaymentSettlement[]
+  vatReturns       VatReturn[]
 }
 
 model CompanyProfile {
@@ -198,6 +203,7 @@ model BankAccount {
   vendorPayments VendorPayment[]
   salesReturns  SalesReturn[]
   walletTransactions WalletTransaction[]
+  paymentSettlements PaymentSettlement[]
 }
 
 model Customer {
@@ -206,6 +212,7 @@ model Customer {
   phone            String   @default("")
   address          String   @default("")
   creditLimitPaisa Int      @default(0)
+  creditDays       Int      @default(0) // days allowed to pay a credit bill; 0 = due on bill date
   notes            String?
   active           Boolean  @default(true)
   createdAt        DateTime @default(now())
@@ -227,6 +234,7 @@ model Vendor {
   contactPerson String   @default("")
   phone         String   @default("")
   address       String   @default("")
+  creditDays    Int      @default(0) // days allowed to pay a credit purchase; 0 = due on bill date
   notes         String?
   active        Boolean  @default(true)
   createdAt     DateTime @default(now())
@@ -251,11 +259,14 @@ model Item {
   reorderLevelMilli  Int      @default(0) // quantity x 1000, no floats
   stockQtyMilli      Int      @default(0) // on-hand quantity x 1000 (products and consumables)
   avgCostPaisa       Int      @default(0) // weighted average cost per unit (Phase 3)
+  categoryId         String?
   notes              String?
   active             Boolean  @default(true)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
+  category         Category?        @relation(fields: [categoryId], references: [id])
+  priceHistory     ItemPriceHistory[]
   saleItems        SaleItem[]
   purchaseLines    PurchaseLine[]
   stockAdjustments StockAdjustment[]
@@ -270,6 +281,7 @@ model Item {
 
   @@index([kind])
   @@index([name])
+  @@index([categoryId])
 }
 
 model TillSession {
@@ -345,6 +357,8 @@ model Sale {
   adDate         DateTime
   bsDate         String
   bsFiscalYear   String
+  dueDate        DateTime? // credit due date snapshot (null when no credit part)
+  dueBsDate      String?
   customerId     String? // required when any part of the bill is on credit
   cashierId      String
   tillSessionId  String
@@ -444,10 +458,13 @@ model SaleConsumable {
 model SalePayment {
   id            String  @id @default(cuid())
   saleId        String
-  mode          String // "CASH" | "BANK" | "CREDIT"
+  mode          String // "CASH" | "BANK" | "CREDIT" | "WALLET"
   amountPaisa   Int
   accountId     String? // ledger account that received the money (till, bank, receivable)
   bankAccountId String?
+  provider      String? // QR / wallet provider code for BANK payments (ESEWA, KHALTI, NEPALPAY, FONEPAY, BANK_QR, OTHER)
+  providerTxnId String?
+  feePaisa      Int      @default(0) // provider fee kept out of the bank credit (posted to 6050 Bank Charges)
 
   sale        Sale         @relation(fields: [saleId], references: [id])
   bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id])
@@ -488,6 +505,8 @@ model Purchase {
   adDate        DateTime
   bsDate        String
   bsFiscalYear  String
+  dueDate       DateTime? // credit due date snapshot (null when not on credit)
+  dueBsDate     String?
   totalPaisa    Int
   paymentMode   String // "CREDIT" | "CASH" | "BANK"
   bankAccountId String?
@@ -872,4 +891,101 @@ model BackupConfig {
   lastOffsiteStatus  String    @default("")
   lastOffsiteMessage String    @default("")
   updatedAt          DateTime  @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Feature pack: categories, price history, credit due dates, QR fees,
+// settlements, VAT returns, passwords and passkeys
+// ---------------------------------------------------------------------------
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  items Item[]
+}
+
+model ItemPriceHistory {
+  id          String   @id @default(cuid())
+  itemId      String
+  field       String // "COST" | "SALE"
+  oldPaisa    Int
+  newPaisa    Int
+  changedById String?
+  changedAt   DateTime @default(now())
+
+  item      Item  @relation(fields: [itemId], references: [id])
+  changedBy User? @relation(fields: [changedById], references: [id])
+
+  @@index([itemId, changedAt])
+}
+
+// A payout received from a QR / wallet provider into a bank account. Sales already
+// credit the bank ledger with the net amount (amount minus fee); this record only
+// notes that the provider paid the money out.
+model PaymentSettlement {
+  id            String   @id @default(cuid())
+  settlementNo  String   @unique
+  provider      String
+  adDate        DateTime
+  bsDate        String
+  bsFiscalYear  String
+  grossPaisa    Int
+  feePaisa      Int      @default(0)
+  netPaisa      Int
+  bankAccountId String
+  reference     String?
+  note          String?
+  createdById   String
+  createdAt     DateTime @default(now())
+
+  bankAccount BankAccount @relation(fields: [bankAccountId], references: [id])
+  createdBy   User        @relation(fields: [createdById], references: [id])
+
+  @@index([provider, adDate])
+}
+
+// Monthly VAT return tracker. periodKey is the BS month "YYYY-MM".
+model VatReturn {
+  id                        String    @id @default(cuid())
+  periodKey                 String    @unique
+  bsFiscalYear              String
+  taxableSalesPaisa         Int       @default(0)
+  outputVatPaisa            Int       @default(0)
+  taxablePurchasesPaisa     Int       @default(0)
+  inputVatPaisa             Int       @default(0)
+  creditBroughtForwardPaisa Int       @default(0)
+  netPayablePaisa           Int       @default(0)
+  creditCarriedForwardPaisa Int       @default(0)
+  status                    String    @default("DRAFT") // "DRAFT" | "FILED"
+  filedOnAd                 DateTime?
+  acknowledgementNo         String?
+  note                      String?
+  createdById               String
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+
+  createdBy User @relation(fields: [createdById], references: [id])
+}
+
+// WebAuthn passkey (one row per registered credential).
+model PasskeyCredential {
+  id           String    @id @default(cuid())
+  userId       String
+  credentialId String    @unique // base64url credential id
+  publicKey    String // base64url COSE public key bytes
+  counter      Int       @default(0)
+  rpId         String
+  label        String    @default("")
+  transports   String    @default("")
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }

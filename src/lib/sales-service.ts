@@ -13,11 +13,16 @@ import { verifyPin } from "@/lib/auth/password";
 import { vatForTaxable } from "@/lib/tax";
 import { consumeBatchesFifo } from "@/lib/batches";
 import { isBaseUnit } from "@/lib/items";
+import { creditDueDate } from "@/lib/credit";
+import { isProviderCode } from "@/lib/payments";
 
 export type SalePaymentInput = {
   mode: "CASH" | "BANK" | "CREDIT" | "WALLET";
   amountPaisa: number;
   bankAccountId?: string | null;
+  provider?: string | null;
+  providerTxnId?: string | null;
+  feePaisa?: number;
 };
 
 export type CreateSaleItemInput = {
@@ -264,7 +269,17 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
   let cashTotal = 0;
   let creditTotal = 0;
   let walletTotal = 0;
-  const bankTotals = new Map<string, number>();
+  let bankFeeTotal = 0;
+  const bankTotals = new Map<string, number>(); // gross amount per bank account
+  const bankNetTotals = new Map<string, number>(); // gross minus provider fee per bank account
+  type BankPaymentDraft = {
+    bankAccountId: string;
+    amountPaisa: number;
+    feePaisa: number;
+    provider: string | null;
+    providerTxnId: string | null;
+  };
+  const bankPayments: BankPaymentDraft[] = [];
   let paymentSum = 0;
   if (!Array.isArray(payments) || payments.length === 0) {
     throw new Error("Add at least one payment.");
@@ -279,7 +294,38 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
     else if (p.mode === "WALLET") walletTotal += p.amountPaisa;
     else if (p.mode === "BANK") {
       if (!p.bankAccountId) throw new Error("Choose a bank account for the bank/QR payment.");
+      const feePaisa = p.feePaisa ?? 0;
+      if (!Number.isInteger(feePaisa) || feePaisa < 0) {
+        throw new Error("Provider fee must be zero or more.");
+      }
+      if (feePaisa >= p.amountPaisa) {
+        throw new Error("Provider fee must be less than the payment amount.");
+      }
+      const providerRaw = (p.provider ?? "").trim();
+      if (providerRaw && !isProviderCode(providerRaw)) {
+        throw new Error("Choose a valid QR / wallet provider.");
+      }
+      const provider = providerRaw || null;
+      const providerTxnId = (p.providerTxnId ?? "").trim();
+      if (providerTxnId.length > 60) {
+        throw new Error("Provider transaction id must be at most 60 characters.");
+      }
+      if (providerTxnId && !provider) {
+        throw new Error("Choose the QR / wallet provider for the transaction id.");
+      }
       bankTotals.set(p.bankAccountId, (bankTotals.get(p.bankAccountId) ?? 0) + p.amountPaisa);
+      bankNetTotals.set(
+        p.bankAccountId,
+        (bankNetTotals.get(p.bankAccountId) ?? 0) + p.amountPaisa - feePaisa,
+      );
+      bankFeeTotal += feePaisa;
+      bankPayments.push({
+        bankAccountId: p.bankAccountId,
+        amountPaisa: p.amountPaisa,
+        feePaisa,
+        provider,
+        providerTxnId: providerTxnId || null,
+      });
     } else {
       throw new Error("Unknown payment mode.");
     }
@@ -287,6 +333,7 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
   if (paymentSum !== totalPaisa) {
     throw new Error("Payments must add up to the bill total.");
   }
+  if (bankFeeTotal > MAX_PAISA) throw new Error("Provider fee is too large.");
 
   const bankMap = new Map<string, { id: string; name: string; accountId: string }>();
   for (const bankId of bankTotals.keys()) {
@@ -300,7 +347,7 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
     bankMap.set(bankId, { id: bank.id, name: bank.name, accountId: bank.accountId });
   }
 
-  let customer: { id: string; name: string; creditLimitPaisa: number } | null = null;
+  let customer: { id: string; name: string; creditLimitPaisa: number; creditDays: number } | null = null;
   if (customerId || creditTotal > 0 || walletTotal > 0) {
     if (!customerId) {
       throw new Error(
@@ -311,11 +358,16 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
     }
     const c = await tx.customer.findUnique({
       where: { id: customerId },
-      select: { id: true, name: true, active: true, creditLimitPaisa: true },
+      select: { id: true, name: true, active: true, creditLimitPaisa: true, creditDays: true },
     });
     if (!c) throw new Error("Customer not found.");
     if (!c.active) throw new Error(`${c.name} is inactive.`);
-    customer = { id: c.id, name: c.name, creditLimitPaisa: c.creditLimitPaisa };
+    customer = {
+      id: c.id,
+      name: c.name,
+      creditLimitPaisa: c.creditLimitPaisa,
+      creditDays: c.creditDays,
+    };
   }
   if (creditTotal > 0 && customer && customer.creditLimitPaisa > 0) {
     const outstanding = await partyBalancePaisa(tx, {
@@ -385,11 +437,22 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
   const salariesId = commissionTotal > 0 ? await accountIdByCode(tx, CODES.SALARIES) : null;
   const commissionPayableId =
     commissionTotal > 0 ? await accountIdByCode(tx, CODES.COMMISSION_PAYABLE) : null;
+  const bankChargesId =
+    bankFeeTotal > 0 ? await accountIdByCode(tx, CODES.BANK_CHARGES) : null;
 
   const lines: VoucherLineInput[] = [];
   if (cashTotal > 0) lines.push({ accountId: tillId, debitPaisa: cashTotal, creditPaisa: 0 });
-  for (const [bankId, amount] of bankTotals) {
-    lines.push({ accountId: bankMap.get(bankId)!.accountId, debitPaisa: amount, creditPaisa: 0 });
+  for (const [bankId, netAmount] of bankNetTotals) {
+    if (netAmount > 0) {
+      lines.push({
+        accountId: bankMap.get(bankId)!.accountId,
+        debitPaisa: netAmount,
+        creditPaisa: 0,
+      });
+    }
+  }
+  if (bankFeeTotal > 0 && bankChargesId) {
+    lines.push({ accountId: bankChargesId, debitPaisa: bankFeeTotal, creditPaisa: 0 });
   }
   if (creditTotal > 0 && customer) {
     lines.push({
@@ -433,6 +496,8 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
   }
 
   const dual = dualDate(adDate);
+  const due =
+    creditTotal > 0 && customer ? creditDueDate(dual.adDate, customer.creditDays) : null;
   const voucher = await postVoucher(tx, {
     type: "SALES",
     adDate: dual.adDate,
@@ -447,6 +512,8 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
       adDate: dual.adDate,
       bsDate: dual.bsDate,
       bsFiscalYear: dual.bsFiscalYear,
+      dueDate: due?.dueDate ?? null,
+      dueBsDate: due?.dueBsDate ?? null,
       customerId: customer?.id ?? null,
       cashierId,
       tillSessionId: session.id,
@@ -461,11 +528,14 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
       payments: {
         create: [
           ...(cashTotal > 0 ? [{ mode: "CASH", amountPaisa: cashTotal, accountId: tillId }] : []),
-          ...[...bankTotals].map(([bankId, amount]) => ({
+          ...bankPayments.map((p) => ({
             mode: "BANK",
-            amountPaisa: amount,
-            accountId: bankMap.get(bankId)!.accountId,
-            bankAccountId: bankId,
+            amountPaisa: p.amountPaisa,
+            accountId: bankMap.get(p.bankAccountId)!.accountId,
+            bankAccountId: p.bankAccountId,
+            provider: p.provider,
+            providerTxnId: p.providerTxnId,
+            feePaisa: p.feePaisa,
           })),
           ...(creditTotal > 0 ? [{ mode: "CREDIT", amountPaisa: creditTotal, accountId: arId }] : []),
           ...(walletTotal > 0
@@ -574,7 +644,7 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
     action: "SALE_POST",
     entity: "Sale",
     entityId: sale.id,
-    details: `${voucher.voucherNo}: total ${totalPaisa} paisa, cash ${cashTotal}, bank ${[...bankTotals.values()].reduce((a, b) => a + b, 0)}, credit ${creditTotal}, wallet ${walletTotal}, discount ${totalDiscountPaisa}${approverUsername ? `, approved by ${approverUsername}` : ""}${vatPaisa > 0 ? `, VAT ${vatPaisa}` : ""}${consumablesCostTotal > 0 ? `, consumables cost ${consumablesCostTotal} paisa` : ""}`,
+    details: `${voucher.voucherNo}: total ${totalPaisa} paisa, cash ${cashTotal}, bank ${[...bankTotals.values()].reduce((a, b) => a + b, 0)}, credit ${creditTotal}, wallet ${walletTotal}, discount ${totalDiscountPaisa}${approverUsername ? `, approved by ${approverUsername}` : ""}${vatPaisa > 0 ? `, VAT ${vatPaisa}` : ""}${consumablesCostTotal > 0 ? `, consumables cost ${consumablesCostTotal} paisa` : ""}${bankFeeTotal > 0 ? `, QR fees ${bankFeeTotal} paisa` : ""}${due ? `, due ${due.dueBsDate}` : ""}`,
   });
 
   return tx.sale.findUniqueOrThrow({

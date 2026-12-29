@@ -14,7 +14,7 @@ import { formatNPR, paisaToInput, parseRupeesToPaisa, percentBpOfPaisa } from "@
 import { formatQtyFromMilli, parseQtyToMilli } from "@/lib/quantity";
 import { qtyValuePaisa } from "@/lib/accounting/inventory";
 
-type VendorOption = { id: string; name: string };
+type VendorOption = { id: string; name: string; creditDays: number };
 type BankOption = { id: string; name: string };
 type ItemOption = {
   id: string;
@@ -107,6 +107,7 @@ export function PurchaseForm({
   const keyRef = useRef(2);
 
   const itemById = new Map(items.map((i) => [i.id, i]));
+  const selectedVendor = vendors.find((v) => v.id === vendorId) ?? null;
 
   const updateLine = (key: number, patch: Partial<Line>) =>
     setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -239,6 +240,15 @@ export function PurchaseForm({
             placeholder="Optional"
           />
         </Field>
+        {paymentMode === "CREDIT" && selectedVendor && (
+          <p className="text-xs text-muted-foreground sm:col-span-3">
+            Credit terms for {selectedVendor.name}:{" "}
+            {selectedVendor.creditDays > 0
+              ? `due ${selectedVendor.creditDays} day${selectedVendor.creditDays === 1 ? "" : "s"} after the purchase date`
+              : "due on the purchase date"}
+            . The due date is saved on the bill.
+          </p>
+        )}
       </div>
 
       <div className="space-y-3">

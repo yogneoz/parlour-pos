@@ -17,6 +17,7 @@ export type VendorFormValues = {
   contactPerson: string;
   phone: string;
   address: string;
+  creditDays: number;
   notes: string | null;
   active: boolean;
 };
@@ -29,6 +30,7 @@ export function VendorForm({ vendor }: { vendor: VendorFormValues | null }) {
     contactPerson: vendor?.contactPerson ?? "",
     phone: vendor?.phone ?? "",
     address: vendor?.address ?? "",
+    creditDays: vendor ? String(vendor.creditDays) : "0",
     notes: vendor?.notes ?? "",
   });
 
@@ -48,6 +50,9 @@ export function VendorForm({ vendor }: { vendor: VendorFormValues | null }) {
       </Field>
       <Field label="Address">
         <Input {...field("address")} placeholder="e.g. Kathmandu" maxLength={200} />
+      </Field>
+      <Field label="Credit days" hint="Days allowed to pay a credit purchase. 0 means due on the bill date.">
+        <Input {...field("creditDays")} inputMode="numeric" placeholder="0" />
       </Field>
 
       <Field label="Notes" className="sm:col-span-2">
