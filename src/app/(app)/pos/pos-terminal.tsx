@@ -61,6 +61,10 @@ function paisaOf(text: string): number | null {
   }
 }
 
+function defaultQtyText(defaultQtyMilli: number): string {
+  return defaultQtyMilli > 0 ? formatQtyFromMilli(defaultQtyMilli) : "";
+}
+
 type ParsedConsumable = { itemId: string; consumable: PosConsumable; qtyMilli: number };
 type ParsedLine = {
   item: PosItem;
@@ -199,6 +203,64 @@ function computePayments(payments: PaymentLine[], singleAmountText: string) {
   });
   const paidPaisa = lines.reduce((s, p) => s + p.amountPaisa, 0);
   return { lines, error, paidPaisa };
+}
+
+const softCheckButtonClass =
+  "h-7 gap-1 border-amber-300 bg-card px-2 text-[11px] font-medium text-amber-900 hover:bg-amber-100 hover:text-amber-900";
+
+type UsualConsumableReminder = {
+  serviceItemId: string;
+  serviceName: string;
+  consumables: { consumable: PosConsumable; defaultText: string }[];
+};
+
+type BlankConsumableReminder = {
+  serviceItemId: string;
+  serviceName: string;
+  consumable: PosConsumable;
+  fillQty: string | null;
+};
+
+// Soft checks shown before checkout. They never block the sale.
+function buildConsumableReminders(
+  parsedLines: ParsedLine[],
+  cart: CartLine[],
+  consumableById: Map<string, PosConsumable>,
+) {
+  const usualReminders: UsualConsumableReminder[] = [];
+  const blankQuantityReminders: BlankConsumableReminder[] = [];
+  for (const line of parsedLines) {
+    if (line.item.kind !== "SERVICE" || line.qtyMilli <= 0) continue;
+    const cartLine = cart.find((c) => c.itemId === line.item.id);
+    if (!cartLine) continue;
+    const usualItems: UsualConsumableReminder["consumables"] = [];
+    for (const link of line.item.consumables) {
+      const consumable = consumableById.get(link.consumableItemId);
+      if (consumable) {
+        usualItems.push({ consumable, defaultText: defaultQtyText(link.defaultQtyMilli) });
+      }
+    }
+    if (usualItems.length > 0 && cartLine.consumables.length === 0) {
+      usualReminders.push({
+        serviceItemId: line.item.id,
+        serviceName: line.item.name,
+        consumables: usualItems,
+      });
+    }
+    for (const entry of cartLine.consumables) {
+      if (entry.qty.trim() !== "") continue;
+      const consumable = consumableById.get(entry.itemId);
+      if (!consumable) continue;
+      const usualLink = line.item.consumables.find((l) => l.consumableItemId === entry.itemId);
+      blankQuantityReminders.push({
+        serviceItemId: line.item.id,
+        serviceName: line.item.name,
+        consumable,
+        fillQty: usualLink ? defaultQtyText(usualLink.defaultQtyMilli) || null : null,
+      });
+    }
+  }
+  return { usualReminders, blankQuantityReminders };
 }
 
 // Search and pick the consumables used by one service line. Linked (usual) consumables show
@@ -509,11 +571,11 @@ export function PosTerminal({
   const removeLine = (itemId: string) =>
     setCart((prev) => prev.filter((l) => l.itemId !== itemId));
 
-  const addConsumable = (serviceItemId: string, consumableItemId: string) =>
+  const addConsumable = (serviceItemId: string, consumableItemId: string, qty = "") =>
     setCart((prev) =>
       prev.map((l) =>
         l.itemId === serviceItemId && !l.consumables.some((c) => c.itemId === consumableItemId)
-          ? { ...l, consumables: [...l.consumables, { itemId: consumableItemId, qty: "" }] }
+          ? { ...l, consumables: [...l.consumables, { itemId: consumableItemId, qty }] }
           : l,
       ),
     );
@@ -597,6 +659,14 @@ export function PosTerminal({
     managerUsername: needsApproval ? managerUsername.trim() || null : null,
     managerPin: needsApproval ? managerPin.trim() || null : null,
   };
+
+  const { usualReminders, blankQuantityReminders } = buildConsumableReminders(
+    parsedLines,
+    cart,
+    consumableById,
+  );
+  const hasConsumableReminders =
+    usualReminders.length > 0 || blankQuantityReminders.length > 0;
 
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(280px,30%)]">
@@ -1286,6 +1356,75 @@ export function PosTerminal({
                 <p className="text-xs text-destructive">{paymentError}</p>
               )}
               <FormError error={state.error} />
+
+              {hasConsumableReminders && (
+                <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+                  <p className="text-xs font-semibold">Consumables check</p>
+                  {usualReminders.map((reminder) => (
+                    <div key={reminder.serviceItemId} className="space-y-1">
+                      <p className="text-[11px]">
+                        {reminder.serviceName} has usual consumables, but none are added. Add the
+                        ones used:
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {reminder.consumables.map(({ consumable, defaultText }) => (
+                          <Button
+                            key={consumable.id}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className={softCheckButtonClass}
+                            aria-label={`Add usual ${consumable.name} to ${reminder.serviceName}`}
+                            onClick={() =>
+                              addConsumable(reminder.serviceItemId, consumable.id, defaultText)
+                            }
+                          >
+                            <Plus className="h-3 w-3" />
+                            {consumable.name}
+                            {defaultText ? ` · ${defaultText} ${consumable.unit}` : ""}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                  {blankQuantityReminders.map((reminder) => {
+                    const fillQty = reminder.fillQty;
+                    return (
+                      <div
+                        key={`${reminder.serviceItemId}-${reminder.consumable.id}`}
+                        className="flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <p className="text-[11px]">
+                          {reminder.consumable.name} for {reminder.serviceName} has a blank
+                          amount. Enter the amount used or remove it. A blank amount is not
+                          recorded.
+                        </p>
+                        {fillQty && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className={softCheckButtonClass}
+                            aria-label={`Use ${fillQty} ${reminder.consumable.unit} for ${reminder.consumable.name} on ${reminder.serviceName}`}
+                            onClick={() =>
+                              updateConsumableQty(
+                                reminder.serviceItemId,
+                                reminder.consumable.id,
+                                fillQty,
+                              )
+                            }
+                          >
+                            Use {fillQty} {reminder.consumable.unit}
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <p className="text-[11px] text-amber-800">
+                    Optional. You can still complete the bill.
+                  </p>
+                </div>
+              )}
 
               <SubmitButton
                 className="h-11 w-full text-base"
