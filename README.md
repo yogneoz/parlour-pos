@@ -142,3 +142,22 @@ tills, vouchers and audit history.
     `/account`; login accepts PIN, password or passkey with the same lockout. Passkeys need
     `localhost` or the HTTPS shop name, not an IP address; on an IP address the page shows a
     clear note and PIN or password still work
+- Payroll, academy and fee accounting (phases 1–3): done
+  - Staff pay: `/masters/staff` now stores pay basis (commission only, salary only, or salary +
+    commission), monthly salary, salary effective date, pay day and join date, and gives each
+    staff a staff code; salary changes keep a revision history
+  - Payroll: `/payroll` monthly runs by BS month (Dr 6000 salary + allowance / Cr 2160 net
+    salary per staff, Cr 1300 advance recovery, Cr 2200 TDS), editable basic salary for unpaid
+    days, payslip, monthly run list and Payroll Register report; one run per month until reversed
+  - Staff payments and advances: `/payroll/payments` pays salary payable and/or unpaid commission
+    (one 2150 line per staff, overpayment blocked); `/payroll/advances` gives and records
+    repayment of salary advances; `/payroll/staff/[id]` shows the staff account
+  - Academy: `/academy/courses` courses and batches with capacity and status;
+    `/academy/students` student profiles, admissions and status changes (drop needs zero due);
+    admission invoice posts the fee receivable to 1150 and discounts to 4210
+  - Fees: `/academy/fees` collects fees, records advance fees, applies advances, waives fees and
+    refunds; cash receipts update the till (`FEE_COLLECTION`); `/academy/receipt/[id]` prints
+    the fee receipt; Academy Fees report shows collections and live outstanding dues
+  - Roles: payroll and academy edits are admin only; cashiers can collect fees; waivers,
+    advances, applications and refunds are admin only; admission invoices cannot be reversed
+    directly (use waiver, refund or adjustment)

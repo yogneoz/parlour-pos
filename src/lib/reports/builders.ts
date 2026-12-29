@@ -12,6 +12,7 @@ import { formatNPR } from "@/lib/money";
 import { formatQtyFromMilli } from "@/lib/quantity";
 import { paymentModeLabel } from "@/lib/sales";
 import { loadOpenBills } from "@/lib/due-bills";
+import { enrollmentDuePaisa } from "@/lib/academy-service";
 import type { Tx } from "@/lib/accounting/post";
 import { loadBalances, type BalanceRow } from "@/lib/reports/balances";
 import type { ReportPeriod } from "@/lib/reports/period";
@@ -1365,6 +1366,314 @@ export async function buildStaffCommission(db: Tx, period: ReportPeriod): Promis
 // Registry
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Payroll register
+// ---------------------------------------------------------------------------
+
+export async function buildPayrollRegister(db: Tx, period: ReportPeriod): Promise<ReportDocument> {
+  const [company, runs, staffCostLines] = await Promise.all([
+    companyName(db),
+    db.payrollRun.findMany({
+      where: {
+        adDate: { gte: period.from, lte: period.to },
+        voucher: { status: "POSTED" },
+      },
+      orderBy: [{ adDate: "asc" }, { payrollNo: "asc" }],
+      include: {
+        lines: { orderBy: { staffName: "asc" } },
+        voucher: { select: { voucherNo: true } },
+      },
+    }),
+    db.voucherLine.findMany({
+      where: {
+        account: { code: CODES.SALARIES },
+        voucher: { adDate: { gte: period.from, lte: period.to } },
+      },
+      select: { debitPaisa: true, creditPaisa: true },
+    }),
+  ]);
+
+  const staffCost = staffCostLines.reduce((s, l) => s + l.debitPaisa - l.creditPaisa, 0);
+  const runRows: string[][] = [];
+  const detailRows: string[][] = [];
+  let staffCount = 0;
+  let totalBasic = 0;
+  let totalAllowance = 0;
+  let totalRecovery = 0;
+  let totalTds = 0;
+  let totalNet = 0;
+
+  for (const run of runs) {
+    staffCount += run.lines.length;
+    totalBasic += run.basicTotalPaisa;
+    totalAllowance += run.allowanceTotalPaisa;
+    totalRecovery += run.advanceRecoveryTotalPaisa;
+    totalTds += run.tdsTotalPaisa;
+    totalNet += run.netTotalPaisa;
+    runRows.push([
+      run.payrollNo,
+      run.periodLabel,
+      formatBsReadable(run.bsDate),
+      String(run.lines.length),
+      fmt(run.basicTotalPaisa),
+      fmt(run.allowanceTotalPaisa),
+      fmt(run.advanceRecoveryTotalPaisa),
+      fmt(run.tdsTotalPaisa),
+      fmt(run.netTotalPaisa),
+    ]);
+    for (const line of run.lines) {
+      detailRows.push([
+        run.payrollNo,
+        run.periodLabel,
+        `${line.staffName}${line.staffCode ? ` (${line.staffCode})` : ""}`,
+        fmt(line.basicSalaryPaisa),
+        fmt(line.allowancePaisa),
+        fmt(line.advanceRecoveryPaisa),
+        fmt(line.tdsPaisa),
+        fmt(line.netSalaryPaisa),
+        fmt(line.commissionBalancePaisa),
+      ]);
+    }
+  }
+
+  return {
+    title: "Payroll Register",
+    subtitle: period.rangeText,
+    meta: baseMeta(company, period),
+    blocks: [
+      {
+        kind: "lines",
+        rows: [
+          { label: "Payroll runs posted", value: String(runs.length) },
+          { label: "Staff salary lines", value: String(staffCount) },
+          { label: "Basic salary", value: fmt(totalBasic) },
+          { label: "Allowance / bonus", value: fmt(totalAllowance) },
+          { label: "Advance recovered", value: fmt(totalRecovery) },
+          { label: "TDS withheld", value: fmt(totalTds) },
+          { label: "Net salary payable", value: fmt(totalNet), bold: true },
+          { label: "Total staff cost in ledger (6000, salary + commission)", value: fmt(staffCost), bold: true },
+        ],
+      },
+      { kind: "heading", text: "Payroll runs" },
+      {
+        kind: "table",
+        columns: [
+          { label: "Payroll no." },
+          { label: "Period" },
+          { label: "Posted (BS)" },
+          { label: "Staff", align: "right" },
+          { label: "Basic", align: "right" },
+          { label: "Allowance", align: "right" },
+          { label: "Advance", align: "right" },
+          { label: "TDS", align: "right" },
+          { label: "Net salary", align: "right" },
+        ],
+        rows: runRows,
+        footer: runRows.length
+          ? [["Total", "", "", String(staffCount), fmt(totalBasic), fmt(totalAllowance), fmt(totalRecovery), fmt(totalTds), fmt(totalNet)]]
+          : undefined,
+        emptyText: "No payroll runs posted in this period.",
+      },
+      { kind: "heading", text: "Staff salary lines" },
+      {
+        kind: "table",
+        columns: [
+          { label: "Payroll no." },
+          { label: "Period" },
+          { label: "Staff" },
+          { label: "Basic", align: "right" },
+          { label: "Allowance", align: "right" },
+          { label: "Advance recovery", align: "right" },
+          { label: "TDS", align: "right" },
+          { label: "Net salary", align: "right" },
+          { label: "Commission due (memo)", align: "right" },
+        ],
+        rows: detailRows,
+        footer: detailRows.length
+          ? [["Total", "", "", fmt(totalBasic), fmt(totalAllowance), fmt(totalRecovery), fmt(totalTds), fmt(totalNet), ""]]
+          : undefined,
+        emptyText: "No staff salary lines in this period.",
+      },
+      {
+        kind: "note",
+        text: "Reversed payroll runs are excluded. Payroll posts Dr 6000 salary + allowance / Cr 2160 net salary payable, Cr 1300 advance recovered, Cr 2200 TDS. Commission is posted at sale (Dr 6000 / Cr 2150) and paid from Staff Payments. Staff cost in ledger shows the full account 6000 movement for the period.",
+      },
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Academy fees
+// ---------------------------------------------------------------------------
+
+export async function buildAcademyFees(db: Tx, period: ReportPeriod): Promise<ReportDocument> {
+  const today = nepalToday();
+  const [company, receipts, adjustments, enrollments] = await Promise.all([
+    companyName(db),
+    db.studentFeeReceipt.findMany({
+      where: {
+        adDate: { gte: period.from, lte: period.to },
+        voucher: { status: { not: "REVERSED" } },
+      },
+      orderBy: [{ adDate: "asc" }, { createdAt: "asc" }],
+      include: {
+        student: { select: { name: true, studentNo: true } },
+        enrollment: { include: { batch: { include: { course: { select: { name: true } } } } } },
+        bankAccount: { select: { name: true } },
+      },
+    }),
+    db.feeAdjustment.findMany({
+      where: {
+        adDate: { gte: period.from, lte: period.to },
+        voucher: { status: { not: "REVERSED" } },
+      },
+      select: { kind: true, amountPaisa: true },
+    }),
+    db.enrollment.findMany({
+      where: { status: { not: "DROPPED" } },
+      orderBy: [{ adDate: "asc" }, { createdAt: "asc" }],
+      include: {
+        student: { select: { name: true } },
+        batch: { include: { course: { select: { name: true } } } },
+      },
+    }),
+  ]);
+
+  let feeCollected = 0;
+  let advancesReceived = 0;
+  const detailRows: string[][] = [];
+  const byGroup = new Map<string, { count: number; cash: number; bank: number; total: number }>();
+  for (const r of receipts) {
+    const isAdvance = r.kind === "ADVANCE";
+    const group = isAdvance
+      ? "Fee advances received"
+      : `${r.enrollment?.batch.course.name ?? "Course"} — ${r.enrollment?.batch.name ?? "Batch"}`;
+    if (isAdvance) advancesReceived += r.amountPaisa;
+    else feeCollected += r.amountPaisa;
+    const entry = byGroup.get(group) ?? { count: 0, cash: 0, bank: 0, total: 0 };
+    entry.count += 1;
+    entry.total += r.amountPaisa;
+    if (r.mode === "BANK") entry.bank += r.amountPaisa;
+    else entry.cash += r.amountPaisa;
+    byGroup.set(group, entry);
+    detailRows.push([
+      formatBsReadable(r.bsDate),
+      r.receiptNo,
+      r.student.name,
+      isAdvance ? "Fee advance" : `${r.enrollment?.batch.course.name ?? "Course"} (${r.enrollment?.invoiceNo ?? ""})`,
+      r.mode === "BANK" ? r.bankAccount?.name ?? "Bank" : "Cash",
+      fmt(r.amountPaisa),
+    ]);
+  }
+  const groupRows = [...byGroup.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([name, g]) => [name, String(g.count), fmt(g.cash), fmt(g.bank), fmt(g.total)]);
+
+  let waivers = 0;
+  let refunds = 0;
+  let advanceApplied = 0;
+  for (const a of adjustments) {
+    if (a.kind === "WAIVER") waivers += a.amountPaisa;
+    else if (a.kind === "REFUND") refunds += a.amountPaisa;
+    else if (a.kind === "ADVANCE_APPLY") advanceApplied += a.amountPaisa;
+  }
+
+  const dueRows: string[][] = [];
+  let totalDue = 0;
+  for (const e of enrollments) {
+    const due = await enrollmentDuePaisa(db, e.id);
+    if (due <= 0) continue;
+    totalDue += due;
+    const overdue = e.dueAdDate
+      ? Math.max(0, Math.floor((today.getTime() - e.dueAdDate.getTime()) / 86_400_000))
+      : 0;
+    dueRows.push([
+      e.student.name,
+      `${e.batch.course.name} — ${e.batch.name}`,
+      e.invoiceNo,
+      e.dueBsDate ? formatBsReadable(e.dueBsDate) : "—",
+      overdue > 0 ? `${overdue} days` : "—",
+      fmt(e.netPayablePaisa),
+      fmt(due),
+    ]);
+  }
+
+  return {
+    title: "Academy Fees Report",
+    subtitle: period.rangeText,
+    meta: baseMeta(company, period),
+    blocks: [
+      {
+        kind: "lines",
+        rows: [
+          { label: "Course fees collected", value: fmt(feeCollected) },
+          { label: "Fee advances received", value: fmt(advancesReceived) },
+          { label: "Total money received", value: fmt(feeCollected + advancesReceived), bold: true },
+          { label: "Waivers in period", value: fmt(waivers) },
+          { label: "Refunds in period", value: fmt(refunds) },
+          { label: "Advances applied to fees", value: fmt(advanceApplied) },
+          { label: "Outstanding student fees today", value: fmt(totalDue), bold: true },
+        ],
+      },
+      { kind: "heading", text: "Collections by course and batch" },
+      {
+        kind: "table",
+        columns: [
+          { label: "Course / batch" },
+          { label: "Receipts", align: "right" },
+          { label: "Cash", align: "right" },
+          { label: "Bank", align: "right" },
+          { label: "Total", align: "right" },
+        ],
+        rows: groupRows,
+        footer: groupRows.length
+          ? [["Total", String(receipts.length), fmt(receipts.filter((r) => r.mode !== "BANK").reduce((s, r) => s + r.amountPaisa, 0)), fmt(receipts.filter((r) => r.mode === "BANK").reduce((s, r) => s + r.amountPaisa, 0)), fmt(feeCollected + advancesReceived)]]
+          : undefined,
+        emptyText: "No fee receipts in this period.",
+      },
+      { kind: "heading", text: "Fee receipts" },
+      {
+        kind: "table",
+        columns: [
+          { label: "Date (BS)" },
+          { label: "Receipt" },
+          { label: "Student" },
+          { label: "For" },
+          { label: "Mode" },
+          { label: "Amount", align: "right" },
+        ],
+        rows: detailRows,
+        footer: detailRows.length
+          ? [["Total", "", "", "", "", fmt(feeCollected + advancesReceived)]]
+          : undefined,
+        emptyText: "No fee receipts in this period.",
+      },
+      { kind: "heading", text: "Outstanding fees today" },
+      {
+        kind: "table",
+        columns: [
+          { label: "Student" },
+          { label: "Course / batch" },
+          { label: "Invoice" },
+          { label: "Due date (BS)" },
+          { label: "Overdue", align: "right" },
+          { label: "Net payable", align: "right" },
+          { label: "Due", align: "right" },
+        ],
+        rows: dueRows,
+        footer: dueRows.length
+          ? [["Total", "", "", "", "", "", fmt(totalDue)]]
+          : undefined,
+        emptyText: "No outstanding student fees.",
+      },
+      {
+        kind: "note",
+        text: "Admission invoices post Dr 1150 Student Fee Receivable / Cr 4400 Academy Training Fee Income (discount to 4210). Fee receipts settle 1150; advance fees credit 2170. Reversed receipts and adjustments are excluded. Outstanding fees are as of today.",
+      },
+    ],
+  };
+}
+
 export const REPORT_DEFS = [
   {
     slug: "day-book",
@@ -1421,6 +1730,16 @@ export const REPORT_DEFS = [
     title: "Staff Commission",
     description: "Commission earned by each staff member and staff-linked sale lines.",
   },
+  {
+    slug: "payroll-register",
+    title: "Payroll Register",
+    description: "Monthly payroll runs and staff salary lines with advance recovery, TDS and staff cost.",
+  },
+  {
+    slug: "academy-fees",
+    title: "Academy Fees",
+    description: "Academy fee collections by course and batch, advances, refunds and outstanding dues.",
+  },
 ] as const;
 
 export type ReportSlug = (typeof REPORT_DEFS)[number]["slug"];
@@ -1475,6 +1794,10 @@ export async function buildReport(
       return buildVatSummary(db, period);
     case "staff-commission":
       return buildStaffCommission(db, period);
+    case "payroll-register":
+      return buildPayrollRegister(db, period);
+    case "academy-fees":
+      return buildAcademyFees(db, period);
     default:
       throw new Error("Unknown report.");
   }

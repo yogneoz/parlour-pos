@@ -5,13 +5,14 @@ export const DENOMINATIONS = [1000, 500, 100, 50, 20, 10, 5] as const;
 
 export type DenomCount = { rupees: number; qty: number };
 
-export type MovementType = "CASH_IN" | "CASH_OUT" | "CASH_SALE" | "DUE_COLLECTION" | "REFUND";
+export type MovementType = "CASH_IN" | "CASH_OUT" | "CASH_SALE" | "DUE_COLLECTION" | "FEE_COLLECTION" | "REFUND";
 
 /** +1 adds cash to the drawer, -1 removes cash from the drawer. */
 export const MOVEMENT_SIGN: Record<MovementType, 1 | -1> = {
   CASH_IN: 1,
   CASH_SALE: 1,
   DUE_COLLECTION: 1,
+  FEE_COLLECTION: 1,
   CASH_OUT: -1,
   REFUND: -1,
 };
@@ -21,6 +22,7 @@ export const MOVEMENT_LABELS: Record<MovementType, string> = {
   CASH_OUT: "Cash out",
   CASH_SALE: "Cash sale",
   DUE_COLLECTION: "Due collection",
+  FEE_COLLECTION: "Academy fee",
   REFUND: "Cash refund",
 };
 

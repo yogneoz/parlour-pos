@@ -50,6 +50,7 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
       salesReturn: { include: { lines: true, restoredConsumables: true } },
       purchaseReturn: { include: { lines: true } },
       walletTransaction: true,
+      enrollment: { select: { invoiceNo: true } },
     },
   });
   if (!original) throw new Error("Voucher not found.");
@@ -61,6 +62,11 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
   if (original.type === "TILL_CLOSE" || original.tillSession || original.openingTillSession || original.handoverTillSession) {
     throw new Error(
       "Till close vouchers and till float/handover vouchers cannot be reversed. The till session is locked.",
+    );
+  }
+  if (original.enrollment) {
+    throw new Error(
+      "Academy admission invoices cannot be reversed directly. Use a fee waiver, refund or advance adjustment instead.",
     );
   }
   // Fail before any stock or wallet side effects when the year is locked.

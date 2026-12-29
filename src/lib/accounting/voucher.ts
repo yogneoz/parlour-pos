@@ -5,7 +5,7 @@ export type VoucherLineInput = {
   accountId: string;
   debitPaisa: number;
   creditPaisa: number;
-  partyType?: "CUSTOMER" | "VENDOR" | null;
+  partyType?: "CUSTOMER" | "VENDOR" | "STAFF" | "STUDENT" | null;
   partyId?: string | null;
   narration?: string | null;
 };

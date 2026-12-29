@@ -1,11 +1,12 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { Save } from "lucide-react";
 import { saveStaffAction } from "./actions";
 import { Field, FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
 
@@ -14,19 +15,18 @@ export type StaffFormValues = {
   name: string;
   phone: string;
   commissionRate: string;
+  payType: string;
+  monthlySalary: string;
+  payDay: string;
+  joinDate: string;
+  salaryEffectiveFrom: string;
   active: boolean;
-};
-
-export const EMPTY_STAFF: StaffFormValues = {
-  id: "",
-  name: "",
-  phone: "",
-  commissionRate: "0",
-  active: true,
 };
 
 export function StaffForm({ staff }: { staff: StaffFormValues }) {
   const [state, formAction] = useActionState<ActionState, FormData>(saveStaffAction, {});
+  const [payType, setPayType] = useState(staff.payType || "COMMISSION");
+  const hasSalary = payType !== "COMMISSION";
   return (
     <form action={formAction} className="grid gap-4 sm:grid-cols-2">
       <input type="hidden" name="id" value={staff.id} />
@@ -36,6 +36,13 @@ export function StaffForm({ staff }: { staff: StaffFormValues }) {
       <Field label="Phone">
         <Input name="phone" defaultValue={staff.phone} maxLength={30} placeholder="Optional" />
       </Field>
+      <Field label="Pay basis" hint="Salary staff get a monthly payroll run. Commission-only staff are paid from sales.">
+        <Select name="payType" value={payType} onChange={(e) => setPayType(e.target.value)}>
+          <option value="COMMISSION">Commission only</option>
+          <option value="SALARY">Monthly salary</option>
+          <option value="SALARY_COMMISSION">Salary + commission</option>
+        </Select>
+      </Field>
       <Field label="Commission (%)" hint="Rate on staff-linked lines after line discount, e.g. 10 or 12.5.">
         <Input
           name="commissionRate"
@@ -43,6 +50,28 @@ export function StaffForm({ staff }: { staff: StaffFormValues }) {
           inputMode="decimal"
           placeholder="0"
         />
+      </Field>
+      {hasSalary && (
+        <>
+          <Field label="Monthly salary (Rs.)" hint="Used for the monthly payroll run.">
+            <Input
+              name="monthlySalary"
+              defaultValue={staff.monthlySalary}
+              inputMode="decimal"
+              placeholder="0.00"
+              required
+            />
+          </Field>
+          <Field label="Salary effective from (AD date)" hint="Payroll uses the salary effective on the month end. A new date saves salary history.">
+            <Input type="date" name="salaryEffectiveFrom" defaultValue={staff.salaryEffectiveFrom} />
+          </Field>
+        </>
+      )}
+      <Field label="Join date (AD)" hint="New staff default to today when blank.">
+        <Input type="date" name="joinDate" defaultValue={staff.joinDate} />
+      </Field>
+      <Field label="Pay day" hint="Preferred day of the month (1 to 31). This is a reminder only.">
+        <Input name="payDay" defaultValue={staff.payDay} inputMode="numeric" placeholder="1" />
       </Field>
       <label className="flex items-center gap-2 text-sm sm:col-span-2">
         <input

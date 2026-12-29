@@ -492,7 +492,21 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
   }
   if (commissionTotal > 0 && salariesId && commissionPayableId) {
     lines.push({ accountId: salariesId, debitPaisa: commissionTotal, creditPaisa: 0 });
-    lines.push({ accountId: commissionPayableId, debitPaisa: 0, creditPaisa: commissionTotal });
+    // Credit commission payable per staff member so each person's unpaid commission is known.
+    const commissionByStaff = new Map<string, number>();
+    for (const p of prepared) {
+      if (!p.staffId || p.commissionPaisa <= 0) continue;
+      commissionByStaff.set(p.staffId, (commissionByStaff.get(p.staffId) ?? 0) + p.commissionPaisa);
+    }
+    for (const [staffId, amount] of commissionByStaff) {
+      lines.push({
+        accountId: commissionPayableId,
+        debitPaisa: 0,
+        creditPaisa: amount,
+        partyType: "STAFF",
+        partyId: staffId,
+      });
+    }
   }
 
   const dual = dualDate(adDate);

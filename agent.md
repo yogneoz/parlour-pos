@@ -116,7 +116,10 @@ src/lib/tax.ts              VAT helper (percent rate -> integer paisa, half-up)
 src/lib/batches.ts          expiry batches (FIFO consume, open batch list)
 src/lib/returns-service.ts  partial sales returns and purchase returns
 src/lib/wallet-service.ts   customer wallet top-up, balance, ledger posting
-src/lib/staff-service.ts    staff master and commission rate (basis points)
+src/lib/staff-service.ts    staff master, pay type (commission / salary / both), salary revision history, staff code (STF-####)
+src/lib/payroll-service.ts  monthly payroll runs, staff salary/commission payments, advances and repayments
+src/lib/academy-service.ts  courses, batches, student profiles, admissions, fee receipts, advance application, waivers, refunds
+src/lib/accounting/control-accounts.ts  per-staff and per-student control-account balances from tagged voucher lines
 src/lib/appointments-service.ts  appointments and double-booking check
 src/lib/stocktake-service.ts     physical stocktake and value difference voucher
 src/lib/csv.ts              dependency-free CSV parser
@@ -148,7 +151,9 @@ src/app/(app)/purchases/    purchase bills list + new purchase entry
 src/app/(app)/vendor-payments/  vendor payables + payment vouchers
 src/app/(app)/inventory/    stock on hand at WAC + stock adjustments
 src/app/(app)/masters/      banks, customers, vendors, items (list + ?edit= form)
-src/app/(app)/reports/      report hub + /reports/[slug] viewer (all 9 reports)
+src/app/(app)/reports/      report hub + /reports/[slug] viewer (all 13 reports)
+src/app/(app)/payroll/      payroll runs, payslips, staff payments, advances and staff account pages (admin)
+src/app/(app)/academy/      courses and batches, student profiles, admissions, fees and dues, fee receipt print (admin edits, cashier fee collection)
 src/app/(app)/statements/   customer and vendor statement screens (opening, entries, closing)
 src/app/api/reports/        GET /api/reports/[slug]/export (CSV or PDF)
 src/app/api/auth/passkey/  passkey options/verify routes for login and registration
@@ -184,6 +189,8 @@ scripts/verify-party-statements.ts  checks for customer/vendor statements, openi
 scripts/verify-followups.ts  checks for the follow-up pack: returns, VAT, wallet, staff/commission, stocktake/batches, opening/CSV, year-end lock, discount approval, backup daily + second copy, reports (rolled back, backup files cleaned)
 scripts/verify-consumables.ts  checks for base-unit consumables, service links, POS usage, cost posting, partial/full returns, reversals (rolled back)
 scripts/verify-features.ts  checks for credit due dates, categories in MIS, QR fees/settlements, VAT returns, password hashing, passkey verification (rolled back)
+scripts/verify-payroll.ts  checks for staff salary basis and revisions, payroll posting/reversal, advances, commission per staff, payments and Payroll Register report (rolled back)
+scripts/verify-academy.ts  checks for courses, batches, student profiles, admissions, fee receipts, advances, waivers, refunds, reversal guards and Academy Fees report (rolled back)
 ```
 
 ## 6. NFRS / NAS Chart of Accounts (seed)
@@ -194,13 +201,17 @@ scripts/verify-features.ts  checks for credit due dates, categories in MIS, QR f
 | 1010 | Petty Cash / Vault | ASSET | CURRENT_ASSET |
 | 1020 | Bank Accounts (group) | ASSET | CURRENT_ASSET |
 | 1100 | Accounts Receivable | ASSET | CURRENT_ASSET |
+| 1150 | Student Fee Receivable | ASSET | CURRENT_ASSET |
 | 1200 | Inventory - Retail Stock | ASSET | CURRENT_ASSET |
 | 1210 | Inventory - Salon Consumables | ASSET | CURRENT_ASSET |
+| 1300 | Staff Advances | ASSET | CURRENT_ASSET |
 | 1500 | Property, Plant & Equipment | ASSET | NON_CURRENT_ASSET |
 | 1510 | Accumulated Depreciation | ASSET | CONTRA_ASSET |
 | 2000 | Accounts Payable | LIABILITY | CURRENT_LIABILITY |
 | 2100 | Customer Advances & Package Liabilities | LIABILITY | CURRENT_LIABILITY |
 | 2150 | Staff Commission Payable | LIABILITY | CURRENT_LIABILITY |
+| 2160 | Staff Salary Payable | LIABILITY | CURRENT_LIABILITY |
+| 2170 | Student Fee Advances | LIABILITY | CURRENT_LIABILITY |
 | 2200 | Duties & Taxes Payable (VAT/TDS) | LIABILITY | CURRENT_LIABILITY |
 | 3000 | Owner's Capital | EQUITY | EQUITY |
 | 3100 | Retained Earnings | EQUITY | EQUITY |
@@ -208,7 +219,9 @@ scripts/verify-features.ts  checks for credit due dates, categories in MIS, QR f
 | 4000 | Service Revenue | INCOME | REVENUE |
 | 4100 | Retail Product Sales | INCOME | REVENUE |
 | 4200 | Discount Allowed | INCOME | CONTRA_REVENUE |
+| 4210 | Training Discount / Scholarship | INCOME | CONTRA_REVENUE |
 | 4300 | Other Income | INCOME | OTHER_INCOME |
+| 4400 | Academy Training Fee Income | INCOME | REVENUE |
 | 5000 | Cost of Goods Sold - Retail Products | COGS | DIRECT_COST |
 | 5100 | Direct Salon Consumables Used | COGS | DIRECT_COST |
 | 6000 | Staff Salaries & Commissions | EXPENSE | OPERATING_EXPENSE |
@@ -258,6 +271,16 @@ under 1020 in Phase 2 with `isBank = true`.
   Cr 2150); opening balances (`OPENING` OPN, other side to 3000); stocktake (`STOCK_ADJUSTMENT`
   against 5000/5100); year-end close (`CLOSING` CLS, income/expense to 3100 Retained
   Earnings).
+- Payroll and academy: payroll run (`JOURNAL` JV, `PRL-<bsYear>-NNNN`) Dr 6000 basic + allowance /
+  Cr 2160 net salary payable per staff, Cr 1300 advance recovered per staff, Cr 2200 TDS.
+  Salary/commission payment (`PAYMENT` PAY): Dr 2160 and/or Dr 2150 per staff / Cr Cash or Bank.
+  Advance given (`PAYMENT`): Dr 1300 / Cr Cash or Bank; advance repayment (`RECEIPT` RCP):
+  Dr Cash or Bank / Cr 1300. Academy admission invoice (`JOURNAL` JV, `ENR-<bsYear>-NNNN`):
+  Dr 1150 net fee per student, Dr 4210 discount / Cr 4400 gross fee. Fee receipt (`RECEIPT`):
+  Dr Cash or Bank / Cr 1150 per student (till movement `FEE_COLLECTION`) or Cr 2170 for an
+  advance fee. Advance application (`JOURNAL`): Dr 2170 / Cr 1150 per student. Waiver
+  (`JOURNAL`): Dr 4210 / Cr 1150 per student. Refund (`CREDIT_NOTE` CRN): Dr 4400 / Cr Cash
+  or Bank. Staff commission at sale stays Dr 6000 / Cr 2150 per staff (`partyType STAFF`).
 
 ## 8. Phase 2 masters & till
 
@@ -400,6 +423,11 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
     other income, expenses, net profit, margins, average bill) matching the P&L; sales by BS
     day, payment mix from SalePayment, category split (service vs retail product revenue),
     top 10 items by revenue, and operating expense breakdown.
+  - `payroll-register` — posted (not reversed) payroll runs for the period: run number, BS
+    month, posting date, staff, basic, allowance, advance recovery, TDS, net salary,
+    commission paid and totals.
+  - `academy-fees` — fee collections (fee receipts, advance fees, applied advances, waivers,
+    refunds) for the period, plus live outstanding student fees as of today.
 - **Party statements:** `/statements/customers` and `/statements/vendors` (signed-in users)
   show one party's statement for a BS fiscal year, all time or a custom AD range. Customer
   entries are voucher lines on Accounts Receivable (1100) tagged to the customer; vendor
@@ -677,6 +705,27 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   do not count toward lockout. Settlements and VAT use the shared date helpers (`parseAdDate`,
   `formatAdDate`, `nepalToday`). `scripts/verify-features.ts` (76 checks) is in `npm run check`.
   Bumped `public/sw.js` cache to v9.
+- [x] **Payroll, academy and fee accounting (phases 1–3)** (done)
+  Migration `payroll_academy` adds `Staff.payType/monthlySalaryPaisa/payDay/joinAdDate/joinBsDate/staffCode`,
+  `StaffSalaryRevision`, `StaffAdvance`, `StaffAdvanceRepayment`, `StaffPayment`, `PayrollRun`,
+  `PayrollLine`, `Course`, `Batch`, `Student`, `Enrollment`, `StudentFeeReceipt`, `FeeAdjustment`,
+  and the six system accounts 1150, 1300, 2160, 2170, 4210, 4400. Payroll: staff pay basis
+  (COMMISSION / SALARY / SALARY_COMMISSION), effective-dated salary revisions, monthly payroll run
+  by BS month with editable basic salary for unpaid days, allowance/bonus, advance recovery and
+  optional TDS (duplicate month blocked until the run voucher is reversed), payslip page,
+  salary and commission payments (cash or bank, overpayment blocked), staff advances and
+  repayments, staff account page, Payroll Register report. Academy: courses, batches with capacity
+  and status, student profiles with guardian details, admission invoice at enrollment (discount
+  posted to 4210), duplicate active admission and capacity checks, fee receipts, advance fees,
+  manual advance application, waivers, refunds, enrollment status change (drop needs zero due),
+  fee receipt print page, Academy Fees report. Commission credit at sales is now one 2150 line
+  per staff (party type STAFF), and payroll/student controls use tagged sub-ledger balances.
+  Reversing an admission invoice is blocked; reversed fee receipts and adjustments are excluded
+  from student due and paid figures. Roles: payroll admin only; academy edits admin only; fee
+  collection cashier or admin; waivers, advances, applications and refunds admin only. Sidebar
+  has new Payroll and Academy groups; `clearPracticeData` removes the new tables;
+  `scripts/verify-payroll.ts` (41 checks) and `scripts/verify-academy.ts` (39 checks) are in
+  `npm run check`; report registry count is now 13; `public/sw.js` cache is v10.
 
 ## 15. Change Log
 
@@ -846,3 +895,19 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   item at its default amount, blank when no default is set) or when an added consumable has a
   blank amount (usual items get a button to fill the usual amount). Complete Sale stays
   enabled; blank amounts are still not recorded.
+- Payroll, academy and fee accounting: migration `payroll_academy` (staff pay fields, salary
+  revisions, advances, repayments, payments, payroll runs/lines, courses, batches, students,
+  enrollments, fee receipts, adjustments; backfills staff codes and adds accounts 1150, 1300,
+  2160, 2170, 4210, 4400). Added `src/lib/payroll-service.ts`, `src/lib/academy-service.ts`,
+  `src/lib/accounting/control-accounts.ts`; extended `staff-service.ts`, `reversal-service.ts`
+  (admission invoice reversal guard, enrollment relation), `sales-service.ts` (one 2150 line per
+  staff with party tag), `till.ts` (`FEE_COLLECTION`), `post.ts` (reversal keeps STAFF/STUDENT
+  tags), `voucher.ts` (party types), `coa.ts`, `demo-data.ts`. New UI under `/payroll` (runs,
+  new run, run detail, payslip, staff payments, staff advances, staff account) and `/academy`
+  (courses & batches, students, student detail, fees & dues, receipt print), staff master form
+  updates, sidebar groups, report builders/registry/icons for `payroll-register` and
+  `academy-fees` (13 reports), report-count updates in verification scripts, new
+  `scripts/verify-payroll.ts` and `scripts/verify-academy.ts` in `npm run check`; bumped
+  `public/sw.js` cache to v10; docs updated. Fixed three review findings before commit:
+  control-account helpers negated a promise without `await` (gave NaN); payroll line creation
+  now connects the `staff` relation; academy due/paid helpers ignore reversed vouchers.
