@@ -36,6 +36,8 @@ const REPORT_ICONS: Record<string, LucideIcon> = {
   mis: FileBarChart,
   vat: Percent,
   "staff-commission": Users,
+  "payroll-register": Users,
+  "academy-fees": BookOpen,
 };
 
 export default async function ReportsPage() {

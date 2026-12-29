@@ -106,6 +106,26 @@ const GROUPS: NavGroup[] = [
     ],
   },
   {
+    id: "payroll",
+    title: "Payroll",
+    icon: Wallet,
+    links: [
+      { href: "/payroll", label: "Payroll Runs", icon: HandCoins },
+      { href: "/payroll/payments", label: "Staff Payments", icon: Wallet },
+      { href: "/payroll/advances", label: "Staff Advances", icon: UserRound },
+    ],
+  },
+  {
+    id: "academy",
+    title: "Academy",
+    icon: Users,
+    links: [
+      { href: "/academy/students", label: "Students", icon: Users },
+      { href: "/academy/courses", label: "Courses & Batches", icon: BookOpen },
+      { href: "/academy/fees", label: "Fees & Dues", icon: HandCoins },
+    ],
+  },
+  {
     id: "masters",
     title: "Masters",
     icon: Package,
@@ -116,7 +136,7 @@ const GROUPS: NavGroup[] = [
       { href: "/masters/vendors", label: "Vendors", icon: Truck, section: "Parties" },
       { href: "/accounts", label: "Chart of Accounts", icon: BookOpen, section: "Setup" },
       { href: "/masters/banks", label: "Bank Accounts", icon: Landmark, section: "Setup" },
-      { href: "/masters/staff", label: "Staff & Commission", icon: UserRound, section: "Setup" },
+      { href: "/masters/staff", label: "Staff & Pay", icon: UserRound, section: "Setup" },
     ],
   },
   {

@@ -47,6 +47,14 @@ model User {
   priceChanges     ItemPriceHistory[]
   paymentSettlements PaymentSettlement[]
   vatReturns       VatReturn[]
+  salaryRevisions  StaffSalaryRevision[]
+  staffAdvances    StaffAdvance[]
+  staffAdvanceRepayments StaffAdvanceRepayment[]
+  staffPayments    StaffPayment[]
+  payrollRuns      PayrollRun[]
+  enrollments      Enrollment[]
+  feeReceipts      StudentFeeReceipt[]
+  feeAdjustments   FeeAdjustment[]
 }
 
 model CompanyProfile {
@@ -153,6 +161,13 @@ model Voucher {
   walletTransaction WalletTransaction?
   stocktake       Stocktake?
   fiscalYearClose FiscalYearClose? @relation("FiscalYearClosingVoucher")
+  staffAdvance    StaffAdvance?
+  staffAdvanceRepayment StaffAdvanceRepayment?
+  staffPayment    StaffPayment?
+  payrollRun      PayrollRun?
+  enrollment      Enrollment?
+  feeReceipt      StudentFeeReceipt?
+  feeAdjustment   FeeAdjustment?
 
   @@index([adDate])
   @@index([bsFiscalYear])
@@ -165,7 +180,7 @@ model VoucherLine {
   accountId   String
   debitPaisa  Int      @default(0)
   creditPaisa Int      @default(0)
-  // Optional sub-ledger link, used from Phase 3: "CUSTOMER" | "VENDOR"
+  // Optional control-account link: "CUSTOMER" | "VENDOR" | "STAFF" | "STUDENT"
   partyType   String?
   partyId     String?
   narration   String?
@@ -204,6 +219,11 @@ model BankAccount {
   salesReturns  SalesReturn[]
   walletTransactions WalletTransaction[]
   paymentSettlements PaymentSettlement[]
+  staffAdvances        StaffAdvance[]
+  staffAdvanceRepayments StaffAdvanceRepayment[]
+  staffPayments        StaffPayment[]
+  feeReceipts          StudentFeeReceipt[]
+  feeAdjustments       FeeAdjustment[]
 }
 
 model Customer {
@@ -768,16 +788,28 @@ model WalletTransaction {
 }
 
 model Staff {
-  id               String   @id @default(cuid())
+  id               String    @id @default(cuid())
+  staffCode        String?   @unique
   name             String
-  phone            String   @default("")
-  commissionRateBp Int      @default(0) // basis points: 1000 = 10.00%
-  active           Boolean  @default(true)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  phone            String    @default("")
+  commissionRateBp Int       @default(0) // basis points: 1000 = 10.00%
+  payType          String    @default("COMMISSION") // "COMMISSION" | "SALARY" | "SALARY_COMMISSION"
+  monthlySalaryPaisa Int     @default(0)
+  payDay           Int       @default(1) // preferred salary pay day of the month (1-31)
+  joinAdDate       DateTime?
+  joinBsDate       String?
+  active           Boolean   @default(true)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
-  saleItems    SaleItem[]
-  appointments Appointment[]
+  saleItems           SaleItem[]
+  appointments        Appointment[]
+  salaryRevisions     StaffSalaryRevision[]
+  advances            StaffAdvance[]
+  advanceRepayments   StaffAdvanceRepayment[]
+  payments            StaffPayment[]
+  payrollLines        PayrollLine[]
+  batches             Batch[]
 
   @@index([name])
 }
@@ -989,4 +1021,296 @@ model PasskeyCredential {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// Payroll and academy
+// ---------------------------------------------------------------------------
+
+model StaffSalaryRevision {
+  id                 String   @id @default(cuid())
+  staffId            String
+  monthlySalaryPaisa Int
+  effectiveFromAd    DateTime
+  effectiveFromBs    String
+  note               String?
+  createdById        String
+  createdAt          DateTime @default(now())
+
+  staff     Staff @relation(fields: [staffId], references: [id])
+  createdBy User  @relation(fields: [createdById], references: [id])
+
+  @@index([staffId, effectiveFromAd])
+}
+
+model StaffAdvance {
+  id            String   @id @default(cuid())
+  advanceNo     String   @unique // same as the PAYMENT voucher number
+  staffId       String
+  amountPaisa   Int
+  mode          String // "CASH" | "BANK"
+  bankAccountId String?
+  adDate        DateTime
+  bsDate        String
+  bsFiscalYear  String
+  voucherId     String   @unique
+  note          String?
+  createdById   String
+  createdAt     DateTime @default(now())
+
+  staff       Staff        @relation(fields: [staffId], references: [id])
+  bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id])
+  voucher     Voucher      @relation(fields: [voucherId], references: [id])
+  createdBy   User         @relation(fields: [createdById], references: [id])
+
+  @@index([staffId])
+  @@index([adDate])
+}
+
+model StaffAdvanceRepayment {
+  id            String   @id @default(cuid())
+  receiptNo     String   @unique // same as the RECEIPT voucher number
+  staffId       String
+  amountPaisa   Int
+  mode          String // "CASH" | "BANK"
+  bankAccountId String?
+  adDate        DateTime
+  bsDate        String
+  bsFiscalYear  String
+  voucherId     String   @unique
+  note          String?
+  createdById   String
+  createdAt     DateTime @default(now())
+
+  staff       Staff        @relation(fields: [staffId], references: [id])
+  bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id])
+  voucher     Voucher      @relation(fields: [voucherId], references: [id])
+  createdBy   User         @relation(fields: [createdById], references: [id])
+
+  @@index([staffId])
+  @@index([adDate])
+}
+
+model StaffPayment {
+  id              String   @id @default(cuid())
+  paymentNo       String   @unique // same as the PAYMENT voucher number
+  staffId         String
+  salaryPaisa     Int      @default(0)
+  commissionPaisa Int      @default(0)
+  amountPaisa     Int
+  mode            String // "CASH" | "BANK"
+  bankAccountId   String?
+  adDate          DateTime
+  bsDate          String
+  bsFiscalYear    String
+  voucherId       String   @unique
+  note            String?
+  createdById     String
+  createdAt       DateTime @default(now())
+
+  staff       Staff        @relation(fields: [staffId], references: [id])
+  bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id])
+  voucher     Voucher      @relation(fields: [voucherId], references: [id])
+  createdBy   User         @relation(fields: [createdById], references: [id])
+
+  @@index([staffId])
+  @@index([adDate])
+}
+
+model PayrollRun {
+  id                    String   @id @default(cuid())
+  payrollNo             String   @unique // PRL-<bsYear>-NNNN
+  periodKey             String // BS month "YYYY-MM"
+  periodLabel           String // e.g. "2083 Poush"
+  periodStartAd         DateTime
+  periodEndAd           DateTime
+  adDate                DateTime
+  bsDate                String
+  bsFiscalYear          String
+  basicTotalPaisa       Int      @default(0)
+  allowanceTotalPaisa   Int      @default(0)
+  advanceRecoveryTotalPaisa Int @default(0)
+  tdsTotalPaisa         Int      @default(0)
+  netTotalPaisa         Int      @default(0)
+  voucherId             String   @unique
+  note                  String?
+  createdById           String
+  createdAt             DateTime @default(now())
+
+  voucher   Voucher       @relation(fields: [voucherId], references: [id])
+  createdBy User          @relation(fields: [createdById], references: [id])
+  lines     PayrollLine[]
+
+  @@index([periodKey])
+  @@index([adDate])
+}
+
+model PayrollLine {
+  id                     String   @id @default(cuid())
+  payrollRunId           String
+  staffId                String
+  staffName              String
+  staffCode              String?
+  basicSalaryPaisa       Int      @default(0)
+  allowancePaisa         Int      @default(0)
+  advanceRecoveryPaisa   Int      @default(0)
+  tdsPaisa               Int      @default(0)
+  netSalaryPaisa         Int      @default(0)
+  commissionBalancePaisa Int      @default(0)
+  createdAt              DateTime @default(now())
+
+  payrollRun PayrollRun @relation(fields: [payrollRunId], references: [id])
+  staff      Staff      @relation(fields: [staffId], references: [id])
+
+  @@index([payrollRunId])
+  @@index([staffId])
+}
+
+model Course {
+  id              String   @id @default(cuid())
+  code            String   @unique
+  name            String
+  durationText    String   @default("")
+  defaultFeePaisa Int      @default(0)
+  description     String?
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  batches Batch[]
+
+  @@index([name])
+}
+
+model Batch {
+  id                String    @id @default(cuid())
+  batchNo           String    @unique // BAT-<bsYear>-NNNN
+  name              String
+  courseId          String
+  startAdDate       DateTime?
+  startBsDate       String?
+  endAdDate         DateTime?
+  endBsDate         String?
+  schedule          String    @default("")
+  instructorStaffId String?
+  capacity          Int?
+  status            String    @default("ACTIVE") // "ACTIVE" | "COMPLETED" | "CANCELLED"
+  notes             String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  course      Course       @relation(fields: [courseId], references: [id])
+  instructor  Staff?       @relation(fields: [instructorStaffId], references: [id])
+  enrollments Enrollment[]
+
+  @@index([courseId])
+  @@index([status])
+}
+
+model Student {
+  id              String    @id @default(cuid())
+  studentNo       String    @unique // STU-<bsYear>-NNNN
+  name            String
+  phone           String    @default("")
+  guardianName    String    @default("")
+  guardianPhone   String    @default("")
+  address         String    @default("")
+  admissionAdDate DateTime?
+  admissionBsDate String?
+  status          String    @default("ACTIVE") // "ACTIVE" | "COMPLETED" | "DROPPED"
+  notes           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  enrollments   Enrollment[]
+  feeReceipts   StudentFeeReceipt[]
+  feeAdjustments FeeAdjustment[]
+
+  @@index([name])
+}
+
+model Enrollment {
+  id               String   @id @default(cuid())
+  invoiceNo        String   @unique // same as the JOURNAL voucher number
+  studentId        String
+  batchId          String
+  adDate           DateTime
+  bsDate           String
+  bsFiscalYear     String
+  grossFeePaisa    Int
+  discountPaisa    Int      @default(0)
+  netPayablePaisa  Int
+  dueAdDate        DateTime?
+  dueBsDate        String?
+  status           String   @default("ACTIVE") // "ACTIVE" | "COMPLETED" | "DROPPED"
+  notes            String?
+  voucherId        String   @unique
+  createdById      String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  student     Student              @relation(fields: [studentId], references: [id])
+  batch       Batch                @relation(fields: [batchId], references: [id])
+  voucher     Voucher              @relation(fields: [voucherId], references: [id])
+  createdBy   User                 @relation(fields: [createdById], references: [id])
+  feeReceipts StudentFeeReceipt[]
+  adjustments FeeAdjustment[]
+
+  @@index([studentId])
+  @@index([batchId])
+  @@index([adDate])
+}
+
+model StudentFeeReceipt {
+  id            String   @id @default(cuid())
+  receiptNo     String   @unique // same as the RECEIPT voucher number
+  studentId     String
+  enrollmentId  String?
+  kind          String   @default("FEE") // "FEE" | "ADVANCE"
+  amountPaisa   Int
+  mode          String // "CASH" | "BANK"
+  bankAccountId String?
+  adDate        DateTime
+  bsDate        String
+  bsFiscalYear  String
+  voucherId     String   @unique
+  note          String?
+  createdById   String
+  createdAt     DateTime @default(now())
+
+  student     Student     @relation(fields: [studentId], references: [id])
+  enrollment  Enrollment? @relation(fields: [enrollmentId], references: [id])
+  bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id])
+  voucher     Voucher     @relation(fields: [voucherId], references: [id])
+  createdBy   User        @relation(fields: [createdById], references: [id])
+
+  @@index([studentId])
+  @@index([enrollmentId])
+}
+
+model FeeAdjustment {
+  id            String   @id @default(cuid())
+  adjustmentNo  String   @unique // same as the voucher number
+  studentId     String
+  enrollmentId  String?
+  kind          String // "WAIVER" | "REFUND" | "ADVANCE_APPLY"
+  amountPaisa   Int
+  mode          String? // refund mode: "CASH" | "BANK"
+  bankAccountId String?
+  adDate        DateTime
+  bsDate        String
+  bsFiscalYear  String
+  voucherId     String   @unique
+  note          String?
+  createdById   String
+  createdAt     DateTime @default(now())
+
+  student     Student     @relation(fields: [studentId], references: [id])
+  enrollment  Enrollment? @relation(fields: [enrollmentId], references: [id])
+  bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id])
+  voucher     Voucher     @relation(fields: [voucherId], references: [id])
+  createdBy   User        @relation(fields: [createdById], references: [id])
+
+  @@index([studentId])
+  @@index([enrollmentId])
 }

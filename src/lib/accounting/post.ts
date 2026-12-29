@@ -175,7 +175,10 @@ export async function reverseVoucher(
       accountId: l.accountId,
       debitPaisa: l.creditPaisa,
       creditPaisa: l.debitPaisa,
-      partyType: l.partyType === "CUSTOMER" || l.partyType === "VENDOR" ? l.partyType : null,
+      partyType:
+        l.partyType === "CUSTOMER" || l.partyType === "VENDOR" || l.partyType === "STAFF" || l.partyType === "STUDENT"
+          ? l.partyType
+          : null,
       partyId: l.partyId,
       narration: l.narration,
     })),

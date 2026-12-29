@@ -75,6 +75,20 @@ export async function clearPracticeData(
   await tx.purchaseLine.deleteMany();
   const purchases = await tx.purchase.deleteMany();
 
+  // Payroll and academy documents reference staff, students, batches and vouchers.
+  await tx.feeAdjustment.deleteMany();
+  await tx.studentFeeReceipt.deleteMany();
+  await tx.enrollment.deleteMany();
+  await tx.batch.deleteMany();
+  await tx.course.deleteMany();
+  await tx.student.deleteMany();
+  await tx.payrollLine.deleteMany();
+  await tx.payrollRun.deleteMany();
+  await tx.staffPayment.deleteMany();
+  await tx.staffAdvanceRepayment.deleteMany();
+  await tx.staffAdvance.deleteMany();
+  await tx.staffSalaryRevision.deleteMany();
+
   // Other documents that reference vouchers, parties, items, staff or tills.
   await tx.dueReceipt.deleteMany();
   await tx.vendorPayment.deleteMany();
@@ -150,21 +164,50 @@ export async function seedDemoData(
 ): Promise<DemoSeedSummary> {
   const { userId } = input;
 
-  const [existingDemo, itemCount, customerCount, vendorCount, staffCount, purchaseCount, saleCount, voucherCount] =
-    await Promise.all([
-      tx.item.findFirst({ where: { sku: { in: [...DEMO_SKUS] } }, select: { name: true } }),
-      tx.item.count(),
-      tx.customer.count(),
-      tx.vendor.count(),
-      tx.staff.count(),
-      tx.purchase.count(),
-      tx.sale.count(),
-      tx.voucher.count(),
-    ]);
+  const [
+    existingDemo,
+    itemCount,
+    customerCount,
+    vendorCount,
+    staffCount,
+    purchaseCount,
+    saleCount,
+    voucherCount,
+    courseCount,
+    batchCount,
+    studentCount,
+    payrollCount,
+  ] = await Promise.all([
+    tx.item.findFirst({ where: { sku: { in: [...DEMO_SKUS] } }, select: { name: true } }),
+    tx.item.count(),
+    tx.customer.count(),
+    tx.vendor.count(),
+    tx.staff.count(),
+    tx.purchase.count(),
+    tx.sale.count(),
+    tx.voucher.count(),
+    tx.course.count(),
+    tx.batch.count(),
+    tx.student.count(),
+    tx.payrollRun.count(),
+  ]);
   if (existingDemo) {
     throw new Error(`Demo data is already present (${existingDemo.name}). Use reset to replace it.`);
   }
-  if (itemCount + customerCount + vendorCount + staffCount + purchaseCount + saleCount + voucherCount > 0) {
+  if (
+    itemCount +
+      customerCount +
+      vendorCount +
+      staffCount +
+      purchaseCount +
+      saleCount +
+      voucherCount +
+      courseCount +
+      batchCount +
+      studentCount +
+      payrollCount >
+    0
+  ) {
     throw new Error("The database is not empty. Use reset to clear practice data and load fresh demo data.");
   }
 
