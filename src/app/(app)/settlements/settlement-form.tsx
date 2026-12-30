@@ -8,6 +8,7 @@ import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Field, FormError } from "@/components/form-field";
+import { DateInputWithBs } from "@/components/bs-date-hint";
 import { useFormValues } from "@/lib/use-form-values";
 import { PAYMENT_PROVIDERS } from "@/lib/payments";
 import type { ActionState } from "@/lib/forms";
@@ -81,7 +82,7 @@ export function SettlementForm({
         </Select>
       </Field>
       <Field label="Settlement date (AD)">
-        <Input {...field("adDate")} type="date" required />
+        <DateInputWithBs {...field("adDate")} type="date" required />
       </Field>
       <Field label="Gross amount (Rs.)" hint="Total customer payments the provider collected.">
         <Input {...field("gross")} inputMode="decimal" placeholder="0.00" required />

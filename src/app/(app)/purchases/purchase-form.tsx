@@ -4,6 +4,7 @@ import { useActionState, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { createPurchaseAction } from "./actions";
 import { Field, FormError } from "@/components/form-field";
+import { BsDateHint, DateInputWithBs } from "@/components/bs-date-hint";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -199,6 +200,7 @@ export function PurchaseForm({
             placeholder="2026-12-26"
             required
           />
+          <BsDateHint value={date} />
         </Field>
       </div>
 
@@ -312,7 +314,7 @@ export function PurchaseForm({
                     />
                   </Field>
                   <Field label="Expiry (optional)" className="sm:col-span-2">
-                    <Input
+                    <DateInputWithBs
                       type="date"
                       value={l.expiry}
                       onChange={(e) => updateLine(l.key, { expiry: e.target.value })}

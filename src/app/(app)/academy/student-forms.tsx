@@ -9,6 +9,7 @@ import {
   updateEnrollmentStatusAction,
 } from "./actions";
 import { Field, FormError } from "@/components/form-field";
+import { DateInputWithBs } from "@/components/bs-date-hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -49,7 +50,7 @@ export function StudentForm({ student }: { student: StudentFormValues }) {
         <Input name="address" defaultValue={student.address} maxLength={200} placeholder="Optional" />
       </Field>
       <Field label="Admission date (AD)">
-        <Input type="date" name="admissionDate" defaultValue={student.admissionDate} />
+        <DateInputWithBs type="date" name="admissionDate" defaultValue={student.admissionDate} />
       </Field>
       <Field label="Student status">
         <Select name="status" defaultValue={student.status}>
@@ -128,10 +129,10 @@ export function EnrollForm({
         <Input name="discount" inputMode="decimal" placeholder="0.00" />
       </Field>
       <Field label="Enrolled date (AD)" hint="Admission invoice date. Defaults to today.">
-        <Input type="date" name="enrolledDate" defaultValue={defaultDate} />
+        <DateInputWithBs type="date" name="enrolledDate" defaultValue={defaultDate} />
       </Field>
       <Field label="Fee due date (AD)" hint="Optional. Used for dues aging.">
-        <Input type="date" name="dueDate" />
+        <DateInputWithBs type="date" name="dueDate" />
       </Field>
       <Field label="Notes" className="sm:col-span-2">
         <Input name="notes" maxLength={300} placeholder="Optional" />

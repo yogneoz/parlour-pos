@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import { Save } from "lucide-react";
 import { saveBatchAction, saveCourseAction } from "./actions";
 import { Field, FormError } from "@/components/form-field";
+import { DateInputWithBs } from "@/components/bs-date-hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -101,10 +102,10 @@ export function BatchForm({
         <Input name="name" defaultValue={batch.name} maxLength={100} required placeholder="e.g. Morning batch" />
       </Field>
       <Field label="Start date (AD)">
-        <Input type="date" name="startDate" defaultValue={batch.startDate} />
+        <DateInputWithBs type="date" name="startDate" defaultValue={batch.startDate} />
       </Field>
       <Field label="End date (AD)">
-        <Input type="date" name="endDate" defaultValue={batch.endDate} />
+        <DateInputWithBs type="date" name="endDate" defaultValue={batch.endDate} />
       </Field>
       <Field label="Schedule">
         <Input name="schedule" defaultValue={batch.schedule} maxLength={100} placeholder="e.g. Sun-Fri, 7-9 AM" />

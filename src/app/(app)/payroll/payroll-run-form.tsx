@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Save } from "lucide-react";
 import { createPayrollRunAction } from "./actions";
 import { Field, FormError } from "@/components/form-field";
+import { DateInputWithBs } from "@/components/bs-date-hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -74,7 +75,7 @@ export function PayrollRunForm({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Posting date (AD)" hint={`Voucher and payroll number post on this date. Period: ${periodLabel}.`}>
-          <Input type="date" name="adDate" defaultValue={adDateDefault} />
+          <DateInputWithBs type="date" name="adDate" defaultValue={adDateDefault} />
         </Field>
         <Field label="Note (optional)" hint="Shown on the payroll run and voucher narration.">
           <Input name="note" maxLength={200} placeholder="e.g. Poush salary" />

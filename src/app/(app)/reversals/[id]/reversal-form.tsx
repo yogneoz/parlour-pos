@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { reverseVoucherAction } from "../actions";
 import { Field, FormError } from "@/components/form-field";
+import { BsDateHint } from "@/components/bs-date-hint";
 import { Input } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
@@ -48,6 +49,7 @@ export function ReversalForm({
             placeholder={defaultDate}
             required
           />
+          <BsDateHint value={date} />
         </Field>
         <Field label="Reason (optional)" hint="Added to the reversal voucher narration and shown in reports.">
           <Input

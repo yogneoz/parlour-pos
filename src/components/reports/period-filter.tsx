@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { adToFiscalYear, formatAdDate, nepalToday, recentFiscalYears } from "@/lib/dates";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { DateInputWithBs } from "@/components/bs-date-hint";
 import type { ReportPeriod } from "@/lib/reports/period";
 
 export type FilterAccount = { id: string; code: string; name: string };
@@ -72,21 +72,23 @@ export function PeriodFilter({
 
       <label className="flex flex-col gap-1">
         <span className="text-xs font-medium text-muted-foreground">From (AD)</span>
-        <Input
+        <DateInputWithBs
           type="date"
           name="from"
           defaultValue={period.custom ? formatAdDate(period.from) : ""}
           className="h-9 w-40"
+          hintPosition="above"
         />
       </label>
 
       <label className="flex flex-col gap-1">
         <span className="text-xs font-medium text-muted-foreground">To (AD)</span>
-        <Input
+        <DateInputWithBs
           type="date"
           name="to"
           defaultValue={period.custom ? formatAdDate(period.to) : ""}
           className="h-9 w-40"
+          hintPosition="above"
         />
       </label>
 

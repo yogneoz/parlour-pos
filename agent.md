@@ -995,3 +995,13 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   (`WalletTransaction.bsDate` / `adDate`). Receipts, payslips and report exports already show
   BS dates (or dual dates); report date columns use BS dates and dual period range text. Bumped
   `public/sw.js` cache to v14; docs updated.
+- BS date hints on AD date fields: added `src/components/bs-date-hint.tsx` (`DateInputWithBs`
+  and `BsDateHint`) and `src/components/bs-calendar-client-sync.tsx`, which copies the BS
+  calendar rows into the browser cache from the app layout so hints use added or edited
+  years. Inputs keep their AD values and formats; a live BS date hint shows the matching
+  BS date (or a clear message when the date is outside the calendar). Added hints to student
+  admission, enrollment and fee due dates, batch start/end, staff join date and salary
+  effective date, purchase date and line expiry, payroll posting date, manual expiry batch
+  date, appointment date, settlement date, VAT filed date, voucher/journal/note date,
+  reversal date and custom report range dates. Bumped `public/sw.js` cache to v15; docs
+  updated.
