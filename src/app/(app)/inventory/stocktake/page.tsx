@@ -3,7 +3,7 @@ import Link from "next/link";
 import { CheckCircle2, ClipboardList } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
-import { formatNepalDateTime } from "@/lib/dates";
+import { formatAdReadable, formatBsReadable } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
 import { formatQtyFromMilli } from "@/lib/quantity";
 import { Badge } from "@/components/ui/badge";
@@ -120,8 +120,13 @@ export default async function StocktakePage({
                       <tr key={s.id} className="border-t last:border-b-0">
                         <td className="px-4 py-2 font-mono text-xs font-semibold">{s.stocktakeNo}</td>
                         <td className="whitespace-nowrap px-4 py-2 text-xs">
-                          {formatNepalDateTime(s.createdAt)}
-                          <span className="block text-[11px] text-muted-foreground">{s.note ?? ""}</span>
+                          {formatBsReadable(s.bsDate)} BS
+                          <span className="block text-[11px] text-muted-foreground">
+                            {formatAdReadable(s.adDate)}
+                          </span>
+                          {s.note ? (
+                            <span className="block text-[11px] text-muted-foreground">{s.note}</span>
+                          ) : null}
                         </td>
                         <td className="px-4 py-2 text-right text-xs">{s.lines.length}</td>
                         <td className="px-4 py-2 text-right text-xs">{adjusted.length}</td>

@@ -987,3 +987,11 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   year-end close table, VAT filed date, price history table). Added
   `scripts/verify-dual-date.ts` (48 checks) to `npm run check`; bumped cache to v13; docs
   updated.
+- Dual-date display audit: checked all app screens, print pages (receipt, academy fee receipt,
+  payslip, report sheet) and report CSV/PDF exports for business dates with only AD shown.
+  Fixed the two remaining AD-only lists: the Stocktake recent list now shows the stored BS and AD
+  snapshots (`Stocktake.bsDate` / `adDate`) instead of the creation timestamp, and Customer
+  Wallet activity now has a Date column with the stored BS and AD snapshots
+  (`WalletTransaction.bsDate` / `adDate`). Receipts, payslips and report exports already show
+  BS dates (or dual dates); report date columns use BS dates and dual period range text. Bumped
+  `public/sw.js` cache to v14; docs updated.

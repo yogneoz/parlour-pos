@@ -3,7 +3,7 @@ import Link from "next/link";
 import { CheckCircle2, Wallet } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
-import { formatNepalDateTime } from "@/lib/dates";
+import { formatAdReadable, formatBsReadable } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -188,6 +188,7 @@ export default async function WalletPage({
                   <thead>
                     <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
                       <th className="px-4 py-2 font-medium">Customer</th>
+                      <th className="px-4 py-2 font-medium">Date</th>
                       <th className="px-4 py-2 font-medium">Type</th>
                       <th className="px-4 py-2 text-right font-medium">Amount</th>
                       <th className="px-4 py-2 text-right font-medium">Balance after</th>
@@ -196,10 +197,11 @@ export default async function WalletPage({
                   <tbody>
                     {transactions.map((t) => (
                       <tr key={t.id} className="border-t last:border-b-0">
-                        <td className="px-4 py-2 text-xs">
-                          {t.customer.name}
+                        <td className="px-4 py-2 text-xs">{t.customer.name}</td>
+                        <td className="whitespace-nowrap px-4 py-2 text-xs">
+                          {formatBsReadable(t.bsDate)} BS
                           <span className="block text-[11px] text-muted-foreground">
-                            {formatNepalDateTime(t.createdAt)}
+                            {formatAdReadable(t.adDate)}
                           </span>
                         </td>
                         <td className="px-4 py-2 text-xs">
