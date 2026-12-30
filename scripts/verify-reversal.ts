@@ -348,8 +348,8 @@ async function main() {
       const revP2 = await reversePostedVoucher(tx, { voucherId: p2.voucher.id, userId: admin.id });
       const productAfterP2Rev = await productRow();
       check(
-        "cash purchase reversal takes 5 pcs out of stock and restates average cost to 10001",
-        productAfterP2Rev.stockQtyMilli === 10000 && productAfterP2Rev.avgCostPaisa === 10001,
+        "cash purchase reversal takes 5 pcs out of stock and restates average cost to 10000",
+        productAfterP2Rev.stockQtyMilli === 10000 && productAfterP2Rev.avgCostPaisa === 10000,
         JSON.stringify(productAfterP2Rev),
       );
       check(
@@ -380,8 +380,10 @@ async function main() {
         userId: admin.id,
       });
       check(
-        "fixture: 12 pcs on hand @ avg 9168, 11 pcs wastage leaves 1 pc",
-        (await productRow()).stockQtyMilli === 1000 && (await productRow()).avgCostPaisa === 9168,
+        "fixture: 12 pcs on hand @ avg 9167, 11 pcs wastage leaves 1 pc (book value 9163)",
+        (await productRow()).stockQtyMilli === 1000 &&
+          (await productRow()).avgCostPaisa === 9163 &&
+          (await productRow()).stockValuePaisa === 9163,
         JSON.stringify({ product: await productRow(), p3: p3.purchase.purchaseNo, adj: adj.adjustment.adjustmentNo }),
       );
       check(
@@ -397,8 +399,8 @@ async function main() {
       const revP3 = await reversePostedVoucher(tx, { voucherId: p3.voucher.id, userId: admin.id });
       const productAfterP3Rev = await productRow();
       check(
-        "purchase reversal works once stock is back (10 pcs, avg restated to 10002)",
-        revP3.reversal.type === "REVERSAL" && productAfterP3Rev.stockQtyMilli === 10000 && productAfterP3Rev.avgCostPaisa === 10002,
+        "purchase reversal works once stock is back (10 pcs, avg restated to 10000)",
+        revP3.reversal.type === "REVERSAL" && productAfterP3Rev.stockQtyMilli === 10000 && productAfterP3Rev.avgCostPaisa === 10000,
         JSON.stringify(productAfterP3Rev),
       );
       const expectedAfterP3Rev = expectedCashPaisa(till.openingFloatPaisa, await tillMoves(till.id));

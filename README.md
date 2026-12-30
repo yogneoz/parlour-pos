@@ -27,8 +27,7 @@ npm run db:seed
 npm run check
 ```
 
-On an existing database, run `npm run db:migrate` and then `npm run db:backfill-dates` after
-a schema update that adds BS date snapshots. The backfill is safe to run again.
+On an existing database, run `npm run db:migrate` and then `npm run db:backfill-dates` after a schema update that adds BS date snapshots. For the stock ledger upgrade also run `npm run db:backfill-stock` once to post the cutover opening stock entry. Both backfills are safe to run again.
 
 ## Run on the shop LAN
 
@@ -172,3 +171,9 @@ tills, vouchers and audit history.
   each year has an Edit button to correct its month days or start date, including bundled
   years, with a check that the calendar stays continuous; dates outside the calendar show a
   clear message that names the screen instead of failing silently)
+- Stock ledger foundation: done (every stock change writes a stock movement row through one
+  shared update function and keeps item stock value and WAC; existing stock gets an idempotent
+  opening cutover entry; the new Stock Ledger report shows Product SKU & Name, Unit Cost,
+  Opening Qty, Opening Value, Received Qty, Received Value, Delivered Qty, Delivered Value,
+  Damaged Qty, Closing Qty, WAC Rate and Closing Value (NPR), totals, and a tie table against
+  Inventory 1200 and 1210)

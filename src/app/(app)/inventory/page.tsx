@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatNPR } from "@/lib/money";
 import { formatQtyFromMilli } from "@/lib/quantity";
-import { qtyValuePaisa } from "@/lib/accounting/inventory";
+import { stockStateOf } from "@/lib/stock-ledger";
 import { ADJUSTMENT_TYPE_LABELS, type AdjustmentType } from "@/lib/stock";
 import { ITEM_KIND_LABELS, type ItemKind } from "@/lib/items";
 import { Badge } from "@/components/ui/badge";
@@ -33,6 +33,7 @@ export default async function InventoryPage({
         kind: true,
         unit: true,
         stockQtyMilli: true,
+        stockValuePaisa: true,
         avgCostPaisa: true,
         reorderLevelMilli: true,
         active: true,
@@ -48,7 +49,7 @@ export default async function InventoryPage({
   const rows = items.map((i) => {
     let valuePaisa = 0;
     try {
-      valuePaisa = qtyValuePaisa(i.stockQtyMilli, i.avgCostPaisa);
+      valuePaisa = stockStateOf(i).stockValuePaisa;
     } catch {
       valuePaisa = 0;
     }
@@ -64,6 +65,7 @@ export default async function InventoryPage({
       unit: i.unit,
       kind: i.kind,
       stockQtyMilli: i.stockQtyMilli,
+      stockValuePaisa: i.stockValuePaisa,
       avgCostPaisa: i.avgCostPaisa,
     }));
 

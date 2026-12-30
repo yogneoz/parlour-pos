@@ -8,6 +8,7 @@ import { qtyValuePaisa } from "@/lib/accounting/inventory";
 import type { VoucherLineInput } from "@/lib/accounting/voucher";
 import { formatQtyFromMilli } from "@/lib/quantity";
 import { consumeBatchesFifo } from "@/lib/batches";
+import { applyStockMovement, stockOutValuePaisa, stockStateOf } from "@/lib/stock-ledger";
 
 export type StocktakeInput = {
   lines: Array<{ itemId: string; countedQtyMilli: number }>;
@@ -16,10 +17,13 @@ export type StocktakeInput = {
   userId: string;
 };
 
-function signedQtyValue(qtyMilli: number, unitCostPaisa: number): number {
-  if (qtyMilli === 0) return 0;
-  const value = qtyValuePaisa(Math.abs(qtyMilli), unitCostPaisa);
-  return qtyMilli > 0 ? value : -value;
+function signedStocktakeValue(
+  item: { stockQtyMilli: number; stockValuePaisa: number; avgCostPaisa: number },
+  diffQtyMilli: number,
+): number {
+  if (diffQtyMilli === 0) return 0;
+  if (diffQtyMilli > 0) return qtyValuePaisa(diffQtyMilli, item.avgCostPaisa);
+  return -stockOutValuePaisa(stockStateOf(item), -diffQtyMilli);
 }
 
 export async function createStocktake(tx: Tx, input: StocktakeInput) {
@@ -74,7 +78,7 @@ export async function createStocktake(tx: Tx, input: StocktakeInput) {
   for (const item of items) {
     const countedQtyMilli = counted.get(item.id)!;
     const diffQtyMilli = countedQtyMilli - item.stockQtyMilli;
-    const valuePaisa = signedQtyValue(diffQtyMilli, item.avgCostPaisa);
+    const valuePaisa = signedStocktakeValue(item, diffQtyMilli);
     drafts.push({
       item,
       systemQtyMilli: item.stockQtyMilli,
@@ -147,9 +151,19 @@ export async function createStocktake(tx: Tx, input: StocktakeInput) {
 
   for (const d of drafts) {
     if (d.diffQtyMilli === 0) continue;
-    await tx.item.update({
-      where: { id: d.item.id },
-      data: { stockQtyMilli: d.countedQtyMilli },
+    await applyStockMovement(tx, {
+      itemId: d.item.id,
+      type: "STOCKTAKE",
+      category: d.diffQtyMilli > 0 ? "RECEIVED" : "DAMAGED",
+      qtyMilli: d.diffQtyMilli,
+      valuePaisa: Math.abs(d.valuePaisa),
+      unitCostPaisa: d.unitCostPaisa,
+      voucherId: voucher?.id ?? null,
+      adDate: voucher?.adDate ?? dual.adDate,
+      note: `Stocktake ${stocktakeNo} - ${d.item.name}${input.note?.trim() ? ` - ${input.note.trim()}` : ""}`,
+      sourceType: "STOCKTAKE",
+      sourceId: stocktake.id,
+      userId,
     });
     if (d.diffQtyMilli < 0) {
       await consumeBatchesFifo(tx, { itemId: d.item.id, qtyMilli: -d.diffQtyMilli });

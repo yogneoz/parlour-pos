@@ -57,6 +57,7 @@ npm install                 # install dependencies
 npm run db:migrate          # prisma migrate dev (creates prisma/parlour.db with WAL)
 npm run db:seed             # company profile, users, NFRS Chart of Accounts, BS calendar baseline
 npm run db:generate         # prisma generate
+npm run db:backfill-stock   # post cutover opening stock ledger rows for stock already on hand (safe to rerun)
 npm run dev                 # dev server on http://0.0.0.0:3000
 npm run build               # production build
 npm run start               # production server on http://0.0.0.0:3000
@@ -92,11 +93,12 @@ src/lib/coa.ts              NFRS/NAS Chart of Accounts seed data + type/class ru
 src/lib/accounting/voucher.ts  balance invariant helper
 src/lib/accounting/post.ts  postVoucher() (only write path), reverseVoucher(), voucher numbering, audit()
 src/lib/reversal-service.ts reversePostedVoucher(): reversal ledger + stock / WAC / till side effects
+src/lib/stock-ledger.ts applyStockMovement() shared stock writer, stock value/WAC helpers, cutover opening entry
 src/lib/security-service.ts shop profile edit, user create/disable/enable, own PIN change, PIN reset
 src/lib/auth/              password hash, session token, current user, login throttle, server actions
 src/lib/auth/webauthn.ts   local WebAuthn passkey verification (CBOR/COSE, ES256 DER, "none" attestation, challenge cookie)
 src/lib/passkey-client.ts  browser passkey sign-in and setup helpers
-src/lib/accounting/inventory.ts  qtyValuePaisa, nextWeightedAverage (WAC, integer BigInt math)
+src/lib/accounting/inventory.ts  qtyValuePaisa, averageCostFromValue, nextWeightedAverage (WAC, integer BigInt math)
 src/lib/accounting/parties.ts    customer / vendor sub-ledger balance from AR / AP lines
 src/lib/till.ts             denominations, movement signs, expected cash formula
 src/lib/till-service.ts     openTill / addTillMovement / closeTill (take a tx; opening float + handover vouchers)
@@ -115,7 +117,7 @@ src/lib/manual-voucher-service.ts  postManualVoucher: balanced JOURNAL / expense
 src/lib/manual-voucher-input.ts    parseManualVoucherForm helper for voucher entry server actions
 src/lib/quantity.ts         quantities as integer milli-units (qty x 1000)
 src/lib/forms.ts            server-action form field parsers + ActionState
-src/lib/reports/            report document model, period, balances, builders, CSV + PDF writer
+src/lib/reports/            report document model, period, balances, builders (incl. Stock Ledger), CSV + PDF writer
 src/lib/reports/party-statements.ts  customer and vendor statements from AR/AP party sub-ledger lines
 src/lib/backup-service.ts   SQLite VACUUM INTO backup, till-close auto backup + rotation, daily backup + second-copy mirror, validation, restore with safety copy
 src/lib/tax.ts              VAT helper (percent rate -> integer paisa, half-up)
@@ -157,7 +159,7 @@ src/app/(app)/purchases/    purchase bills list + new purchase entry
 src/app/(app)/vendor-payments/  vendor payables + payment vouchers
 src/app/(app)/inventory/    stock on hand at WAC + stock adjustments
 src/app/(app)/masters/      banks, customers, vendors, items (list + ?edit= form)
-src/app/(app)/reports/      report hub + /reports/[slug] viewer (all 13 reports)
+src/app/(app)/reports/      report hub + /reports/[slug] viewer (all 14 reports)
 src/app/(app)/payroll/      payroll runs, payslips, staff payments, advances and staff account pages (admin)
 src/app/(app)/academy/      courses and batches, student profiles, admissions, fees and dues, fee receipt print (admin edits, cashier fee collection)
 src/app/(app)/statements/   customer and vendor statement screens (opening, entries, closing)
@@ -188,6 +190,7 @@ scripts/verify-phase2.ts    checks for Phase 2 masters & till (rolled back)
 scripts/verify-phase3.ts    checks for Phase 3 posting, POS, dues, purchases, stock (rolled back)
 scripts/verify-phase4.ts    checks for Phase 4 reports, CSV/PDF export and backups
 scripts/verify-reversal.ts  checks for voucher reversal side effects, guards and reports (rolled back)
+scripts/verify-stock-ledger.ts  checks for the stock movement ledger, shared stock update, opening entry, reversals and Stock Ledger report tie (rolled back)
 scripts/verify-security.ts  checks for shop profile, users, PINs, audit entries and login throttle (rolled back)
 scripts/verify-auto-backup.ts  checks for till-close backups, rotation and backup age helper (temp folder, audit cleanup)
 scripts/verify-till-ledger.ts  checks for till opening float / closing handover ledger vouchers (rolled back)
@@ -202,6 +205,7 @@ scripts/verify-academy.ts  checks for courses, batches, student profiles, admiss
 scripts/verify-bs-calendar.ts  checks for BS calendar seed, full BS 2000-2090 parity with the package, out-of-range messages, add/import/online parsing and audit (test years removed at the end)
 scripts/verify-dual-date.ts  checks for the dual-date write guards, BS snapshot gaps, write paths for expiry / year-end close / VAT filing / price history, and the backfill (rolled back)
 scripts/backfill-dual-dates.ts  fills missing BS snapshots on old rows after migration (`npm run db:backfill-dates`)
+scripts/backfill-stock-opening.ts  posts cutover opening stock ledger rows for stock already on hand (`npm run db:backfill-stock`, safe to rerun)
 ```
 
 ## 6. NFRS / NAS Chart of Accounts (seed)
@@ -588,7 +592,7 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   collection, purchase entry with weighted average cost, vendor payment vouchers, stock
   adjustments and inventory view, `scripts/verify-phase3.ts`.
 - [x] **Phase 4 — NFRS/NAS Reports & Backups** (done)
-  Day book, general ledger, trial balance, trading account, P&L, balance sheet, cash flow,
+  Day book, general ledger, stock ledger, trial balance, trading account, P&L, balance sheet, cash flow,
   aging and MIS reports from one ReportDocument model, BS fiscal year / all-time / custom AD
   period filter, CSV and dependency-free PDF export plus A4 print sheet, SQLite backup with
   VACUUM INTO, download, validated restore from a listed file or upload with a safety copy,
@@ -773,6 +777,25 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   and is safe to run again. `scripts/verify-dual-date.ts` (48 checks) covers the guards,
   schema/gap scans, write paths and backfill, and is in `npm run check`; `public/sw.js`
   cache is v13.
+- [x] **Stock ledger foundation** (done)
+  Migration `stock_ledger` adds `Item.stockValuePaisa` (integer book value) and the
+  `StockMovement` table (signed quantity and value, category RECEIVED / DELIVERED / DAMAGED,
+  movement type, WAC after, AD/BS date snapshots, voucher and source links, user and note).
+  One shared `applyStockMovement()` in `src/lib/stock-ledger.ts` updates item quantity, stock
+  value and WAC and writes the movement row; opening balances, purchases, sales, sales/purchase
+  returns, stock adjustments, stocktakes and voucher reversals all use it. Partial stock issue
+  values at WAC; a full issue removes the exact remaining book value, so zero stock leaves zero
+  value. Existing stock gets a cutover opening row through `postStockLedgerOpeningEntries()`
+  and `npm run db:backfill-stock` (idempotent; no quantity/value change, audit
+  `STOCK_LEDGER_OPEN`). New accounting report `stock-ledger` (Stock Ledger) shows Product SKU &
+  Name, Unit Cost, Opening Qty, Opening Value, Received Qty, Received Value, Delivered Qty,
+  Delivered Value, Damaged Qty, Closing Qty, WAC Rate and Closing Value (NPR), with totals and
+  an accounting tie table against Inventory - Retail Stock (1200) and Inventory - Salon
+  Consumables (1210) including the difference. Fixed `loadBalances()` so pre-period lines are
+  not counted twice in the closing balance. Inventory page shows tracked book value; demo
+  reset clears movements. SKU and batch behavior are unchanged. Added
+  `scripts/verify-stock-ledger.ts` (35 checks) to `npm run check`; report count is 14;
+  `public/sw.js` cache is v16.
 
 ## 15. Change Log
 
@@ -1004,4 +1027,15 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   effective date, purchase date and line expiry, payroll posting date, manual expiry batch
   date, appointment date, settlement date, VAT filed date, voucher/journal/note date,
   reversal date and custom report range dates. Bumped `public/sw.js` cache to v15; docs
+  updated.
+- Stock ledger foundation: migration `stock_ledger` (`Item.stockValuePaisa`, `StockMovement`);
+  `src/lib/stock-ledger.ts` (`applyStockMovement`, `stockStateOf`, `stockOutValuePaisa`,
+  `nextStockState`, `postStockLedgerOpeningEntries`); Opening, purchase, sale, returns,
+  adjustment, stocktake and reversal services now use the shared stock writer and write
+  movement rows. Added cutover opening helper and `scripts/backfill-stock-opening.ts`
+  (`npm run db:backfill-stock`). Added `buildStockLedger()` report (`stock-ledger`, 12 requested
+  columns, totals, 1200/1210 accounting tie table and notes) with registry/icon/count updates;
+  inventory page uses `stockValuePaisa`; demo reset clears movements. Fixed `loadBalances()`
+  double-counting pre-period lines in `cumNet`. Added `scripts/verify-stock-ledger.ts`;
+  updated legacy reversal WAC expectations and report counts; bumped cache to v16; docs
   updated.

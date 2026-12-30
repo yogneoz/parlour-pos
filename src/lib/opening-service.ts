@@ -6,7 +6,8 @@ import { BASE_UNIT_ERROR, isBaseUnit } from "@/lib/items";
 import { dualDate, nepalToday } from "@/lib/dates";
 import { formatNPR, MAX_PAISA } from "@/lib/money";
 import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/post";
-import { nextWeightedAverage, qtyValuePaisa } from "@/lib/accounting/inventory";
+import { qtyValuePaisa } from "@/lib/accounting/inventory";
+import { applyStockMovement } from "@/lib/stock-ledger";
 import type { VoucherLineInput } from "@/lib/accounting/voucher";
 
 export type OpeningBalanceInput = {
@@ -162,16 +163,19 @@ export async function postOpeningBalances(tx: Tx, input: OpeningBalanceInput) {
   });
 
   for (const s of stockPrepared) {
-    const fresh = await tx.item.findUniqueOrThrow({ where: { id: s.item.id } });
-    const next = nextWeightedAverage({
-      stockQtyMilli: fresh.stockQtyMilli,
-      avgCostPaisa: fresh.avgCostPaisa,
-      inQtyMilli: s.qtyMilli,
-      inValuePaisa: s.valuePaisa,
-    });
-    await tx.item.update({
-      where: { id: s.item.id },
-      data: { stockQtyMilli: next.stockQtyMilli, avgCostPaisa: next.avgCostPaisa },
+    await applyStockMovement(tx, {
+      itemId: s.item.id,
+      type: "OPENING",
+      category: "RECEIVED",
+      qtyMilli: s.qtyMilli,
+      valuePaisa: s.valuePaisa,
+      unitCostPaisa: s.unitCostPaisa,
+      voucherId: voucher.id,
+      adDate: voucher.adDate,
+      note: `Opening stock - ${voucher.voucherNo} - ${s.item.name}`,
+      sourceType: "OPENING_BALANCE",
+      sourceId: voucher.id,
+      userId,
     });
   }
 

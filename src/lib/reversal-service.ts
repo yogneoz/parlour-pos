@@ -1,9 +1,14 @@
 // Posted voucher reversal with domain side effects.
 // The ledger work (swapped REVERSAL voucher, original status, audit) lives in post.ts.
 // This service also keeps stock, weighted average cost, wallet and the till in step.
+// Every stock side effect goes through the shared applyStockMovement() function.
 
-import { averageCostFromValue, nextWeightedAverage, qtyValuePaisa } from "@/lib/accounting/inventory";
 import { reverseVoucher, type Tx } from "@/lib/accounting/post";
+import {
+  applyStockMovement,
+  stockStateOf,
+  type StockMovementCategory,
+} from "@/lib/stock-ledger";
 
 export type ReversePostedVoucherInput = {
   voucherId: string;
@@ -35,6 +40,16 @@ export function isReversibleVoucher(voucher: {
   );
 }
 
+type PlannedMovement = {
+  itemId: string;
+  /** Signed quantity: positive restores stock, negative removes it. */
+  qtyMilli: number;
+  /** Absolute value in paisa. */
+  valuePaisa: number;
+  category: StockMovementCategory;
+  note: string;
+};
+
 export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherInput) {
   const original = await tx.voucher.findUnique({
     where: { id: input.voucherId },
@@ -49,6 +64,7 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
       stockAdjustment: true,
       salesReturn: { include: { lines: true, restoredConsumables: true } },
       purchaseReturn: { include: { lines: true } },
+      stocktake: { include: { lines: true } },
       walletTransaction: true,
       enrollment: { select: { invoiceNo: true } },
     },
@@ -86,42 +102,70 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
     throw new Error("Open the till before reversing a voucher that moved cash.");
   }
 
-  // ---- Stock side effects (all validated before anything is written) ----
+  // ---- Plan stock side effects (validated before anything is written) ----
+  // Signed movements: positive restores stock, negative removes stock. Categories mirror
+  // the original movement so the Stock Ledger nets to zero for a reversed document.
+  const planned: PlannedMovement[] = [];
+  const planIn = (
+    itemId: string,
+    qtyMilli: number,
+    valuePaisa: number,
+    category: StockMovementCategory,
+    note: string,
+  ) => {
+    if (qtyMilli <= 0) return;
+    planned.push({ itemId, qtyMilli, valuePaisa, category, note });
+  };
+  const planOut = (
+    itemId: string,
+    qtyMilli: number,
+    valuePaisa: number,
+    category: StockMovementCategory,
+    note: string,
+  ) => {
+    if (qtyMilli <= 0) return;
+    planned.push({ itemId, qtyMilli: -qtyMilli, valuePaisa, category, note });
+  };
 
-  // Sale: retail products go back into stock at their current average cost.
-  // Consumables used by services go back at their recorded cost (weighted average updated).
+  const checkOutbound = async (
+    itemId: string,
+    qtyMilli: number,
+    valuePaisa: number,
+    missingMessage: string,
+    qtyMessage: (name: string) => string,
+    valueMessage: (name: string) => string,
+  ) => {
+    const item = await tx.item.findUnique({ where: { id: itemId } });
+    if (!item) throw new Error(missingMessage);
+    const state = stockStateOf(item);
+    if (state.stockQtyMilli < qtyMilli) throw new Error(qtyMessage(item.name));
+    if (state.stockValuePaisa < valuePaisa) throw new Error(valueMessage(item.name));
+    return item;
+  };
+
+  // Sale reversal: put retail products and used consumables back at their recorded cost.
   if (original.sale) {
+    const effects = new Map<string, { qtyMilli: number; valuePaisa: number }>();
     for (const item of original.sale.items) {
-      if (item.kind !== "RETAIL_PRODUCT") continue;
-      await tx.item.update({
-        where: { id: item.itemId },
-        data: { stockQtyMilli: { increment: item.qtyMilli } },
-      });
+      if (item.kind !== "RETAIL_PRODUCT" || item.qtyMilli <= 0) continue;
+      const cur = effects.get(item.itemId) ?? { qtyMilli: 0, valuePaisa: 0 };
+      cur.qtyMilli += item.qtyMilli;
+      cur.valuePaisa += item.costPaisa;
+      effects.set(item.itemId, cur);
     }
-    const consumableEffects = new Map<string, { qtyMilli: number; valuePaisa: number }>();
     for (const c of original.sale.consumables) {
-      const cur = consumableEffects.get(c.itemId) ?? { qtyMilli: 0, valuePaisa: 0 };
+      if (c.qtyMilli <= 0) continue;
+      const cur = effects.get(c.itemId) ?? { qtyMilli: 0, valuePaisa: 0 };
       cur.qtyMilli += c.qtyMilli;
       cur.valuePaisa += c.costPaisa;
-      consumableEffects.set(c.itemId, cur);
+      effects.set(c.itemId, cur);
     }
-    for (const [itemId, effect] of consumableEffects) {
-      const fresh = await tx.item.findUnique({ where: { id: itemId } });
-      if (!fresh) throw new Error("A consumable used in this sale no longer exists.");
-      const next = nextWeightedAverage({
-        stockQtyMilli: fresh.stockQtyMilli,
-        avgCostPaisa: fresh.avgCostPaisa,
-        inQtyMilli: effect.qtyMilli,
-        inValuePaisa: effect.valuePaisa,
-      });
-      await tx.item.update({
-        where: { id: itemId },
-        data: { stockQtyMilli: next.stockQtyMilli, avgCostPaisa: next.avgCostPaisa },
-      });
+    for (const [itemId, effect] of effects) {
+      planIn(itemId, effect.qtyMilli, effect.valuePaisa, "DELIVERED", `Reversal of sale ${original.voucherNo}`);
     }
   }
 
-  // Purchase: take the purchased quantity out of stock and restate the average cost.
+  // Purchase reversal: take the purchased quantity out of stock at purchase cost.
   if (original.purchase) {
     const effects = new Map<string, { qtyMilli: number; valuePaisa: number }>();
     for (const line of original.purchase.lines) {
@@ -130,50 +174,58 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
       cur.valuePaisa += line.lineTotalPaisa;
       effects.set(line.itemId, cur);
     }
-    const items = await tx.item.findMany({ where: { id: { in: [...effects.keys()] } } });
-    const itemById = new Map(items.map((i) => [i.id, i]));
-
-    const updates: Array<{ id: string; stockQtyMilli: number; avgCostPaisa: number }> = [];
     for (const [itemId, effect] of effects) {
-      const item = itemById.get(itemId);
-      if (!item) throw new Error("An item in this purchase no longer exists.");
-      if (item.stockQtyMilli < effect.qtyMilli) {
-        throw new Error(
-          `Cannot reverse this purchase: ${item.name} has less stock on hand than this bill brought in.`,
+      await checkOutbound(
+        itemId,
+        effect.qtyMilli,
+        effect.valuePaisa,
+        "An item in this purchase no longer exists.",
+        (name) => `Cannot reverse this purchase: ${name} has less stock on hand than this bill brought in.`,
+        (name) => `Cannot reverse this purchase: the stock value of ${name} would become negative.`,
+      );
+      planOut(itemId, effect.qtyMilli, effect.valuePaisa, "RECEIVED", `Reversal of purchase ${original.voucherNo}`);
+    }
+  }
+
+  // Stock adjustment reversal: put the adjusted quantity and value back.
+  if (original.stockAdjustment) {
+    const adjustment = original.stockAdjustment;
+    planIn(
+      adjustment.itemId,
+      adjustment.qtyMilli,
+      adjustment.valuePaisa,
+      "DAMAGED",
+      `Reversal of stock adjustment ${original.voucherNo}`,
+    );
+  }
+
+  // Stocktake reversal: undo each counted difference.
+  if (original.stocktake) {
+    for (const line of original.stocktake.lines) {
+      if (line.diffQtyMilli === 0) continue;
+      if (line.diffQtyMilli > 0) {
+        await checkOutbound(
+          line.itemId,
+          line.diffQtyMilli,
+          line.valuePaisa,
+          "An item in this stocktake no longer exists.",
+          (name) => `Cannot reverse this stocktake: ${name} has less stock on hand than the gain added.`,
+          (name) => `Cannot reverse this stocktake: the stock value of ${name} would become negative.`,
+        );
+        planOut(line.itemId, line.diffQtyMilli, line.valuePaisa, "RECEIVED", `Reversal of stocktake ${original.voucherNo}`);
+      } else {
+        planIn(
+          line.itemId,
+          -line.diffQtyMilli,
+          Math.abs(line.valuePaisa),
+          "DAMAGED",
+          `Reversal of stocktake ${original.voucherNo}`,
         );
       }
-      const remainingQty = item.stockQtyMilli - effect.qtyMilli;
-      let avgCostPaisa = 0;
-      if (remainingQty > 0) {
-        const remainingValue =
-          qtyValuePaisa(item.stockQtyMilli, item.avgCostPaisa) - effect.valuePaisa;
-        if (remainingValue < 0) {
-          throw new Error(
-            `Cannot reverse this purchase: the stock value of ${item.name} would become negative.`,
-          );
-        }
-        avgCostPaisa = averageCostFromValue(remainingValue, remainingQty);
-      }
-      updates.push({ id: itemId, stockQtyMilli: remainingQty, avgCostPaisa });
-    }
-    for (const u of updates) {
-      await tx.item.update({
-        where: { id: u.id },
-        data: { stockQtyMilli: u.stockQtyMilli, avgCostPaisa: u.avgCostPaisa },
-      });
     }
   }
 
-  // Stock adjustment: put the adjusted quantity back.
-  if (original.stockAdjustment) {
-    await tx.item.update({
-      where: { id: original.stockAdjustment.itemId },
-      data: { stockQtyMilli: { increment: original.stockAdjustment.qtyMilli } },
-    });
-  }
-
-  // Sales return: remove the restocked products and restored consumables at the cost they
-  // were put back with.
+  // Sales return reversal: remove the restocked products and restored consumables.
   if (original.salesReturn) {
     const effects = new Map<string, { qtyMilli: number; valuePaisa: number }>();
     for (const line of original.salesReturn.lines) {
@@ -190,37 +242,20 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
       cur.valuePaisa += restored.costPaisa;
       effects.set(restored.itemId, cur);
     }
-    const updates: Array<{ id: string; stockQtyMilli: number; avgCostPaisa: number }> = [];
     for (const [itemId, effect] of effects) {
-      const item = await tx.item.findUnique({ where: { id: itemId } });
-      if (!item) throw new Error("An item in this sales return no longer exists.");
-      if (item.stockQtyMilli < effect.qtyMilli) {
-        throw new Error(
-          `Cannot reverse this sales return: ${item.name} has less stock on hand than the return added.`,
-        );
-      }
-      const remainingQty = item.stockQtyMilli - effect.qtyMilli;
-      let avgCostPaisa = 0;
-      if (remainingQty > 0) {
-        const remainingValue = qtyValuePaisa(item.stockQtyMilli, item.avgCostPaisa) - effect.valuePaisa;
-        if (remainingValue < 0) {
-          throw new Error(
-            `Cannot reverse this sales return: the stock value of ${item.name} would become negative.`,
-          );
-        }
-        avgCostPaisa = averageCostFromValue(remainingValue, remainingQty);
-      }
-      updates.push({ id: itemId, stockQtyMilli: remainingQty, avgCostPaisa });
-    }
-    for (const u of updates) {
-      await tx.item.update({
-        where: { id: u.id },
-        data: { stockQtyMilli: u.stockQtyMilli, avgCostPaisa: u.avgCostPaisa },
-      });
+      await checkOutbound(
+        itemId,
+        effect.qtyMilli,
+        effect.valuePaisa,
+        "An item in this sales return no longer exists.",
+        (name) => `Cannot reverse this sales return: ${name} has less stock on hand than the return added.`,
+        (name) => `Cannot reverse this sales return: the stock value of ${name} would become negative.`,
+      );
+      planOut(itemId, effect.qtyMilli, effect.valuePaisa, "RECEIVED", `Reversal of sales return ${original.voucherNo}`);
     }
   }
 
-  // Purchase return: put the returned quantity back into stock at purchase cost.
+  // Purchase return reversal: put the returned quantity back into stock at purchase cost.
   if (original.purchaseReturn) {
     const effects = new Map<string, { qtyMilli: number; valuePaisa: number }>();
     for (const line of original.purchaseReturn.lines) {
@@ -230,17 +265,34 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
       effects.set(line.itemId, cur);
     }
     for (const [itemId, effect] of effects) {
-      const fresh = await tx.item.findUniqueOrThrow({ where: { id: itemId } });
-      const next = nextWeightedAverage({
-        stockQtyMilli: fresh.stockQtyMilli,
-        avgCostPaisa: fresh.avgCostPaisa,
-        inQtyMilli: effect.qtyMilli,
-        inValuePaisa: effect.valuePaisa,
-      });
-      await tx.item.update({
-        where: { id: itemId },
-        data: { stockQtyMilli: next.stockQtyMilli, avgCostPaisa: next.avgCostPaisa },
-      });
+      planIn(itemId, effect.qtyMilli, effect.valuePaisa, "DELIVERED", `Reversal of purchase return ${original.voucherNo}`);
+    }
+  }
+
+  // Opening voucher reversal: mirror any opening stock ledger rows linked to the voucher.
+  if (original.type === "OPENING") {
+    const openingRows = await tx.stockMovement.findMany({
+      where: { voucherId: original.id, type: "OPENING" },
+      select: { itemId: true, qtyMilli: true, valuePaisa: true },
+    });
+    const effects = new Map<string, { qtyMilli: number; valuePaisa: number }>();
+    for (const row of openingRows) {
+      if (row.qtyMilli <= 0) continue;
+      const cur = effects.get(row.itemId) ?? { qtyMilli: 0, valuePaisa: 0 };
+      cur.qtyMilli += row.qtyMilli;
+      cur.valuePaisa += Math.max(0, row.valuePaisa);
+      effects.set(row.itemId, cur);
+    }
+    for (const [itemId, effect] of effects) {
+      await checkOutbound(
+        itemId,
+        effect.qtyMilli,
+        effect.valuePaisa,
+        "An item in this opening entry no longer exists.",
+        (name) => `Cannot reverse this opening entry: ${name} has less stock on hand than the opening quantity.`,
+        (name) => `Cannot reverse this opening entry: the stock value of ${name} would become negative.`,
+      );
+      planOut(itemId, effect.qtyMilli, effect.valuePaisa, "RECEIVED", `Reversal of opening entry ${original.voucherNo}`);
     }
   }
 
@@ -257,7 +309,6 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
       );
     }
   }
-  // Sale paid partly or fully from wallet: the wallet balance is put back.
 
   // ---- Ledger reversal (marks the original REVERSED and writes the audit entry) ----
   const reason = input.reason?.trim();
@@ -270,6 +321,23 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
     adDate: input.adDate,
     narration,
   });
+
+  // ---- Stock side effects through the shared stock update function ----
+  for (const m of planned) {
+    await applyStockMovement(tx, {
+      itemId: m.itemId,
+      type: "REVERSAL",
+      category: m.category,
+      qtyMilli: m.qtyMilli,
+      valuePaisa: m.valuePaisa,
+      voucherId: reversal.id,
+      adDate: reversal.adDate,
+      note: m.note,
+      sourceType: "REVERSAL",
+      sourceId: original.id,
+      userId: input.userId,
+    });
+  }
 
   // ---- Wallet: restore on sale reversal, or reverse a top-up ----
   if (original.walletTransaction && original.walletTransaction.type === "TOPUP") {

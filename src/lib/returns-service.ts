@@ -9,7 +9,8 @@ import { dualDate, nepalToday } from "@/lib/dates";
 import { allocateProportional, formatNPR, MAX_PAISA } from "@/lib/money";
 import { formatQtyFromMilli } from "@/lib/quantity";
 import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/post";
-import { averageCostFromValue, nextWeightedAverage, qtyValuePaisa } from "@/lib/accounting/inventory";
+import { averageCostFromValue, qtyValuePaisa } from "@/lib/accounting/inventory";
+import { applyStockMovement, stockStateOf } from "@/lib/stock-ledger";
 import type { VoucherLineInput } from "@/lib/accounting/voucher";
 import { consumeBatchesFifo } from "@/lib/batches";
 
@@ -424,16 +425,19 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
     restockByItem.set(id, cur);
   }
   for (const [itemId, r] of restockByItem) {
-    const fresh = await tx.item.findUniqueOrThrow({ where: { id: itemId } });
-    const next = nextWeightedAverage({
-      stockQtyMilli: fresh.stockQtyMilli,
-      avgCostPaisa: fresh.avgCostPaisa,
-      inQtyMilli: r.qtyMilli,
-      inValuePaisa: r.valuePaisa,
-    });
-    await tx.item.update({
-      where: { id: itemId },
-      data: { stockQtyMilli: next.stockQtyMilli, avgCostPaisa: next.avgCostPaisa },
+    await applyStockMovement(tx, {
+      itemId,
+      type: "SALES_RETURN",
+      category: "RECEIVED",
+      qtyMilli: r.qtyMilli,
+      valuePaisa: r.valuePaisa,
+      unitCostPaisa: r.valuePaisa === 0 ? 0 : averageCostFromValue(r.valuePaisa, r.qtyMilli),
+      voucherId: voucher.id,
+      adDate: voucher.adDate,
+      note: `Sales return ${voucher.voucherNo} - ${sale.invoiceNo}`,
+      sourceType: "SALES_RETURN",
+      sourceId: salesReturn.id,
+      userId,
     });
   }
 
@@ -581,27 +585,20 @@ export async function createPurchaseReturn(tx: Tx, input: PurchaseReturnInput) {
   }
   const itemRows = await tx.item.findMany({ where: { id: { in: [...effects.keys()] } } });
   const itemById = new Map(itemRows.map((i) => [i.id, i]));
-  const updates: Array<{ id: string; stockQtyMilli: number; avgCostPaisa: number }> = [];
   for (const [itemId, effect] of effects) {
     const item = itemById.get(itemId);
     if (!item) throw new Error("An item in this purchase no longer exists.");
-    if (item.stockQtyMilli < effect.qtyMilli) {
+    const state = stockStateOf(item);
+    if (state.stockQtyMilli < effect.qtyMilli) {
       throw new Error(
         `Cannot return this purchase: ${item.name} has less stock on hand than the return quantity.`,
       );
     }
-    const remainingQty = item.stockQtyMilli - effect.qtyMilli;
-    let avgCostPaisa = 0;
-    if (remainingQty > 0) {
-      const remainingValue = qtyValuePaisa(item.stockQtyMilli, item.avgCostPaisa) - effect.valuePaisa;
-      if (remainingValue < 0) {
-        throw new Error(
-          `Cannot return this purchase: the stock value of ${item.name} would become negative.`,
-        );
-      }
-      avgCostPaisa = averageCostFromValue(remainingValue, remainingQty);
+    if (state.stockValuePaisa < effect.valuePaisa) {
+      throw new Error(
+        `Cannot return this purchase: the stock value of ${item.name} would become negative.`,
+      );
     }
-    updates.push({ id: itemId, stockQtyMilli: remainingQty, avgCostPaisa });
   }
 
   // ---- Accounts and voucher ----
@@ -671,13 +668,21 @@ export async function createPurchaseReturn(tx: Tx, input: PurchaseReturnInput) {
     include: { lines: true },
   });
 
-  for (const u of updates) {
-    await tx.item.update({
-      where: { id: u.id },
-      data: { stockQtyMilli: u.stockQtyMilli, avgCostPaisa: u.avgCostPaisa },
-    });
-  }
   for (const [itemId, effect] of effects) {
+    await applyStockMovement(tx, {
+      itemId,
+      type: "PURCHASE_RETURN",
+      category: "DELIVERED",
+      qtyMilli: -effect.qtyMilli,
+      valuePaisa: effect.valuePaisa,
+      unitCostPaisa: effect.valuePaisa === 0 ? 0 : averageCostFromValue(effect.valuePaisa, effect.qtyMilli),
+      voucherId: voucher.id,
+      adDate: voucher.adDate,
+      note: `Purchase return ${voucher.voucherNo} - ${purchase.purchaseNo}`,
+      sourceType: "PURCHASE_RETURN",
+      sourceId: purchaseReturn.id,
+      userId,
+    });
     await consumeBatchesFifo(tx, { itemId, qtyMilli: effect.qtyMilli });
   }
 

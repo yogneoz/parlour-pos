@@ -18,6 +18,7 @@ type StockItem = {
   unit: string;
   kind: string;
   stockQtyMilli: number;
+  stockValuePaisa: number;
   avgCostPaisa: number;
 };
 
@@ -43,7 +44,10 @@ export function AdjustStockForm({ items, defaultItemId }: { items: StockItem[]; 
   if (selected && qtyMilli) {
     tooMuch = qtyMilli > selected.stockQtyMilli;
     try {
-      valuePaisa = qtyValuePaisa(qtyMilli, selected.avgCostPaisa);
+      valuePaisa =
+        !tooMuch && qtyMilli === selected.stockQtyMilli && selected.stockValuePaisa > 0
+          ? selected.stockValuePaisa
+          : qtyValuePaisa(qtyMilli, selected.avgCostPaisa);
     } catch {
       valuePaisa = 0;
     }
