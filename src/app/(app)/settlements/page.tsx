@@ -7,6 +7,8 @@ import { formatNPR, paisaToInput } from "@/lib/money";
 import { providerLabel } from "@/lib/payments";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Pagination } from "@/components/ui/pagination";
+import { pageOffset, parsePage } from "@/lib/pagination";
 import { SettlementForm, UseSettlementLink, type SettlementFormInitial } from "./settlement-form";
 
 export const metadata: Metadata = { title: "QR & Wallet Settlements" };
@@ -32,13 +34,16 @@ export default async function SettlementsPage({
     gross?: string;
     fee?: string;
     date?: string;
+    page?: string;
   }>;
 }) {
   await requireUser();
   const params = await searchParams;
   const todayAd = formatAdDate(nepalToday());
+  const page = parsePage(params.page);
+  const PAGE_SIZE = 25;
 
-  const [payments, settlements, banks] = await Promise.all([
+  const [payments, settlements, totalSettlements, banks] = await Promise.all([
     prisma.salePayment.findMany({
       where: {
         mode: "BANK",
@@ -57,12 +62,14 @@ export default async function SettlementsPage({
     }),
     prisma.paymentSettlement.findMany({
       orderBy: [{ adDate: "desc" }, { createdAt: "desc" }],
-      take: 25,
+      skip: pageOffset(page, PAGE_SIZE),
+      take: PAGE_SIZE,
       include: {
         bankAccount: { select: { name: true } },
         createdBy: { select: { name: true } },
       },
     }),
+    prisma.paymentSettlement.count(),
     prisma.bankAccount.findMany({
       where: { active: true, account: { active: true } },
       orderBy: { name: "asc" },
@@ -232,9 +239,9 @@ export default async function SettlementsPage({
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="text-base">Recorded settlements</CardTitle>
-            <Badge variant="secondary">{settlements.length}</Badge>
+            <Badge variant="secondary">{totalSettlements}</Badge>
           </div>
-          <CardDescription>Latest 25 settlement records.</CardDescription>
+          <CardDescription>Newest first.</CardDescription>
         </CardHeader>
         <CardContent className="p-0">
           {settlements.length === 0 ? (
@@ -282,6 +289,13 @@ export default async function SettlementsPage({
               </table>
             </div>
           )}
+          <Pagination
+            page={page}
+            totalItems={totalSettlements}
+            pageSize={PAGE_SIZE}
+            basePath="/settlements"
+            itemLabel="settlements"
+          />
         </CardContent>
       </Card>
     </div>

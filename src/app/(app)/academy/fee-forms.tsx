@@ -10,6 +10,7 @@ import {
 } from "./actions";
 import { Field, FormError } from "@/components/form-field";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
@@ -27,14 +28,13 @@ export type FeeEnrollmentOption = {
 function BankSelect({ banks }: { banks: BankOption[] }) {
   return (
     <Field label="Bank account" hint={banks.length === 0 ? "Add a bank account first." : undefined}>
-      <Select name="bankAccountId" required defaultValue="">
-        <option value="">Choose bank account...</option>
-        {banks.map((b) => (
-          <option key={b.id} value={b.id}>
-            {b.name}
-          </option>
-        ))}
-      </Select>
+      <SearchableSelect
+        name="bankAccountId"
+        required
+        options={banks.map((b) => ({ value: b.id, label: b.name, keywords: b.name }))}
+        placeholder="Choose bank account..."
+        searchPlaceholder="Search bank account..."
+      />
     </Field>
   );
 }
@@ -63,14 +63,19 @@ export function CollectFeeForm({
     <form action={formAction} className="space-y-4">
       <input type="hidden" name="studentId" value={selected?.studentId ?? ""} />
       <Field label="Student fee">
-        <Select name="enrollmentId" value={enrollmentId} onChange={(e) => choose(e.target.value)} required>
-          <option value="">Choose student fee...</option>
-          {enrollments.map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.label} — due {formatNPR(e.duePaisa)}
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="enrollmentId"
+          value={enrollmentId}
+          onChange={choose}
+          options={enrollments.map((e) => ({
+            value: e.id,
+            label: `${e.label} — due ${formatNPR(e.duePaisa)}`,
+            keywords: e.label,
+          }))}
+          placeholder="Choose student fee — search student or course"
+          searchPlaceholder="Search student fee..."
+          required
+        />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
@@ -121,14 +126,13 @@ export function FeeAdvanceForm({
   return (
     <form action={formAction} className="space-y-4">
       <Field label="Student">
-        <Select name="studentId" required defaultValue="">
-          <option value="">Choose active student...</option>
-          {students.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="studentId"
+          required
+          options={students.map((s) => ({ value: s.id, label: s.name, keywords: s.name }))}
+          placeholder="Choose active student — search name"
+          searchPlaceholder="Search student name..."
+        />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Advance amount (Rs.)">
@@ -169,14 +173,19 @@ export function WaiveFeeForm({ enrollments }: { enrollments: FeeEnrollmentOption
   return (
     <form action={formAction} className="space-y-4">
       <Field label="Student fee">
-        <Select name="enrollmentId" value={enrollmentId} onChange={(e) => choose(e.target.value)} required>
-          <option value="">Choose fee with due...</option>
-          {enrollments.map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.label} — due {formatNPR(e.duePaisa)}
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="enrollmentId"
+          value={enrollmentId}
+          onChange={choose}
+          options={enrollments.map((e) => ({
+            value: e.id,
+            label: `${e.label} — due ${formatNPR(e.duePaisa)}`,
+            keywords: e.label,
+          }))}
+          placeholder="Choose fee with due — search student or course"
+          searchPlaceholder="Search student fee..."
+          required
+        />
       </Field>
       <Field label="Waiver amount (Rs.)">
         <Input
@@ -230,30 +239,35 @@ export function ApplyAdvanceForm({
   return (
     <form action={formAction} className="space-y-4">
       <Field label="Student with advance">
-        <Select name="studentId" value={studentId} onChange={(e) => chooseStudent(e.target.value)} required>
-          <option value="">Choose student...</option>
-          {students.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name} — advance {formatNPR(s.advancePaisa)}
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="studentId"
+          value={studentId}
+          onChange={chooseStudent}
+          options={students.map((s) => ({
+            value: s.id,
+            label: `${s.name} — advance ${formatNPR(s.advancePaisa)}`,
+            keywords: s.name,
+          }))}
+          placeholder="Choose student — search name"
+          searchPlaceholder="Search student name..."
+          required
+        />
       </Field>
       <Field label="Fee to apply">
-        <Select
+        <SearchableSelect
           name="enrollmentId"
           value={enrollmentId}
-          onChange={(e) => chooseEnrollment(e.target.value)}
+          onChange={chooseEnrollment}
+          options={options.map((e) => ({
+            value: e.id,
+            label: `${e.label} — due ${formatNPR(e.duePaisa)}`,
+            keywords: e.label,
+          }))}
+          placeholder={student ? "Choose fee with due..." : "Choose a student first"}
+          searchPlaceholder="Search student fee..."
           required
           disabled={!student}
-        >
-          <option value="">{student ? "Choose fee with due..." : "Choose a student first"}</option>
-          {options.map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.label} — due {formatNPR(e.duePaisa)}
-            </option>
-          ))}
-        </Select>
+        />
       </Field>
       <Field label="Amount to apply (Rs.)" hint={student ? `Advance balance ${formatNPR(student.advancePaisa)}` : undefined}>
         <Input
@@ -296,14 +310,18 @@ export function RefundFeeForm({
   return (
     <form action={formAction} className="space-y-4">
       <Field label="Student fee">
-        <Select name="enrollmentId" onChange={(e) => choose(e.target.value)} required defaultValue="">
-          <option value="">Choose fee with paid amount...</option>
-          {enrollments.map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.label} — paid {formatNPR(e.paidPaisa)}
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="enrollmentId"
+          onChange={choose}
+          required
+          options={enrollments.map((e) => ({
+            value: e.id,
+            label: `${e.label} — paid ${formatNPR(e.paidPaisa)}`,
+            keywords: e.label,
+          }))}
+          placeholder="Choose fee with paid amount — search student or course"
+          searchPlaceholder="Search student fee..."
+        />
       </Field>
       <Field label="Refund amount (Rs.)">
         <Input

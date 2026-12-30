@@ -1,26 +1,29 @@
 "use client";
 
 import { useActionState, useRef, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Search, Trash2 } from "lucide-react";
 import { createPurchaseAction } from "./actions";
 import { Field, FormError } from "@/components/form-field";
 import { BsDateHint, DateInputWithBs } from "@/components/bs-date-hint";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect, type SearchableOption } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
+import { Textarea } from "@/components/ui/textarea";
 import type { ActionState } from "@/lib/forms";
 import { formatNPR, paisaToInput, parseRupeesToPaisa, percentBpOfPaisa } from "@/lib/money";
 import { formatQtyFromMilli, parseQtyToMilli } from "@/lib/quantity";
 import { qtyValuePaisa } from "@/lib/accounting/inventory";
 
-type VendorOption = { id: string; name: string; creditDays: number };
+type VendorOption = { id: string; name: string; phone?: string; creditDays: number };
 type BankOption = { id: string; name: string };
 type ItemOption = {
   id: string;
   name: string;
   sku: string | null;
+  barcode?: string | null;
   kind: string;
   unit: string;
   purchasePricePaisa: number;
@@ -121,6 +124,9 @@ export function PurchaseForm({
   const [paymentMode, setPaymentMode] = useState<"CREDIT" | "CASH" | "BANK">("CREDIT");
   const [bankAccountId, setBankAccountId] = useState("");
   const [notes, setNotes] = useState("");
+  const [scanQuery, setScanQuery] = useState("");
+  const [scanOpen, setScanOpen] = useState(false);
+  const scanInputRef = useRef<HTMLInputElement>(null);
   const [lines, setLines] = useState<Line[]>([
     { key: 1, itemId: "", qty: "1", unitCost: "", batchNo: "", expiry: "" },
   ]);
@@ -129,8 +135,43 @@ export function PurchaseForm({
   const itemById = new Map(items.map((i) => [i.id, i]));
   const selectedVendor = vendors.find((v) => v.id === vendorId) ?? null;
 
+  const vendorOptions: SearchableOption[] = vendors.map((v) => ({
+    value: v.id,
+    label: `${v.name}${v.phone ? ` · ${v.phone}` : ""}${v.creditDays > 0 ? ` · ${v.creditDays}d credit` : ""}`,
+    keywords: `${v.name} ${v.phone ?? ""}`,
+  }));
+  const bankOptions: SearchableOption[] = banks.map((b) => ({
+    value: b.id,
+    label: b.name,
+    keywords: b.name,
+  }));
+  const itemOptions: SearchableOption[] = items.map((i) => ({
+    value: i.id,
+    label: `${i.name}${i.sku ? ` · ${i.sku}` : ""}${i.supplierItemCode ? ` · ${i.supplierItemCode}` : ""} (${i.unit})`,
+    keywords: [
+      i.name,
+      i.sku ?? "",
+      i.barcode ?? "",
+      i.supplierItemCode ?? "",
+      ...i.skuHistory.map((h) => h.sku),
+      i.unit,
+    ].join(" "),
+  }));
+
   const updateLine = (key: number, patch: Partial<Line>) =>
     setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+
+  const mountLine = (item: ItemOption): Line => ({
+    key: keyRef.current++,
+    itemId: item.id,
+    qty: "1",
+    unitCost: item.purchasePricePaisa > 0 ? paisaToInput(item.purchasePricePaisa) : "",
+    batchNo: "",
+    expiry:
+      item.shelfLifeDays && date.trim()
+        ? (addDaysToIsoDate(date, item.shelfLifeDays) ?? "")
+        : "",
+  });
 
   const onItemChange = (key: number, itemId: string) => {
     const item = itemById.get(itemId);
@@ -162,6 +203,52 @@ export function PurchaseForm({
   };
   const removeLine = (key: number) =>
     setLines((prev) => (prev.length > 1 ? prev.filter((l) => l.key !== key) : prev));
+
+  const scanTerm = scanQuery.trim().toLowerCase();
+  const scanMatches = scanTerm
+    ? items.filter((i) =>
+        [
+          i.name,
+          i.sku ?? "",
+          i.barcode ?? "",
+          i.supplierItemCode ?? "",
+          ...i.skuHistory.map((h) => h.sku),
+        ].some((t) => t.toLowerCase().includes(scanTerm)),
+      )
+    : [];
+
+  const addScannedItem = (item: ItemOption) => {
+    setLines((prev) => {
+      const existing = prev.find((l) => l.itemId === item.id);
+      if (existing) {
+        const current = parseQty(existing.qty) ?? 0;
+        return prev.map((l) =>
+          l.key === existing.key
+            ? { ...l, qty: formatQtyFromMilli(Math.max(1000, current + 1000)) }
+            : l,
+        );
+      }
+      if (prev.length === 1 && prev[0].itemId === "") {
+        const created = mountLine(item);
+        return [{ ...created, key: prev[0].key }];
+      }
+      return [...prev, mountLine(item)];
+    });
+    setScanQuery("");
+    setScanOpen(false);
+    scanInputRef.current?.focus();
+  };
+
+  const submitScan = () => {
+    if (!scanTerm) return;
+    const exact = items.find((i) =>
+      [i.barcode, i.sku, i.supplierItemCode, ...i.skuHistory.map((h) => h.sku)]
+        .filter(Boolean)
+        .some((code) => String(code).toLowerCase() === scanTerm),
+    );
+    const pick = exact ?? scanMatches[0];
+    if (pick) addScannedItem(pick);
+  };
 
   const { lineError, totalPaisa, preparedLines } = buildLines(lines, itemById);
   let vatPaisa = 0;
@@ -196,17 +283,18 @@ export function PurchaseForm({
       <input type="hidden" name="lines" value={payload} />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="Vendor" className="lg:col-span-2">
-          <Select name="vendorId" value={vendorId} onChange={(e) => setVendorId(e.target.value)} required>
-            <option value="">Choose vendor...</option>
-            {vendors.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name}
-              </option>
-            ))}
-          </Select>
+        <Field label="Supplier / vendor" className="lg:col-span-2">
+          <SearchableSelect
+            name="vendorId"
+            value={vendorId}
+            onChange={setVendorId}
+            options={vendorOptions}
+            placeholder="Select supplier — search name or phone"
+            searchPlaceholder="Search supplier name or phone..."
+            required
+          />
         </Field>
-        <Field label="Supplier bill no.">
+        <Field label="Supplier bill / invoice no.">
           <Input
             name="supplierBillNo"
             value={supplierBillNo}
@@ -241,32 +329,19 @@ export function PurchaseForm({
         </Field>
         {paymentMode === "BANK" && (
           <Field label="Bank account">
-            <Select
+            <SearchableSelect
               name="bankAccountId"
               value={bankAccountId}
-              onChange={(e) => setBankAccountId(e.target.value)}
+              onChange={setBankAccountId}
+              options={bankOptions}
+              placeholder="Choose bank account..."
+              searchPlaceholder="Search bank account..."
               required
-            >
-              <option value="">Choose bank account...</option>
-              {banks.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </Select>
+            />
           </Field>
         )}
-        <Field label="Notes" className={paymentMode === "BANK" ? undefined : "sm:col-span-2"}>
-          <Input
-            name="notes"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            maxLength={300}
-            placeholder="Optional"
-          />
-        </Field>
         {paymentMode === "CREDIT" && selectedVendor && (
-          <p className="text-xs text-muted-foreground sm:col-span-3">
+          <p className="self-end text-xs text-muted-foreground sm:col-span-2">
             Credit terms for {selectedVendor.name}:{" "}
             {selectedVendor.creditDays > 0
               ? `due ${selectedVendor.creditDays} day${selectedVendor.creditDays === 1 ? "" : "s"} after the purchase date`
@@ -276,136 +351,263 @@ export function PurchaseForm({
         )}
       </div>
 
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-medium">Purchase lines</p>
+      <div className="rounded-xl border border-primary/20 bg-primary/5 p-3">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-sm font-medium">Scan barcode or search item</p>
+            <p className="text-xs text-muted-foreground">
+              Scan a barcode or type name, SKU, old SKU or supplier code. Press Enter to add the
+              item row.
+            </p>
+          </div>
+        </div>
+        <div
+          className="relative"
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setScanOpen(false);
+          }}
+        >
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            ref={scanInputRef}
+            value={scanQuery}
+            onChange={(e) => {
+              setScanQuery(e.target.value);
+              setScanOpen(true);
+            }}
+            onFocus={() => setScanOpen(true)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                submitScan();
+              } else if (e.key === "Escape") {
+                setScanQuery("");
+                setScanOpen(false);
+              }
+            }}
+            placeholder="Scan barcode or type product name / SKU..."
+            className="h-10 bg-card pl-9 pr-20"
+            aria-label="Scan barcode or search product"
+            autoComplete="off"
+          />
+          <span className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 text-[11px] text-muted-foreground sm:inline">
+            Enter to add
+          </span>
+          {scanOpen && scanQuery.trim() && (
+            <div className="absolute left-0 right-0 z-40 mt-1 overflow-hidden rounded-lg border bg-card shadow-lg">
+              {scanMatches.length === 0 ? (
+                <p className="px-3 py-3 text-xs text-muted-foreground">
+                  No items match &ldquo;{scanQuery.trim()}&rdquo;.
+                </p>
+              ) : (
+                <ul className="max-h-56 divide-y overflow-y-auto">
+                  {scanMatches.slice(0, 8).map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => addScannedItem(item)}
+                        className="flex w-full cursor-pointer items-center justify-between gap-3 px-3 py-2 text-left hover:bg-accent/60"
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate text-xs font-medium">{item.name}</span>
+                          <span className="block truncate text-[11px] text-muted-foreground">
+                            {[item.sku, item.barcode, item.supplierItemCode]
+                              .filter(Boolean)
+                              .join(" · ") || "No code"}
+                            {item.skuHistory.length > 0
+                              ? ` · old ${item.skuHistory.map((h) => h.sku).join(", ")}`
+                              : ""}
+                          </span>
+                        </span>
+                        <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                          {formatQtyFromMilli(item.stockQtyMilli)} {item.unit}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <p className="text-sm font-medium">Bill items ({lines.filter((l) => l.itemId).length})</p>
+            <p className="text-xs text-muted-foreground">
+              Batch, expiry, shelf-life suggestion and supplier item code stay active on every line.
+            </p>
+          </div>
           <Button type="button" variant="outline" size="sm" onClick={addLine}>
             <Plus className="h-3.5 w-3.5" />
             Add line
           </Button>
         </div>
 
-        {lines.map((l) => {
-          const item = itemById.get(l.itemId);
-          const prepared = preparedLines[lines.findIndex((x) => x.key === l.key)];
-          return (
-            <Card key={l.key}>
-              <CardContent className="space-y-3 p-3">
-                <div className="grid gap-3 sm:grid-cols-12 sm:items-end">
-                  <Field
-                    label="Item"
-                    className="sm:col-span-4"
-                    hint={
-                      item
-                        ? `In stock ${formatQtyFromMilli(item.stockQtyMilli)} ${item.unit} · avg cost ${formatNPR(item.avgCostPaisa)}`
-                        : undefined
-                    }
-                  >
-                    <Select value={l.itemId} onChange={(e) => onItemChange(l.key, e.target.value)}>
-                      <option value="">Choose product / consumable...</option>
-                      {items.map((i) => (
-                        <option key={i.id} value={i.id}>
-                          {i.name}
-                          {i.sku ? ` · ${i.sku}` : ""}
-                          {i.supplierItemCode ? ` · supplier ${i.supplierItemCode}` : ""} (
-                          {i.unit})
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                  <Field label={`Qty (${item?.unit ?? "unit"})`} className="sm:col-span-2">
-                    <Input
-                      value={l.qty}
-                      onChange={(e) => updateLine(l.key, { qty: e.target.value.replace(/[^\d.]/g, "") })}
-                      inputMode="decimal"
-                      aria-label="Quantity"
-                    />
-                  </Field>
-                  <Field label="Unit cost (Rs.)" className="sm:col-span-2">
-                    <Input
-                      value={l.unitCost}
-                      onChange={(e) => updateLine(l.key, { unitCost: e.target.value })}
-                      inputMode="decimal"
-                      placeholder="0.00"
-                      aria-label="Unit cost in rupees"
-                    />
-                  </Field>
-                  <Field
-                    label={item?.requireBatchExpiry ? "Batch no. (required)" : "Batch no. (optional)"}
-                    className="sm:col-span-2"
-                  >
-                    <Input
-                      value={l.batchNo}
-                      onChange={(e) => updateLine(l.key, { batchNo: e.target.value })}
-                      maxLength={60}
-                      placeholder="e.g. B-104"
-                      aria-label="Batch number"
-                    />
-                  </Field>
-                  <Field
-                    label={
-                      item?.requireBatchExpiry
-                        ? "Expiry (required)"
-                        : item?.shelfLifeDays
-                          ? `Expiry (suggested +${item.shelfLifeDays}d)`
-                          : "Expiry (optional)"
-                    }
-                    className="sm:col-span-2"
-                  >
-                    <DateInputWithBs
-                      type="date"
-                      value={l.expiry}
-                      onChange={(e) => updateLine(l.key, { expiry: e.target.value })}
-                      aria-label="Expiry date"
-                    />
-                  </Field>
-                </div>
-                <div className="flex items-center justify-between gap-2 border-t pt-2">
-                  <p className="text-xs text-muted-foreground">
-                    Line total (before VAT):{" "}
-                    <span className="font-mono text-sm font-semibold text-foreground">
+        <div className="overflow-x-auto rounded-lg border">
+          <table className="w-full min-w-[980px] text-sm">
+            <thead>
+              <tr className="bg-muted/50 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+                <th className="w-10 px-2 py-2 font-medium">#</th>
+                <th className="min-w-56 px-2 py-2 font-medium">Product name</th>
+                <th className="w-28 px-2 py-2 font-medium">SKU</th>
+                <th className="w-24 px-2 py-2 font-medium">Qty</th>
+                <th className="w-32 px-2 py-2 font-medium">Cost rate (Rs.)</th>
+                <th className="w-40 px-2 py-2 font-medium">Batch no.</th>
+                <th className="w-44 px-2 py-2 font-medium">Expiry</th>
+                <th className="w-32 px-2 py-2 text-right font-medium">Line subtotal</th>
+                <th className="w-12 px-2 py-2" />
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((l, index) => {
+                const item = itemById.get(l.itemId);
+                const prepared = preparedLines[index];
+                return (
+                  <tr key={l.key} className="border-t align-top">
+                    <td className="px-2 py-2.5 text-xs text-muted-foreground">{index + 1}</td>
+                    <td className="px-2 py-2">
+                      <SearchableSelect
+                        value={l.itemId}
+                        onChange={(v) => onItemChange(l.key, v)}
+                        options={itemOptions}
+                        placeholder="Choose product..."
+                        searchPlaceholder="Search name, SKU, supplier code..."
+                        size="sm"
+                        required
+                        aria-label={`Product for line ${index + 1}`}
+                      />
+                      {item ? (
+                        <p className="mt-1 text-[10px] leading-snug text-muted-foreground">
+                          {item.supplierItemCode ? `Supplier code: ${item.supplierItemCode} · ` : ""}
+                          In stock {formatQtyFromMilli(item.stockQtyMilli)} {item.unit}
+                          {item.requireBatchExpiry
+                            ? " · Batch + expiry required"
+                            : item.shelfLifeDays
+                              ? ` · Shelf life ${item.shelfLifeDays} days`
+                              : ""}
+                        </p>
+                      ) : null}
+                    </td>
+                    <td className="px-2 py-3 font-mono text-[11px] text-muted-foreground">
+                      {item?.sku ?? "—"}
+                    </td>
+                    <td className="px-2 py-2">
+                      <Input
+                        value={l.qty}
+                        onChange={(e) =>
+                          updateLine(l.key, { qty: e.target.value.replace(/[^\d.]/g, "") })
+                        }
+                        inputMode="decimal"
+                        className="h-8 w-20 text-right text-xs"
+                        aria-label={`Quantity for line ${index + 1}`}
+                      />
+                    </td>
+                    <td className="px-2 py-2">
+                      <Input
+                        value={l.unitCost}
+                        onChange={(e) => updateLine(l.key, { unitCost: e.target.value })}
+                        inputMode="decimal"
+                        placeholder="0.00"
+                        className="h-8 w-24 text-right text-xs"
+                        aria-label={`Unit cost in rupees for line ${index + 1}`}
+                      />
+                    </td>
+                    <td className="px-2 py-2">
+                      <Input
+                        value={l.batchNo}
+                        onChange={(e) => updateLine(l.key, { batchNo: e.target.value })}
+                        maxLength={60}
+                        placeholder={item?.requireBatchExpiry ? "Required" : "Optional"}
+                        className="h-8 w-36 text-xs"
+                        aria-label={`Batch number for line ${index + 1}`}
+                      />
+                    </td>
+                    <td className="px-2 py-2">
+                      <DateInputWithBs
+                        type="date"
+                        value={l.expiry}
+                        onChange={(e) => updateLine(l.key, { expiry: e.target.value })}
+                        aria-label={`Expiry date for line ${index + 1}`}
+                        className="h-8 w-40 text-xs"
+                        hintClassName="text-[10px] leading-tight"
+                      />
+                    </td>
+                    <td className="px-2 py-3 text-right font-mono text-xs font-semibold">
                       {formatNPR(prepared.lineTotalPaisa)}
-                    </span>
-                  </p>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => removeLine(l.key)}
-                    disabled={lines.length === 1}
-                    aria-label="Remove line"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          );
-        })}
+                    </td>
+                    <td className="px-2 py-2 text-right">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => removeLine(l.key)}
+                        disabled={lines.length === 1}
+                        aria-label={`Remove line ${index + 1}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
         {lineError && <p className="text-sm text-destructive">{lineError}</p>}
       </div>
 
-      <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-xs uppercase tracking-wide text-muted-foreground">Purchase total</p>
-          {vat.enabled && (
-            <p className="text-xs text-muted-foreground">
-              Net {formatNPR(totalPaisa)} + VAT ({vat.ratePercent}%) {formatNPR(vatPaisa)}
+      <div className="grid gap-4 lg:grid-cols-5">
+        <Card className="lg:col-span-3">
+          <CardContent className="space-y-2 p-4">
+            <p className="text-sm font-medium">Bill remarks / vendor terms</p>
+            <Textarea
+              name="notes"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              rows={4}
+              maxLength={1000}
+              placeholder="Enter vendor invoice terms, delivery challan reference, or ledger notes..."
+            />
+            <p className="text-[11px] text-muted-foreground">
+              Optional. Up to 1000 characters.
             </p>
-          )}
-          <p className="font-mono text-xl font-bold text-primary">{formatNPR(grandTotalPaisa)}</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Stock and weighted average cost update when you post. A balanced PURCHASE voucher is created.
-            Batch and expiry are saved on the line when entered.
-          </p>
-        </div>
-        <SubmitButton
-          className="h-11 sm:min-w-44"
-          disabled={!canSubmit}
-          pendingText="Posting purchase..."
-        >
-          Post purchase
-        </SubmitButton>
+          </CardContent>
+        </Card>
+        <Card className="lg:col-span-2">
+          <CardContent className="space-y-3 p-4">
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-muted-foreground">Gross amount</span>
+              <span className="font-mono font-semibold">{formatNPR(totalPaisa)}</span>
+            </div>
+            {vat.enabled && (
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-muted-foreground">Input VAT ({vat.ratePercent}%)</span>
+                <span className="font-mono font-semibold">{formatNPR(vatPaisa)}</span>
+              </div>
+            )}
+            <div className="flex items-baseline justify-between border-t pt-2">
+              <span className="text-base font-bold">Grand total</span>
+              <span className="font-mono text-xl font-bold text-primary">
+                {formatNPR(grandTotalPaisa)}
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Stock and weighted average cost update when you post. A balanced PURCHASE voucher is
+              created. Batch and expiry are saved on the line when entered.
+            </p>
+            <SubmitButton
+              className="h-11 w-full"
+              disabled={!canSubmit}
+              pendingText="Posting purchase..."
+            >
+              Post purchase
+            </SubmitButton>
+          </CardContent>
+        </Card>
       </div>
       <FormError error={state.error} />
     </form>

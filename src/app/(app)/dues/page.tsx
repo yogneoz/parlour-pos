@@ -10,6 +10,8 @@ import { loadOpenBills } from "@/lib/due-bills";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Pagination } from "@/components/ui/pagination";
+import { pageOffset, parsePage } from "@/lib/pagination";
 import { DueCollectionForm } from "./dues-forms";
 
 export const metadata: Metadata = { title: "Dues Collection" };
@@ -17,12 +19,14 @@ export const metadata: Metadata = { title: "Dues Collection" };
 export default async function DuesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ customer?: string; collected?: string }>;
+  searchParams: Promise<{ customer?: string; collected?: string; page?: string }>;
 }) {
   await requireUser();
-  const { customer, collected } = await searchParams;
+  const { customer, collected, page: pageParam } = await searchParams;
+  const page = parsePage(pageParam);
+  const PAGE_SIZE = 10;
 
-  const [arLines, customerRows, banks, receipts] = await Promise.all([
+  const [arLines, customerRows, banks, receipts, totalReceipts] = await Promise.all([
     prisma.voucherLine.findMany({
       where: { partyType: "CUSTOMER", account: { code: CODES.RECEIVABLE } },
       select: { partyId: true, debitPaisa: true, creditPaisa: true },
@@ -35,7 +39,8 @@ export default async function DuesPage({
     }),
     prisma.dueReceipt.findMany({
       orderBy: { createdAt: "desc" },
-      take: 10,
+      skip: pageOffset(page, PAGE_SIZE),
+      take: PAGE_SIZE,
       include: {
         customer: { select: { name: true } },
         bankAccount: { select: { name: true } },
@@ -43,6 +48,7 @@ export default async function DuesPage({
         voucher: { select: { status: true } },
       },
     }),
+    prisma.dueReceipt.count(),
   ]);
 
   const openBills = await loadOpenBills(prisma, { partyType: "CUSTOMER" });
@@ -240,7 +246,7 @@ export default async function DuesPage({
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="text-base">Recent due receipts</CardTitle>
-            <Badge variant="secondary">{receipts.length}</Badge>
+            <Badge variant="secondary">{totalReceipts}</Badge>
           </div>
           <CardDescription>Each receipt is a posted RECEIPT voucher.</CardDescription>
         </CardHeader>
@@ -286,6 +292,13 @@ export default async function DuesPage({
               </table>
             </div>
           )}
+          <Pagination
+            page={page}
+            totalItems={totalReceipts}
+            pageSize={PAGE_SIZE}
+            basePath="/dues"
+            itemLabel="receipts"
+          />
         </CardContent>
       </Card>
     </div>

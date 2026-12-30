@@ -17,7 +17,7 @@ export default async function NewPurchasePage() {
     prisma.vendor.findMany({
       where: { active: true },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, creditDays: true },
+      select: { id: true, name: true, phone: true, creditDays: true },
     }),
     prisma.item.findMany({
       where: { active: true, kind: { in: ["RETAIL_PRODUCT", "SALON_CONSUMABLE"] } },
@@ -26,6 +26,7 @@ export default async function NewPurchasePage() {
         id: true,
         name: true,
         sku: true,
+        barcode: true,
         kind: true,
         unit: true,
         purchasePricePaisa: true,

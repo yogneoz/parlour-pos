@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { adToFiscalYear, formatAdDate, nepalToday, recentFiscalYears } from "@/lib/dates";
 import { Button } from "@/components/ui/button";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
 import { DateInputWithBs } from "@/components/bs-date-hint";
 import type { ReportPeriod } from "@/lib/reports/period";
@@ -46,14 +47,19 @@ export function PeriodFilter({
       {parties && parties.length > 0 && partyParam && (
         <label className="flex flex-col gap-1">
           <span className="text-xs font-medium text-muted-foreground">{partyLabel ?? "Party"}</span>
-          <Select name={partyParam} defaultValue={partyId ?? ""} className="h-9 w-64">
-            {parties.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-                {p.inactive ? " (inactive)" : ""}
-              </option>
-            ))}
-          </Select>
+          <SearchableSelect
+            name={partyParam}
+            defaultValue={partyId ?? ""}
+            options={parties.map((p) => ({
+              value: p.id,
+              label: `${p.name}${p.inactive ? " (inactive)" : ""}`,
+              keywords: p.name,
+            }))}
+            placeholder="Choose party — search name"
+            searchPlaceholder="Search party name..."
+            size="md"
+            className="w-64"
+          />
         </label>
       )}
 
@@ -95,13 +101,19 @@ export function PeriodFilter({
       {accounts && accounts.length > 0 && (
         <label className="flex flex-col gap-1">
           <span className="text-xs font-medium text-muted-foreground">Ledger account</span>
-          <Select name="accountId" defaultValue={accountId ?? ""} className="h-9 w-64">
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.code} {a.name}
-              </option>
-            ))}
-          </Select>
+          <SearchableSelect
+            name="accountId"
+            defaultValue={accountId ?? ""}
+            options={accounts.map((a) => ({
+              value: a.id,
+              label: `${a.code} ${a.name}`,
+              keywords: `${a.code} ${a.name}`,
+            }))}
+            placeholder="Choose ledger account..."
+            searchPlaceholder="Search code or account name..."
+            size="md"
+            className="w-64"
+          />
         </label>
       )}
 

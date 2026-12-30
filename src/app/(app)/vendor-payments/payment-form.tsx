@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { payVendorAction } from "./actions";
 import { Field, FormError } from "@/components/form-field";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
@@ -39,14 +40,19 @@ export function VendorPaymentForm({
   return (
     <form action={formAction} className="space-y-4">
       <Field label="Vendor">
-        <Select name="vendorId" value={vendorId} onChange={(e) => onVendorChange(e.target.value)} required>
-          <option value="">Choose vendor...</option>
-          {vendors.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.name} — payable {formatNPR(v.payablePaisa)}
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="vendorId"
+          value={vendorId}
+          onChange={onVendorChange}
+          options={vendors.map((v) => ({
+            value: v.id,
+            label: `${v.name} — payable ${formatNPR(v.payablePaisa)}`,
+            keywords: v.name,
+          }))}
+          placeholder="Choose vendor — search name"
+          searchPlaceholder="Search vendor name..."
+          required
+        />
       </Field>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -73,19 +79,15 @@ export function VendorPaymentForm({
 
       {mode === "BANK" && (
         <Field label="Bank account" hint={banks.length === 0 ? "No bank accounts yet. Add one under Bank Accounts." : undefined}>
-          <Select
+          <SearchableSelect
             name="bankAccountId"
             value={bankAccountId}
-            onChange={(e) => setBankAccountId(e.target.value)}
+            onChange={setBankAccountId}
+            options={banks.map((b) => ({ value: b.id, label: b.name, keywords: b.name }))}
+            placeholder="Choose bank account..."
+            searchPlaceholder="Search bank account..."
             required
-          >
-            <option value="">Choose bank account...</option>
-            {banks.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
+          />
         </Field>
       )}
 

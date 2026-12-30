@@ -6,6 +6,7 @@ import { createAppointmentAction, setAppointmentStatusAction } from "./actions";
 import { Field, FormError } from "@/components/form-field";
 import { DateInputWithBs } from "@/components/bs-date-hint";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
@@ -32,15 +33,16 @@ export function AppointmentForm({
         <Input name="durationMinutes" type="number" min={5} max={720} step={5} defaultValue={30} />
       </Field>
       <Field label="Existing customer" hint="Leave blank for a new or walk-in customer.">
-        <Select name="customerId" defaultValue="">
-          <option value="">New / walk-in customer</option>
-          {customers.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-              {c.phone ? ` · ${c.phone}` : ""}
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="customerId"
+          options={customers.map((c) => ({
+            value: c.id,
+            label: `${c.name}${c.phone ? ` · ${c.phone}` : ""}`,
+            keywords: `${c.name} ${c.phone}`,
+          }))}
+          placeholder="New / walk-in customer"
+          searchPlaceholder="Search customer name or phone..."
+        />
       </Field>
       <Field label="Customer name" hint="Required when no customer is chosen above.">
         <Input name="customerName" maxLength={120} placeholder="e.g. Gita Tamang" />
@@ -49,14 +51,12 @@ export function AppointmentForm({
         <Input name="customerPhone" maxLength={30} placeholder="Optional" />
       </Field>
       <Field label="Staff / stylist">
-        <Select name="staffId" defaultValue="">
-          <option value="">Any staff</option>
-          {staff.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="staffId"
+          options={staff.map((s) => ({ value: s.id, label: s.name, keywords: s.name }))}
+          placeholder="Any staff"
+          searchPlaceholder="Search staff name..."
+        />
       </Field>
       <Field label="Notes" className="sm:col-span-2">
         <Input name="notes" maxLength={300} placeholder="Service requested, e.g. bridal makeup" />

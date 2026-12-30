@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { CheckCircle2, FileMinus } from "lucide-react";
 import { requireAdmin } from "@/lib/auth/current-user";
@@ -9,6 +10,8 @@ import { voucherTypeLabel } from "@/lib/reports/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Pagination } from "@/components/ui/pagination";
+import { pageOffset, parsePage } from "@/lib/pagination";
 import { VoucherEntryForm } from "@/components/voucher-entry-form";
 import { createNoteAction } from "./actions";
 
@@ -17,12 +20,17 @@ export const metadata: Metadata = { title: "Credit & Debit Notes" };
 export default async function NotesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ posted?: string; id?: string }>;
+  searchParams: Promise<{ posted?: string; id?: string; page?: string }>;
 }) {
   await requireAdmin();
-  const { posted, id } = await searchParams;
+  const { posted, id, page: pageParam } = await searchParams;
+  const page = parsePage(pageParam);
+  const PAGE_SIZE = 20;
+  const recentWhere: Prisma.VoucherWhereInput = {
+    type: { in: ["CREDIT_NOTE", "DEBIT_NOTE"] },
+  };
 
-  const [accounts, customers, vendors, recent] = await Promise.all([
+  const [accounts, customers, vendors, recent, totalRecent] = await Promise.all([
     prisma.account.findMany({
       where: { active: true, isGroup: false, isTill: false },
       orderBy: { code: "asc" },
@@ -39,14 +47,16 @@ export default async function NotesPage({
       select: { id: true, name: true },
     }),
     prisma.voucher.findMany({
-      where: { type: { in: ["CREDIT_NOTE", "DEBIT_NOTE"] } },
+      where: recentWhere,
       orderBy: [{ adDate: "desc" }, { createdAt: "desc" }],
-      take: 20,
+      skip: pageOffset(page, PAGE_SIZE),
+      take: PAGE_SIZE,
       include: {
         lines: { select: { partyType: true, partyId: true } },
         createdBy: { select: { name: true } },
       },
     }),
+    prisma.voucher.count({ where: recentWhere }),
   ]);
 
   const customerIds = [
@@ -157,10 +167,10 @@ export default async function NotesPage({
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="text-base">Recent credit and debit notes</CardTitle>
-            <Badge variant="secondary">{recent.length}</Badge>
+            <Badge variant="secondary">{totalRecent}</Badge>
           </div>
           <CardDescription>
-            Latest 20 credit and debit notes. Open View to inspect or reverse a note.
+            Newest first. Open View to inspect or reverse a credit or debit note.
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
@@ -241,6 +251,13 @@ export default async function NotesPage({
               </table>
             </div>
           )}
+          <Pagination
+            page={page}
+            totalItems={totalRecent}
+            pageSize={PAGE_SIZE}
+            basePath="/notes"
+            itemLabel="notes"
+          />
         </CardContent>
       </Card>
     </div>

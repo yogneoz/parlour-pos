@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
@@ -176,11 +177,27 @@ export function VoucherEntryForm({
     summary: "",
   };
 
-  const groupedAccounts = ACCOUNT_TYPE_ORDER.map((type) => ({
-    type,
-    label: ACCOUNT_TYPE_LABELS[type] ?? type,
-    items: accounts.filter((a) => a.type === type),
-  })).filter((group) => group.items.length > 0);
+  const accountOptions = ACCOUNT_TYPE_ORDER.flatMap((type) =>
+    accounts
+      .filter((a) => a.type === type)
+      .map((a) => ({
+        value: a.id,
+        label: `${a.code} — ${a.name}`,
+        keywords: `${a.code} ${a.name} ${ACCOUNT_TYPE_LABELS[type] ?? type}`,
+      })),
+  );
+  const partyOptions = [
+    ...customers.map((c) => ({
+      value: `CUSTOMER:${c.id}`,
+      label: `Customer · ${c.name}`,
+      keywords: `customer ${c.name}`,
+    })),
+    ...vendors.map((v) => ({
+      value: `VENDOR:${v.id}`,
+      label: `Vendor · ${v.name}`,
+      keywords: `vendor ${v.name}`,
+    })),
+  ];
 
   return (
     <form action={formAction} className="space-y-5">
@@ -226,27 +243,14 @@ export function VoucherEntryForm({
         label="Party (optional)"
         hint="Link a customer to Accounts Receivable (1100) lines, or a vendor to Accounts Payable (2000) lines."
       >
-        <Select name="party" value={party} onChange={(e) => setParty(e.target.value)}>
-          <option value="">No party</option>
-          {customers.length > 0 && (
-            <optgroup label="Customers">
-              {customers.map((c) => (
-                <option key={c.id} value={`CUSTOMER:${c.id}`}>
-                  {c.name}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          {vendors.length > 0 && (
-            <optgroup label="Vendors">
-              {vendors.map((v) => (
-                <option key={v.id} value={`VENDOR:${v.id}`}>
-                  {v.name}
-                </option>
-              ))}
-            </optgroup>
-          )}
-        </Select>
+        <SearchableSelect
+          name="party"
+          value={party}
+          onChange={setParty}
+          options={partyOptions}
+          placeholder="No party"
+          searchPlaceholder="Search customer or vendor..."
+        />
       </Field>
 
       <div className="space-y-3">
@@ -268,22 +272,14 @@ export function VoucherEntryForm({
           <Card key={l.key}>
             <CardContent className="grid gap-3 p-3 sm:grid-cols-12 sm:items-end">
               <Field label={`Line ${index + 1}: account`} className="sm:col-span-6">
-                <Select
+                <SearchableSelect
                   value={l.accountId}
-                  onChange={(e) => updateLine(l.key, { accountId: e.target.value })}
+                  onChange={(id) => updateLine(l.key, { accountId: id })}
+                  options={accountOptions}
+                  placeholder="Choose ledger account — search code or name"
+                  searchPlaceholder="Search account code or name..."
                   aria-label={`Account for line ${index + 1}`}
-                >
-                  <option value="">Choose ledger account...</option>
-                  {groupedAccounts.map((group) => (
-                    <optgroup key={group.type} label={group.label}>
-                      {group.items.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.code} — {a.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </Select>
+                />
               </Field>
               <Field label="Debit (Rs.)" className="sm:col-span-2">
                 <Input

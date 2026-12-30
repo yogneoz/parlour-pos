@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import { useRouter } from "next/navigation";
 import { recordSettlementAction } from "./actions";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -57,7 +58,7 @@ export function SettlementForm({
   initial: SettlementFormInitial;
 }) {
   const [state, formAction] = useActionState<ActionState, FormData>(recordSettlementAction, {});
-  const { field, setValues } = useFormValues(initial);
+  const { values, field, setValues } = useFormValues(initial);
 
   return (
     <form action={formAction} className="grid gap-4 sm:grid-cols-3">
@@ -72,14 +73,15 @@ export function SettlementForm({
         </Select>
       </Field>
       <Field label="Bank account">
-        <Select {...field("bankAccountId")} required>
-          <option value="">Choose bank account...</option>
-          {banks.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="bankAccountId"
+          value={values.bankAccountId}
+          onChange={(id) => setValues((v) => ({ ...v, bankAccountId: id }))}
+          options={banks.map((b) => ({ value: b.id, label: b.name, keywords: b.name }))}
+          placeholder="Choose bank account..."
+          searchPlaceholder="Search bank account..."
+          required
+        />
       </Field>
       <Field label="Settlement date (AD)">
         <DateInputWithBs {...field("adDate")} type="date" required />

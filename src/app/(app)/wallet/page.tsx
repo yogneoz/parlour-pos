@@ -8,6 +8,8 @@ import { formatNPR } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Pagination } from "@/components/ui/pagination";
+import { pageOffset, parsePage } from "@/lib/pagination";
 import { WalletTopUpForm } from "./wallet-topup-form";
 
 export const metadata: Metadata = { title: "Customer Wallet" };
@@ -22,12 +24,14 @@ const TX_LABELS: Record<string, string> = {
 export default async function WalletPage({
   searchParams,
 }: {
-  searchParams: Promise<{ saved?: string }>;
+  searchParams: Promise<{ saved?: string; page?: string }>;
 }) {
   await requireUser();
-  const { saved } = await searchParams;
+  const { saved, page: pageParam } = await searchParams;
+  const page = parsePage(pageParam);
+  const PAGE_SIZE = 30;
 
-  const [customers, transactions, banks, openTill, totalWallet] = await Promise.all([
+  const [customers, transactions, totalTransactions, banks, openTill, totalWallet] = await Promise.all([
     prisma.customer.findMany({
       where: { active: true },
       orderBy: { name: "asc" },
@@ -35,13 +39,15 @@ export default async function WalletPage({
     }),
     prisma.walletTransaction.findMany({
       orderBy: { createdAt: "desc" },
-      take: 30,
+      skip: pageOffset(page, PAGE_SIZE),
+      take: PAGE_SIZE,
       include: {
         customer: { select: { name: true } },
         createdBy: { select: { name: true } },
         voucher: { select: { voucherNo: true } },
       },
     }),
+    prisma.walletTransaction.count(),
     prisma.bankAccount.findMany({
       where: { active: true, account: { active: true } },
       orderBy: { name: "asc" },
@@ -173,9 +179,9 @@ export default async function WalletPage({
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between gap-2">
               <CardTitle className="text-base">Recent wallet activity</CardTitle>
-              <Badge variant="secondary">{transactions.length}</Badge>
+              <Badge variant="secondary">{totalTransactions}</Badge>
             </div>
-            <CardDescription>Latest 30 top-ups, uses and refunds.</CardDescription>
+            <CardDescription>Newest first. Top-ups, uses and refunds.</CardDescription>
           </CardHeader>
           <CardContent className="p-0">
             {transactions.length === 0 ? (
@@ -183,7 +189,7 @@ export default async function WalletPage({
                 No wallet activity yet.
               </p>
             ) : (
-              <div className="max-h-96 overflow-y-auto">
+              <div>
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
@@ -225,6 +231,13 @@ export default async function WalletPage({
                 </table>
               </div>
             )}
+            <Pagination
+              page={page}
+              totalItems={totalTransactions}
+              pageSize={PAGE_SIZE}
+              basePath="/wallet"
+              itemLabel="transactions"
+            />
           </CardContent>
         </Card>
       </div>

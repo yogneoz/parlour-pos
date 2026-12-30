@@ -5,6 +5,7 @@ import { HandCoins } from "lucide-react";
 import { payStaffAction } from "../actions";
 import { Field, FormError } from "@/components/form-field";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
@@ -48,14 +49,19 @@ export function StaffPaymentForm({ staff, banks }: { staff: PayableStaff[]; bank
   return (
     <form action={formAction} className="space-y-4">
       <Field label="Staff member">
-        <Select name="staffId" value={staffId} onChange={(e) => choose(e.target.value)} required>
-          <option value="">Choose staff...</option>
-          {staff.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name} — salary {formatNPR(s.salaryPaisa)}, commission {formatNPR(s.commissionPaisa)}
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="staffId"
+          value={staffId}
+          onChange={choose}
+          options={staff.map((s) => ({
+            value: s.id,
+            label: `${s.name} — salary ${formatNPR(s.salaryPaisa)}, commission ${formatNPR(s.commissionPaisa)}`,
+            keywords: s.name,
+          }))}
+          placeholder="Choose staff — search name"
+          searchPlaceholder="Search staff name..."
+          required
+        />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
@@ -95,14 +101,13 @@ export function StaffPaymentForm({ staff, banks }: { staff: PayableStaff[]; bank
             label="Bank account"
             hint={banks.length === 0 ? "No bank accounts yet. Add one under Bank Accounts." : undefined}
           >
-            <Select name="bankAccountId" required defaultValue="">
-              <option value="">Choose bank account...</option>
-              {banks.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </Select>
+            <SearchableSelect
+              name="bankAccountId"
+              required
+              options={banks.map((b) => ({ value: b.id, label: b.name, keywords: b.name }))}
+              placeholder="Choose bank account..."
+              searchPlaceholder="Search bank account..."
+            />
           </Field>
         )}
       </div>

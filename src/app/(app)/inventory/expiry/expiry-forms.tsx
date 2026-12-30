@@ -6,7 +6,7 @@ import { addBatchAction, writeOffBatchAction } from "./actions";
 import { Field, FormError } from "@/components/form-field";
 import { DateInputWithBs } from "@/components/bs-date-hint";
 import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
 import { formatQtyFromMilli } from "@/lib/quantity";
@@ -55,16 +55,17 @@ export function AddBatchForm({
   return (
     <form action={formAction} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 lg:items-end">
       <Field label="Item" className="lg:col-span-2">
-        <Select name="itemId" defaultValue="" required>
-          <option value="">Choose stock item...</option>
-          {items.map((it) => (
-            <option key={it.id} value={it.id}>
-              {it.name}
-              {it.sku ? ` · ${it.sku}` : ""} ({formatQtyFromMilli(it.unbatchedQtyMilli)} {it.unit}{" "}
-              unbatched)
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="itemId"
+          options={items.map((it) => ({
+            value: it.id,
+            label: `${it.name}${it.sku ? ` · ${it.sku}` : ""} (${formatQtyFromMilli(it.unbatchedQtyMilli)} ${it.unit} unbatched)`,
+            keywords: `${it.name} ${it.sku ?? ""} ${it.unit}`,
+          }))}
+          placeholder="Choose stock item — search name or SKU"
+          searchPlaceholder="Search item name or SKU..."
+          required
+        />
       </Field>
       <Field label="Batch no. (optional)">
         <Input name="batchNo" maxLength={60} placeholder="e.g. B-104" />

@@ -10,6 +10,7 @@ import { ITEM_KIND_LABELS, ITEM_KINDS, tracksStock, type ItemKind } from "@/lib/
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { cn } from "@/lib/utils";
 import { ItemForm } from "./item-form";
 
@@ -263,21 +264,24 @@ export default async function ItemsPage({
             <label htmlFor="category-filter" className="text-xs text-muted-foreground">
               Category
             </label>
-            <select
+            <SearchableSelect
               id="category-filter"
               name="category"
               defaultValue={activeCategory}
-              className="h-8 rounded-md border border-input bg-card px-2 text-xs shadow-sm"
-            >
-              <option value="">All categories</option>
-              <option value="none">Uncategorised</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                  {c.active ? "" : " (inactive)"}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "All categories" },
+                { value: "none", label: "Uncategorised" },
+                ...categories.map((c) => ({
+                  value: c.id,
+                  label: `${c.name}${c.active ? "" : " (inactive)"}`,
+                  keywords: c.name,
+                })),
+              ]}
+              placeholder="All categories"
+              searchPlaceholder="Search category..."
+              size="sm"
+              className="w-56"
+            />
             <Button type="submit" variant="outline" size="sm">
               Filter
             </Button>

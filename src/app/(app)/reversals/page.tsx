@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { RotateCcw, Search, Undo2 } from "lucide-react";
 import { requireAdmin } from "@/lib/auth/current-user";
@@ -11,33 +12,42 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Pagination } from "@/components/ui/pagination";
+import { pageOffset, parsePage } from "@/lib/pagination";
 
 export const metadata: Metadata = { title: "Voucher Reversal" };
 
 export default async function ReversalsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; page?: string }>;
 }) {
   await requireAdmin();
-  const { q } = await searchParams;
+  const { q, page: pageParam } = await searchParams;
   const query = (q ?? "").trim().slice(0, 60);
+  const page = parsePage(pageParam);
+  const PAGE_SIZE = 50;
+  const where: Prisma.VoucherWhereInput = query
+    ? {
+        OR: [{ voucherNo: { contains: query } }, { narration: { contains: query } }],
+      }
+    : {};
 
-  const vouchers = await prisma.voucher.findMany({
-    where: query
-      ? {
-          OR: [{ voucherNo: { contains: query } }, { narration: { contains: query } }],
-        }
-      : undefined,
-    orderBy: [{ adDate: "desc" }, { createdAt: "desc" }],
-    take: 100,
-    include: {
-      reversedBy: { select: { id: true, voucherNo: true } },
-      tillSession: { select: { id: true } },
-      openingTillSession: { select: { id: true } },
-      handoverTillSession: { select: { id: true } },
-    },
-  });
+  const [vouchers, totalVouchers] = await Promise.all([
+    prisma.voucher.findMany({
+      where,
+      orderBy: [{ adDate: "desc" }, { createdAt: "desc" }],
+      skip: pageOffset(page, PAGE_SIZE),
+      take: PAGE_SIZE,
+      include: {
+        reversedBy: { select: { id: true, voucherNo: true } },
+        tillSession: { select: { id: true } },
+        openingTillSession: { select: { id: true } },
+        handoverTillSession: { select: { id: true } },
+      },
+    }),
+    prisma.voucher.count({ where }),
+  ]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -69,10 +79,10 @@ export default async function ReversalsPage({
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="text-base">Posted vouchers</CardTitle>
-            <Badge variant="secondary">{vouchers.length}</Badge>
+            <Badge variant="secondary">{totalVouchers}</Badge>
           </div>
           <CardDescription>
-            Latest 100 vouchers. Reverse opens the voucher with its ledger lines. Reversing a sale
+            Newest first. Reverse opens the voucher with its ledger lines. Reversing a sale
             puts retail stock back, reversing a purchase takes stock out (if enough is on hand) and
             sets the average cost again, and any till cash is reversed in the open till. Till close,
             opening float and cash handover vouchers cannot be reversed.
@@ -157,6 +167,14 @@ export default async function ReversalsPage({
               </table>
             </div>
           )}
+          <Pagination
+            page={page}
+            totalItems={totalVouchers}
+            pageSize={PAGE_SIZE}
+            basePath="/reversals"
+            searchParams={{ q: query || undefined }}
+            itemLabel="vouchers"
+          />
         </CardContent>
       </Card>
     </div>

@@ -14,6 +14,8 @@ import { STAFF_PAY_TYPE_LABELS, type StaffPayType } from "@/lib/staff-service";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Pagination } from "@/components/ui/pagination";
+import { pageOffset, parsePage } from "@/lib/pagination";
 import { StaffPaymentForm } from "./staff-payment-form";
 
 export const metadata: Metadata = { title: "Staff Payments" };
@@ -25,12 +27,14 @@ function payLabel(payType: string): string {
 export default async function StaffPaymentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ paid?: string }>;
+  searchParams: Promise<{ paid?: string; page?: string }>;
 }) {
   await requireAdmin();
-  const { paid } = await searchParams;
+  const { paid, page: pageParam } = await searchParams;
+  const page = parsePage(pageParam);
+  const PAGE_SIZE = 20;
 
-  const [staffRows, banks, payments] = await Promise.all([
+  const [staffRows, banks, payments, totalPayments] = await Promise.all([
     prisma.staff.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }] }),
     prisma.bankAccount.findMany({
       where: { active: true, account: { active: true } },
@@ -39,13 +43,15 @@ export default async function StaffPaymentsPage({
     }),
     prisma.staffPayment.findMany({
       orderBy: { createdAt: "desc" },
-      take: 20,
+      skip: pageOffset(page, PAGE_SIZE),
+      take: PAGE_SIZE,
       include: {
         staff: { select: { name: true } },
         bankAccount: { select: { name: true } },
         voucher: { select: { status: true } },
       },
     }),
+    prisma.staffPayment.count(),
   ]);
 
   const balances = await prisma.$transaction(async (tx) => {
@@ -187,8 +193,11 @@ export default async function StaffPaymentsPage({
 
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base">Recent staff payments</CardTitle>
-          <CardDescription>Last 20 payment vouchers. Reversed vouchers stay listed.</CardDescription>
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="text-base">Recent staff payments</CardTitle>
+            <Badge variant="secondary">{totalPayments}</Badge>
+          </div>
+          <CardDescription>Newest first. Reversed vouchers stay listed.</CardDescription>
         </CardHeader>
         <CardContent className="p-0">
           {payments.length === 0 ? (
@@ -231,6 +240,13 @@ export default async function StaffPaymentsPage({
               </table>
             </div>
           )}
+          <Pagination
+            page={page}
+            totalItems={totalPayments}
+            pageSize={PAGE_SIZE}
+            basePath="/payroll/payments"
+            itemLabel="payments"
+          />
         </CardContent>
       </Card>
     </div>

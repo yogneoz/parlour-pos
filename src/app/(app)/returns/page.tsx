@@ -8,21 +8,28 @@ import { formatNPR } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Pagination } from "@/components/ui/pagination";
+import { pageOffset, parsePage } from "@/lib/pagination";
 
 export const metadata: Metadata = { title: "Sales & Purchase Returns" };
 
 export default async function ReturnsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ created?: string }>;
+  searchParams: Promise<{ created?: string; spage?: string; ppage?: string }>;
 }) {
   await requireUser();
-  const { created } = await searchParams;
+  const { created, spage, ppage } = await searchParams;
+  const salesPage = parsePage(spage);
+  const purchasePage = parsePage(ppage);
+  const PAGE_SIZE = 30;
+  const salesSearch = { spage: spage || undefined, ppage: ppage || undefined };
 
-  const [salesReturns, purchaseReturns] = await Promise.all([
+  const [salesReturns, totalSalesReturns, purchaseReturns, totalPurchaseReturns] = await Promise.all([
     prisma.salesReturn.findMany({
       orderBy: { createdAt: "desc" },
-      take: 30,
+      skip: pageOffset(salesPage, PAGE_SIZE),
+      take: PAGE_SIZE,
       include: {
         sale: { select: { invoiceNo: true } },
         customer: { select: { name: true } },
@@ -30,9 +37,11 @@ export default async function ReturnsPage({
         _count: { select: { lines: true } },
       },
     }),
+    prisma.salesReturn.count(),
     prisma.purchaseReturn.findMany({
       orderBy: { createdAt: "desc" },
-      take: 30,
+      skip: pageOffset(purchasePage, PAGE_SIZE),
+      take: PAGE_SIZE,
       include: {
         purchase: { select: { purchaseNo: true } },
         vendor: { select: { name: true } },
@@ -40,6 +49,7 @@ export default async function ReturnsPage({
         _count: { select: { lines: true } },
       },
     }),
+    prisma.purchaseReturn.count(),
   ]);
 
   return (
@@ -77,7 +87,7 @@ export default async function ReturnsPage({
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="text-base">Sales returns</CardTitle>
-            <Badge variant="secondary">{salesReturns.length}</Badge>
+            <Badge variant="secondary">{totalSalesReturns}</Badge>
           </div>
           <CardDescription>Refunds against customer bills (SRN vouchers).</CardDescription>
         </CardHeader>
@@ -147,6 +157,15 @@ export default async function ReturnsPage({
               </table>
             </div>
           )}
+          <Pagination
+            page={salesPage}
+            totalItems={totalSalesReturns}
+            pageSize={PAGE_SIZE}
+            basePath="/returns"
+            searchParams={salesSearch}
+            pageParam="spage"
+            itemLabel="sales returns"
+          />
         </CardContent>
       </Card>
 
@@ -154,7 +173,7 @@ export default async function ReturnsPage({
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="text-base">Purchase returns</CardTitle>
-            <Badge variant="secondary">{purchaseReturns.length}</Badge>
+            <Badge variant="secondary">{totalPurchaseReturns}</Badge>
           </div>
           <CardDescription>Items sent back to vendors (PRN vouchers).</CardDescription>
         </CardHeader>
@@ -206,6 +225,15 @@ export default async function ReturnsPage({
               </table>
             </div>
           )}
+          <Pagination
+            page={purchasePage}
+            totalItems={totalPurchaseReturns}
+            pageSize={PAGE_SIZE}
+            basePath="/returns"
+            searchParams={salesSearch}
+            pageParam="ppage"
+            itemLabel="purchase returns"
+          />
         </CardContent>
       </Card>
     </div>

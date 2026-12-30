@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { adjustStockAction } from "./actions";
 import { Field, FormError } from "@/components/form-field";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
@@ -70,24 +71,22 @@ export function AdjustStockForm({ items, defaultItemId }: { items: StockItem[]; 
   return (
     <form action={formAction} className="space-y-4">
       <Field label="Item">
-        <Select
+        <SearchableSelect
           name="itemId"
           value={itemId}
-          onChange={(e) => {
-            setItemId(e.target.value);
+          onChange={(id) => {
+            setItemId(id);
             setBatchId("");
           }}
+          options={items.map((i) => ({
+            value: i.id,
+            label: `${i.name}${i.sku ? ` · ${i.sku}` : ""} — stock ${formatQtyFromMilli(i.stockQtyMilli)} ${i.unit}`,
+            keywords: `${i.name} ${i.sku ?? ""} ${i.unit}`,
+          }))}
+          placeholder="Choose product / consumable — search name or SKU"
+          searchPlaceholder="Search product name or SKU..."
           required
-        >
-          <option value="">Choose product / consumable...</option>
-          {items.map((i) => (
-            <option key={i.id} value={i.id}>
-              {i.name}
-              {i.sku ? ` · ${i.sku}` : ""} — stock {formatQtyFromMilli(i.stockQtyMilli)}{" "}
-              {i.unit}
-            </option>
-          ))}
-        </Select>
+        />
       </Field>
 
       <input type="hidden" name="batchId" value={batchId} />
@@ -97,15 +96,20 @@ export function AdjustStockForm({ items, defaultItemId }: { items: StockItem[]; 
           label="Batch"
           hint="Choose the batch to reduce. Leave as FIFO only when stock has no batch."
         >
-          <Select value={batchId} onChange={(e) => setBatchId(e.target.value)}>
-            <option value="">Use batches in FIFO order (general)</option>
-            {selected.batches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.batchNo || "(no batch no.)"} · exp {b.expiryLabel} · remaining{" "}
-                {formatQtyFromMilli(b.remainingQtyMilli)} {selected.unit}
-              </option>
-            ))}
-          </Select>
+          <SearchableSelect
+            value={batchId}
+            onChange={setBatchId}
+            options={[
+              { value: "", label: "Use batches in FIFO order (general)" },
+              ...selected.batches.map((b) => ({
+                value: b.id,
+                label: `${b.batchNo || "(no batch no.)"} · exp ${b.expiryLabel} · remaining ${formatQtyFromMilli(b.remainingQtyMilli)} ${selected.unit}`,
+                keywords: `${b.batchNo} ${b.expiryLabel}`,
+              })),
+            ]}
+            placeholder="Use batches in FIFO order (general)"
+            searchPlaceholder="Search batch number or expiry..."
+          />
         </Field>
       )}
 

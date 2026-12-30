@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { StudentForm } from "../student-forms";
 
 export const metadata: Metadata = { title: "Students" };
@@ -133,17 +133,21 @@ export default async function StudentsPage({
               Search
               <Input name="q" defaultValue={query} placeholder="Name, phone or student no." />
             </label>
-            <label className="flex flex-col gap-1.5 text-sm font-medium">
+            <div className="flex flex-col gap-1.5 text-sm font-medium">
               Batch
-              <Select name="batch" defaultValue={batch ?? ""} className="w-64">
-                <option value="">All batches</option>
-                {batches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name} — {b.course.name}
-                  </option>
-                ))}
-              </Select>
-            </label>
+              <SearchableSelect
+                name="batch"
+                defaultValue={batch ?? ""}
+                options={batches.map((b) => ({
+                  value: b.id,
+                  label: `${b.name} — ${b.course.name}`,
+                  keywords: `${b.name} ${b.course.name}`,
+                }))}
+                placeholder="All batches"
+                searchPlaceholder="Search batch or course..."
+                className="w-64"
+              />
+            </div>
             <Button type="submit" variant="outline">
               <Search className="h-4 w-4" /> Filter
             </Button>

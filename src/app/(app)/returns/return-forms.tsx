@@ -6,6 +6,7 @@ import { FormError } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
@@ -128,14 +129,12 @@ export function SalesReturnForm({
             </label>
             <label className="flex flex-col gap-1.5 text-sm">
               <span className="font-medium">Bank account (for bank refund)</span>
-              <Select name="bankAccountId" defaultValue="">
-                <option value="">Choose bank account...</option>
-                {banks.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </Select>
+              <SearchableSelect
+                name="bankAccountId"
+                options={banks.map((b) => ({ value: b.id, label: b.name, keywords: b.name }))}
+                placeholder="Choose bank account..."
+                searchPlaceholder="Search bank account..."
+              />
             </label>
           </div>
           <label className="flex flex-col gap-1.5 text-sm">

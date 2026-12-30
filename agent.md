@@ -821,6 +821,18 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   total). New `/inventory/labels` prints shelf labels, item labels and batch tags with Code 39
   SVG barcodes (no new dependency). Added `scripts/verify-batch-followups.ts` to
   `npm run check`; `public/sw.js` cache is v18.
+- [x] **Searchable pickers and register pagination** (done)
+  New `SearchableSelect` combobox component with search, keyboard navigation and clear support.
+  New `Pagination` component and `src/lib/pagination.ts` helpers use `?page=` and keep the other
+  query values. Purchase form now has a searchable vendor picker, barcode/SKU scan bar with
+  item search and quick add, compact items table with line totals, and a larger 1000-character
+  remarks field; batch, expiry, shelf-life suggestion and supplier item code behavior stay
+  active. Searchable pickers now cover customers, students, products, staff, vendors, banks,
+  accounts, categories, batches and month filters across the app. Transaction registers have
+  server-side pagination: sales, purchases, returns (separate page params), journals, notes,
+  vendor payments, reversals (keeps search), wallet activity, dues receipts, inventory
+  adjustments, payroll payments, payroll advances/repayments, settlements and academy fee
+  receipts/adjustments. `public/sw.js` cache is v19.
 
 ## 15. Change Log
 
@@ -1072,3 +1084,16 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   reversal mirroring. `adjustStock()` accepts an optional `batchId`; expiry write-off passes it.
   Opening balances accept optional batch number and expiry. Added
   `scripts/verify-sku-batches.ts` to `npm run check`; bumped cache to v17; docs updated.
+- Purchase form, searchable pickers and register pagination: added
+  `src/components/ui/searchable-select.tsx`, `src/components/ui/pagination.tsx` and
+  `src/lib/pagination.ts`. Rebuilt `/purchases/new` with a searchable supplier picker, scan bar
+  (barcode, SKU, old SKU, supplier item code or name; Enter adds a row), compact items table
+  with line subtotal, and 1000-character remarks; purchase action notes limit raised to 1000 and
+  vendor phone/barcode passed to the form. Replaced growing entity selects with `SearchableSelect`
+  in purchase, wallet, vendor payments, dues, appointments, inventory adjustment, expiry batch,
+  returns, academy fees/students/courses, payroll payments/advances, settlements, vouchers,
+  reports period filter, till forms, POS (category, staff, customer, bank), item form/list and
+  VAT month; fixed small enum selects stay native. Added page/skip/take + count pagination to
+  sales, purchases, returns, journals, notes, vendor payments, reversals, wallet, dues,
+  inventory adjustments, payroll payments, payroll advances/repayments, settlements and academy
+  fees. No schema change. Bumped `public/sw.js` cache to v19; docs updated.

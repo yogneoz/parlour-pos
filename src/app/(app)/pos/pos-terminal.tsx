@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
@@ -860,19 +861,20 @@ export function PosTerminal({
                 </div>
 
                 {categoryOptions.length > 0 && (
-                  <Select
+                  <SearchableSelect
                     value={categoryFilter}
-                    onChange={(e) => setCategoryFilter(e.target.value)}
-                    className="h-8 shrink-0 text-xs"
+                    onChange={setCategoryFilter}
+                    options={categoryOptions.map((c) => ({
+                      value: c.id,
+                      label: c.name,
+                      keywords: c.name,
+                    }))}
+                    placeholder="All categories"
+                    searchPlaceholder="Search category..."
+                    size="sm"
+                    className="w-44 shrink-0"
                     aria-label="Filter Quick pick by category"
-                  >
-                    <option value="">All categories</option>
-                    {categoryOptions.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </Select>
+                  />
                 )}
 
                 {visibleItems.length === 0 ? (
@@ -1055,19 +1057,19 @@ export function PosTerminal({
                         </span>
                       </div>
                       <div className="mt-2 grid grid-cols-2 gap-2">
-                        <Select
+                        <SearchableSelect
                           value={line.staffId}
-                          onChange={(e) => updateLine(item.id, { staffId: e.target.value })}
-                          className="h-8 text-xs"
+                          onChange={(id) => updateLine(item.id, { staffId: id })}
+                          options={staff.map((s) => ({
+                            value: s.id,
+                            label: `${s.name} (${(s.commissionRateBp / 100).toFixed(1)}%)`,
+                            keywords: s.name,
+                          }))}
+                          placeholder="No staff"
+                          searchPlaceholder="Search staff..."
+                          size="sm"
                           aria-label={`Staff for ${item.name}`}
-                        >
-                          <option value="">No staff</option>
-                          {staff.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.name} ({(s.commissionRateBp / 100).toFixed(1)}%)
-                            </option>
-                          ))}
-                        </Select>
+                        />
                         <Input
                           value={line.lineDiscount}
                           onChange={(e) => updateLine(item.id, { lineDiscount: e.target.value })}
@@ -1199,15 +1201,18 @@ export function PosTerminal({
                       : "Optional for cash sales. Required for credit or wallet."
                   }
                 >
-                  <Select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
-                    <option value="">Walk-in customer</option>
-                    {customers.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                        {c.phone ? ` · ${c.phone}` : ""}
-                      </option>
-                    ))}
-                  </Select>
+                  <SearchableSelect
+                    value={customerId}
+                    onChange={setCustomerId}
+                    options={customers.map((c) => ({
+                      value: c.id,
+                      label: `${c.name}${c.phone ? ` · ${c.phone}` : ""}`,
+                      keywords: `${c.name} ${c.phone}`,
+                    }))}
+                    placeholder="Walk-in customer"
+                    searchPlaceholder="Search customer name or phone..."
+                    aria-label="Customer"
+                  />
                 </Field>
 
                 <Field label="Bill remarks (optional)">
@@ -1341,19 +1346,14 @@ export function PosTerminal({
                     </div>
                     {p.mode === "BANK" && (
                       <div className="space-y-2">
-                        <Select
+                        <SearchableSelect
                           value={p.bankAccountId}
-                          onChange={(e) => updatePayment(p.key, { bankAccountId: e.target.value })}
-                          className="h-9"
+                          onChange={(id) => updatePayment(p.key, { bankAccountId: id })}
+                          options={banks.map((b) => ({ value: b.id, label: b.name, keywords: b.name }))}
+                          placeholder="Choose bank / QR account..."
+                          searchPlaceholder="Search bank account..."
                           aria-label="Bank account"
-                        >
-                          <option value="">Choose bank / QR account...</option>
-                          {banks.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {b.name}
-                            </option>
-                          ))}
-                        </Select>
+                        />
                         <div className="grid gap-2 sm:grid-cols-3">
                           <Select
                             value={p.provider}
