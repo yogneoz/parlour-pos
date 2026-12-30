@@ -27,12 +27,13 @@ export const dynamic = "force-dynamic";
 export default async function BsCalendarPage({
   searchParams,
 }: {
-  searchParams: Promise<{ added?: string; imported?: string; online?: string }>;
+  searchParams: Promise<{ added?: string; edited?: string; imported?: string; online?: string }>;
 }) {
   await requireAdmin();
   await refreshBsCalendarCache();
   const params = await searchParams;
   const added = cleanYearList(params.added);
+  const edited = cleanYearList(params.edited);
   const imported = cleanYearList(params.imported);
   const online = cleanYearList(params.online);
 
@@ -95,12 +96,15 @@ export default async function BsCalendarPage({
         </Button>
       </div>
 
-      {(added.length > 0 || imported.length > 0 || online.length > 0) && (
+      {(added.length > 0 || edited.length > 0 || imported.length > 0 || online.length > 0) && (
         <div className="flex items-start gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
             {added.length > 0 && (
               <>Saved {formatYearList(added)}. Dates in this year now work in the app. </>
+            )}
+            {edited.length > 0 && (
+              <>Saved changes to {formatYearList(edited)}. New dates use the updated month lengths. </>
             )}
             {imported.length > 0 && (
               <>Imported {formatYearList(imported)} from the file. </>

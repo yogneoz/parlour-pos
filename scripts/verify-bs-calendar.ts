@@ -25,6 +25,7 @@ import {
   addSingleBsYear,
   applyBsCalendarDrafts,
   cleanYearList,
+  editBsCalendarYear,
   formatYearList,
   normalizeDraft,
   parseCalendarCsv,
@@ -87,6 +88,8 @@ async function main() {
   const admin = await prisma.user.findFirst({ where: { role: "ADMIN" } });
   if (!admin) throw new Error("No admin user found. Run the seed first.");
 
+  const original2083 = await prisma.bsCalendarYear.findUnique({ where: { yearBs: 2083 } });
+  const testStart = new Date();
   const addedYears: number[] = [];
 
   try {
@@ -266,16 +269,177 @@ async function main() {
     );
     check("re-applying an existing year adds nothing", reapply.addedYears.length === 0 && reapply.skippedYears.join(",") === String(secondYear));
 
+    section("Edit existing years");
+    {
+      // Same-length month fix on the added year BS 2091.
+      const fixedMonths = [31, 31, 31, 32, 31, 30, 30, 30, 29, 30, 30, 30]; // 365
+      check("edited month array adds up to 365", fixedMonths.reduce((a, b) => a + b, 0) === 365);
+      const edited = await prisma.$transaction((tx) =>
+        editBsCalendarYear(tx, {
+          draft: { year: nextYear, startAd: nextStart, months: fixedMonths },
+          userId: admin.id,
+        }),
+      );
+      await refreshBsCalendarCache();
+      const entry = getBsCalendarSnapshot().byYear.get(nextYear);
+      check(
+        `BS ${nextYear} month days saved and marked edited`,
+        edited === nextYear &&
+          !!entry &&
+          entry.months.join(",") === fixedMonths.join(",") &&
+          entry.source === "edited",
+        entry ? `${entry.months.join(",")} ${entry.source}` : "missing",
+      );
+      check(
+        "later year keeps its start date after the edit",
+        formatAdDate(bsToAd(`${secondYear}-01-01`)) === secondStart,
+        formatAdDate(bsToAd(`${secondYear}-01-01`)),
+      );
+      check(
+        `BS ${nextYear}-01-31 is now valid (Baisakh 31 days)`,
+        isValidBsDate(`${nextYear}-01-31`) &&
+          formatAdDate(bsToAd(`${nextYear}-01-31`)) ===
+            isoFromStoredAd(new Date(parseAdDate(nextStart).getTime() + 30 * BS_DAY_MS)),
+        formatAdDate(bsToAd(`${nextYear}-01-31`)),
+      );
+      const editAudit = await prisma.auditLog.findFirst({
+        where: { action: "BS_CALENDAR_YEAR_EDIT", entityId: String(nextYear) },
+        orderBy: { createdAt: "desc" },
+      });
+      check(
+        "edit wrote an audit row with the old values",
+        !!editAudit && (editAudit.details ?? "").includes("edited") && (editAudit.details ?? "").includes("was 365 days"),
+        editAudit?.details ?? "missing",
+      );
+
+      // The last year can change its total length (365 -> 366).
+      const longerMonths = [...testMonths];
+      longerMonths[11] = 31;
+      check("longer month array adds up to 366", longerMonths.reduce((a, b) => a + b, 0) === 366);
+      await prisma.$transaction((tx) =>
+        editBsCalendarYear(tx, {
+          draft: { year: secondYear, startAd: secondStart, months: longerMonths },
+          userId: admin.id,
+        }),
+      );
+      await refreshBsCalendarCache();
+      check(
+        `last year BS ${secondYear} can change to 366 days`,
+        isValidBsDate(`${secondYear}-12-31`) &&
+          formatAdDate(bsToAd(`${secondYear}-12-31`)) ===
+            isoFromStoredAd(new Date(parseAdDate(secondStart).getTime() + 365 * BS_DAY_MS)),
+        formatAdDate(bsToAd(`${secondYear}-12-31`)),
+      );
+
+      // Bundled year month fix (same total) overrides the baseline via a database row.
+      const months2083 = getBsCalendarSnapshot().byYear.get(2083)!.months;
+      const fixed2083 = [...months2083];
+      fixed2083[0] -= 1;
+      fixed2083[1] += 1;
+      check("bundled 2083 fix keeps the 365-day total", fixed2083.reduce((a, b) => a + b, 0) === 365);
+      await prisma.$transaction((tx) =>
+        editBsCalendarYear(tx, {
+          draft: { year: 2083, startAd: "2026-04-14", months: fixed2083 },
+          userId: admin.id,
+        }),
+      );
+      await refreshBsCalendarCache();
+      const entry2083 = getBsCalendarSnapshot().byYear.get(2083);
+      check(
+        "bundled year 2083 edit overrides the baseline",
+        !!entry2083 &&
+          entry2083.months.join(",") === fixed2083.join(",") &&
+          entry2083.source === "edited",
+        entry2083 ? `${entry2083.months.join(",")} ${entry2083.source}` : "missing",
+      );
+      check(
+        "bundled year edit keeps later years and calendar dates stable",
+        formatAdDate(bsToAd("2084-01-01")) === "2027-04-14" &&
+          adToBs(parseAdDate("2026-12-29")) === "2083-09-14",
+        `${formatAdDate(bsToAd("2084-01-01"))} ${adToBs(parseAdDate("2026-12-29"))}`,
+      );
+      const jestha1Ad = new Date(bsToAd("2083-01-01").getTime() + 30 * BS_DAY_MS);
+      check(
+        "bundled year edit changes the month boundary (Baisakh now 30 days)",
+        adToBs(jestha1Ad) === "2083-02-01" && isValidBsDate("2083-02-32"),
+        `${adToBs(jestha1Ad)} ${formatAdDate(jestha1Ad)}`,
+      );
+
+      const laterYearMsg = await throwsAsync(() =>
+        prisma.$transaction((tx) =>
+          editBsCalendarYear(tx, {
+            draft: {
+              year: 2083,
+              startAd: "2026-04-14",
+              months: [...fixed2083.slice(0, 11), fixed2083[11] + 1],
+            },
+            userId: admin.id,
+          }),
+        ),
+      );
+      check(
+        "changing a year length before later years is rejected",
+        laterYearMsg.includes("has later years") && laterYearMsg.includes("must add up to 365"),
+        laterYearMsg,
+      );
+      const wrongStartMsg = await throwsAsync(() =>
+        prisma.$transaction((tx) =>
+          editBsCalendarYear(tx, {
+            draft: {
+              year: nextYear,
+              startAd: isoFromStoredAd(new Date(parseAdDate(nextStart).getTime() + BS_DAY_MS)),
+              months: fixedMonths,
+            },
+            userId: admin.id,
+          }),
+        ),
+      );
+      check(
+        "edit with a wrong start date is rejected",
+        wrongStartMsg.includes(`BS ${nextYear} must start on ${nextStart}`),
+        wrongStartMsg,
+      );
+      const unknownYearMsg = await throwsAsync(() =>
+        prisma.$transaction((tx) =>
+          editBsCalendarYear(tx, {
+            draft: { year: 2200, startAd: "2143-04-14", months: testMonths },
+            userId: admin.id,
+          }),
+        ),
+      );
+      check(
+        "editing a year that is not in the calendar is rejected",
+        unknownYearMsg.includes("BS 2200 is not in the BS calendar"),
+        unknownYearMsg,
+      );
+    }
+
     section("Redirect helper");
     check("cleanYearList reads added years", cleanYearList("2091, 2092,bad").join(",") === "2091,2092");
     check("formatYearList formats years", formatYearList(["2091", "2092"]) === "BS 2091, BS 2092");
   } finally {
-    if (addedYears.length > 0) {
-      await prisma.bsCalendarYear.deleteMany({ where: { yearBs: { in: addedYears } } });
-      await prisma.auditLog.deleteMany({
-        where: { action: "BS_CALENDAR_YEAR_ADD", entityId: { in: addedYears.map(String) } },
+    if (original2083) {
+      await prisma.bsCalendarYear.update({
+        where: { yearBs: 2083 },
+        data: {
+          startAdDate: original2083.startAdDate,
+          monthsJson: original2083.monthsJson,
+          source: original2083.source,
+        },
       });
     }
+    if (addedYears.length > 0) {
+      await prisma.bsCalendarYear.deleteMany({ where: { yearBs: { in: addedYears } } });
+    }
+    await prisma.auditLog.deleteMany({
+      where: {
+        action: { in: ["BS_CALENDAR_YEAR_ADD", "BS_CALENDAR_YEAR_EDIT"] },
+        OR: [
+          ...(addedYears.length > 0 ? [{ entityId: { in: addedYears.map(String) } }] : []),
+          { entityId: "2083", createdAt: { gte: testStart } },
+        ],
+      },
+    });
     await refreshBsCalendarCache();
   }
 
@@ -288,6 +452,14 @@ async function main() {
   const snapAfter = getBsCalendarSnapshot();
   check("calendar range is back to the baseline", snapAfter.maxYear === 2090, String(snapAfter.maxYear));
   check("BS 2091 is rejected again after cleanup", !isValidBsDate("2091-01-01"));
+  const restored2083 = snapAfter.byYear.get(2083);
+  check(
+    "BS 2083 is back to its bundled month days",
+    !!restored2083 &&
+      JSON.stringify(restored2083.months) === JSON.stringify(JSON.parse(original2083?.monthsJson ?? "[]")) &&
+      restored2083.source === "seed",
+    restored2083 ? `${restored2083.months.join(",")} ${restored2083.source}` : "missing",
+  );
 
   console.log(`\n${passed} checks passed, ${failures.length} failed.`);
   if (failures.length > 0) {
