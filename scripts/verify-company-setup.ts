@@ -20,6 +20,11 @@ import {
   vatSettingsFromCompany,
 } from "../src/lib/tax";
 import { saveVatReturn } from "../src/lib/vat-return-service";
+import { buildReport, REPORT_DEFS } from "../src/lib/reports/builders";
+import { buildCustomerStatement } from "../src/lib/reports/party-statements";
+import { resolvePeriod } from "../src/lib/reports/period";
+import { documentToCsv } from "../src/lib/reports/csv";
+import { documentToPdf } from "../src/lib/reports/pdf";
 
 let passed = 0;
 const failures: string[] = [];
@@ -49,6 +54,27 @@ async function rejects(fn: () => Promise<unknown>, contains?: string): Promise<b
 }
 
 class Rollback extends Error {}
+
+/** Verify PDF xref offsets point at each object header, including the embedded logo. */
+function pdfXrefOk(bytes: Uint8Array): boolean {
+  let text = "";
+  for (const b of bytes) text += String.fromCharCode(b);
+  const m = /startxref\n(\d+)\n%%EOF/.exec(text);
+  if (!m) return false;
+  const xrefAt = Number(m[1]);
+  if (!text.startsWith("xref\n", xrefAt)) return false;
+  const header = /^xref\n0 (\d+)\n/.exec(text.slice(xrefAt));
+  if (!header) return false;
+  const count = Number(header[1]);
+  const base = xrefAt + header[0].length;
+  if (text.slice(base, base + 20) !== "0000000000 65535 f \n") return false;
+  for (let id = 1; id < count; id += 1) {
+    const entry = text.slice(base + id * 20, base + (id + 1) * 20);
+    const offset = Number(entry.slice(0, 10));
+    if (!entry.endsWith(" 00000 n \n") || !text.startsWith(`${id} 0 obj\n`, offset)) return false;
+  }
+  return true;
+}
 
 const LOGO_DATA =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
@@ -165,6 +191,87 @@ async function main() {
         auditRow?.userId === admin.id &&
           (auditRow?.details ?? "").includes("Shree Beauty & Glow") &&
           (auditRow?.details ?? "").includes("PAN billing (no VAT)"),
+      );
+
+      section("Report letterheads, CSV and PDF (rolled back)");
+      const period = resolvePeriod({ fy: "all" });
+      const ledgerAccount = await tx.account.findFirst({
+        where: { isGroup: false },
+        orderBy: { code: "asc" },
+        select: { id: true },
+      });
+      const reportDocs = await Promise.all(
+        REPORT_DEFS.map((def) =>
+          buildReport(tx, def.slug, period, ledgerAccount ? { accountId: ledgerAccount.id } : {}),
+        ),
+      );
+      check(
+        "every report carries company address, tax ID, contact details and logo",
+        reportDocs.length === REPORT_DEFS.length &&
+          reportDocs.every(
+            (doc) =>
+              doc.company?.name === "Shree Beauty & Glow" &&
+              doc.company?.address === "New Road, Kathmandu" &&
+              doc.company?.city === "Kathmandu" &&
+              doc.company?.phone === "01-4250000" &&
+              doc.company?.email === "info@example.com" &&
+              doc.company?.website === "https://example.com" &&
+              doc.company?.taxLabel === "PAN No." &&
+              doc.company?.taxId === "30000000" &&
+              doc.company?.registrationNo === "REG-2075-88412" &&
+              doc.company?.logoDataUrl === LOGO_DATA,
+          ),
+      );
+
+      const report = reportDocs[0];
+      const reportCsv = documentToCsv(report);
+      check(
+        "report CSV header has address, tax ID, contact details and logo marker",
+        reportCsv.includes("Shree Beauty & Glow") &&
+          reportCsv.includes("Address: New Road, Kathmandu") &&
+          reportCsv.includes("Phone: 01-4250000") &&
+          reportCsv.includes("Email: info@example.com") &&
+          reportCsv.includes("Website: https://example.com") &&
+          reportCsv.includes("PAN No.: 30000000") &&
+          reportCsv.includes("Registration No.: REG-2075-88412") &&
+          reportCsv.includes("Logo: uploaded"),
+      );
+      const reportPdf = documentToPdf(report);
+      const reportPdfText = Buffer.from(reportPdf).toString("latin1");
+      check(
+        "report PDF header has company details",
+        reportPdfText.startsWith("%PDF-1.4\n") &&
+          reportPdfText.includes("(Shree Beauty & Glow)") &&
+          reportPdfText.includes("(New Road, Kathmandu)") &&
+          reportPdfText.includes("Phone: 01-4250000") &&
+          reportPdfText.includes("Email: info@example.com") &&
+          reportPdfText.includes("Website: https://example.com") &&
+          reportPdfText.includes("PAN No.: 30000000") &&
+          reportPdfText.includes("Reg. No.: REG-2075-88412"),
+      );
+      check(
+        "report PDF embeds the uploaded logo as an image",
+        pdfXrefOk(reportPdf) &&
+          reportPdfText.includes("/Subtype /Image") &&
+          reportPdfText.includes("/ColorSpace /DeviceRGB") &&
+          reportPdfText.includes("/XObject << /Im1 5 0 R >>") &&
+          reportPdfText.includes("/Im1 Do"),
+      );
+
+      const headerCustomer = await tx.customer.create({
+        data: { name: "Report Header Test Customer" },
+      });
+      const statement = await buildCustomerStatement(tx, period, {
+        customerId: headerCustomer.id,
+      });
+      check(
+        "customer statement carries the same company letterhead",
+        statement.company?.address === "New Road, Kathmandu" &&
+          statement.company?.taxId === "30000000" &&
+          statement.company?.phone === "01-4250000" &&
+          statement.company?.logoDataUrl === LOGO_DATA &&
+          documentToCsv(statement).includes("PAN No.: 30000000") &&
+          Buffer.from(documentToPdf(statement)).toString("latin1").includes("/Subtype /Image"),
       );
 
       check(

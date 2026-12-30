@@ -19,6 +19,7 @@ import { loadOpenBills } from "@/lib/due-bills";
 import { enrollmentDuePaisa } from "@/lib/academy-service";
 import type { Tx } from "@/lib/accounting/post";
 import { loadBalances, type BalanceRow } from "@/lib/reports/balances";
+import { loadReportCompany } from "@/lib/reports/company-header";
 import type { ReportPeriod } from "@/lib/reports/period";
 import {
   percentText,
@@ -2664,7 +2665,7 @@ export async function defaultLedgerAccountId(db: Tx): Promise<string | null> {
   return (accounts.find((a) => usedIds.has(a.id)) ?? accounts[0]).id;
 }
 
-export async function buildReport(
+async function buildReportBody(
   db: Tx,
   slug: string,
   period: ReportPeriod,
@@ -2708,4 +2709,14 @@ export async function buildReport(
     default:
       throw new Error("Unknown report.");
   }
+}
+
+export async function buildReport(
+  db: Tx,
+  slug: string,
+  period: ReportPeriod,
+  opts: { accountId?: string | null } = {},
+): Promise<ReportDocument> {
+  const doc = await buildReportBody(db, slug, period, opts);
+  return { ...doc, company: await loadReportCompany(db) };
 }

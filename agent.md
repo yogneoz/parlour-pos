@@ -849,6 +849,14 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   drives POS, purchase entry, services, receipts, dashboard, VAT Summary and the VAT Return save
   guard; posted bills keep their VAT snapshots. Added `scripts/verify-company-setup.ts` to
   `npm run check`. `public/sw.js` cache is v24; docs updated.
+- [x] **Report company letterhead in HTML, CSV and PDF** (done)
+  Every report and customer/vendor statement now carries the saved company name, tagline,
+  address, city, phone, email, website, PAN/VAT tax ID, registration number and uploaded logo.
+  Shared `ReportCompany` letterhead feeds the on-screen `ReportSheet`, CSV header rows (logo shown
+  as an uploaded marker) and PDF export (real logo image embedded as a PDF XObject; PNG is decoded
+  and flattened to RGB, JPEG is embedded directly). Period basis lines stay in the report header.
+  Extended `scripts/verify-company-setup.ts` to check all 17 reports, party statements and both
+  export formats. `public/sw.js` cache is v25; docs updated.
 
 ## 15. Change Log
 
@@ -1139,3 +1147,9 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   enables VAT Returns. Wired through sales/purchase services, POS, purchase entry, receipts,
   dashboard, VAT Summary report and VAT Return save guard. Added
   `scripts/verify-company-setup.ts`. Bumped `public/sw.js` cache to v24; docs updated.
+- Report company letterhead: added shared `ReportCompany` metadata to report documents and party
+  statements. Report HTML header, CSV export header rows and PDF export now show company address,
+  PAN/VAT tax ID, phone, email, website and registration number. Uploaded logo shows in the HTML
+  report header and is embedded as an image in PDF (PNG/JPEG support); CSV adds a `Logo: uploaded`
+  marker. Extended `scripts/verify-company-setup.ts` for all reports and both exports. Bumped
+  `public/sw.js` cache to v25; docs updated.

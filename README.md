@@ -209,3 +209,7 @@ tills, vouchers and audit history.
   billing type drives POS, purchases, receipts, dashboard, VAT Summary and VAT Returns: PAN has no
   VAT and blocks VAT Returns, VAT charges the saved rate and unlocks VAT Returns. Existing posted
   bills keep their saved VAT amounts)
+- Report letterheads and exports: done (all reports and customer/vendor statements show the saved
+  company name, address, PAN/VAT tax ID, phone, email, website, registration number and uploaded
+  logo; CSV export repeats the text header and a logo marker, and PDF export embeds the uploaded
+  PNG/JPG logo image; period and basis lines remain below the letterhead)

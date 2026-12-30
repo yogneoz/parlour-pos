@@ -24,11 +24,27 @@ export type ReportBlock =
       emptyText?: string;
     };
 
+export type ReportCompany = {
+  name: string;
+  tagline: string;
+  address: string;
+  city: string;
+  phone: string;
+  email: string;
+  website: string;
+  taxLabel: string;
+  taxId: string;
+  registrationNo: string;
+  logoDataUrl: string;
+};
+
 export type ReportDocument = {
   title: string;
   subtitle: string;
   meta: string[];
   blocks: ReportBlock[];
+  /** Company letterhead. Older hand-built documents may omit it. */
+  company?: ReportCompany;
 };
 
 export const VOUCHER_TYPE_LABELS: Record<string, string> = {
