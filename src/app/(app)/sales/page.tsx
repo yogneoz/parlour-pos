@@ -81,65 +81,110 @@ export default async function SalesPage({
               No sales yet. Open the till and make your first bill in POS Billing.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="px-4 py-2 font-medium">Bill no.</th>
-                    <th className="px-4 py-2 font-medium">Date</th>
-                    <th className="px-4 py-2 font-medium">Customer</th>
-                    <th className="hidden px-4 py-2 font-medium md:table-cell">Cashier</th>
-                    <th className="hidden px-4 py-2 font-medium lg:table-cell">Payment</th>
-                    <th className="px-4 py-2 text-right font-medium">Total</th>
-                    <th className="px-4 py-2 text-right font-medium">Receipt</th>
-                    <th className="px-4 py-2 text-right font-medium">Return</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sales.map((s) => (
-                    <tr key={s.id} className="border-t last:border-b-0">
-                      <td className="whitespace-nowrap px-4 py-2 font-mono text-xs font-semibold">
-                        {s.invoiceNo}
-                        {s.voucher.status === "REVERSED" ? (
-                          <Badge variant="muted" className="ml-2 align-middle">
-                            Reversed
-                          </Badge>
-                        ) : null}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2 text-xs">
-                        {formatBsReadable(s.bsDate)} BS
-                        <span className="block text-[11px] text-muted-foreground">{s.bsFiscalYear}</span>
-                      </td>
-                      <td className="px-4 py-2 text-xs">{s.customer?.name ?? "Walk-in"}</td>
-                      <td className="hidden px-4 py-2 text-xs md:table-cell">{s.cashier.name}</td>
-                      <td className="hidden px-4 py-2 text-xs lg:table-cell">
-                        {s.payments.map((p) => paymentModeLabel(p.mode, p.bankAccount?.name)).join(" + ")}
-                      </td>
-                      <td className="px-4 py-2 text-right font-mono text-xs font-semibold">
+            <>
+              <div className="divide-y xl:hidden">
+                {sales.map((s) => (
+                  <div key={s.id} className="space-y-3 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="flex flex-wrap items-center gap-1.5 font-mono text-xs font-semibold">
+                          <span className="break-all">{s.invoiceNo}</span>
+                          {s.voucher.status === "REVERSED" ? (
+                            <Badge variant="muted">Reversed</Badge>
+                          ) : null}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          {formatBsReadable(s.bsDate)} BS · {s.bsFiscalYear}
+                        </p>
+                      </div>
+                      <p className="shrink-0 font-mono text-sm font-semibold">
                         {formatNPR(s.totalPaisa)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2 text-right text-xs">
-                        <Button asChild variant="ghost" size="sm">
-                          <Link href={`/receipt/${s.id}?size=80`}>80mm</Link>
+                      </p>
+                    </div>
+                    <p className="text-xs">
+                      <span className="text-muted-foreground">Customer: </span>
+                      <span className="break-words">{s.customer?.name ?? "Walk-in"}</span>
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button asChild variant="outline" size="sm">
+                        <Link href={`/receipt/${s.id}?size=80`}>80mm</Link>
+                      </Button>
+                      <Button asChild variant="outline" size="sm">
+                        <Link href={`/receipt/${s.id}?size=a4`}>A4</Link>
+                      </Button>
+                      {s.voucher.status !== "REVERSED" ? (
+                        <Button asChild variant="outline" size="sm">
+                          <Link href={`/returns/sales/new?saleId=${s.id}`}>Return items</Link>
                         </Button>
-                        <Button asChild variant="ghost" size="sm">
-                          <Link href={`/receipt/${s.id}?size=a4`}>A4</Link>
-                        </Button>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2 text-right text-xs">
-                        {s.voucher.status !== "REVERSED" ? (
-                          <Button asChild variant="outline" size="sm">
-                            <Link href={`/returns/sales/new?saleId=${s.id}`}>Return items</Link>
-                          </Button>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </td>
+                      ) : null}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden overflow-x-auto xl:block">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                      <th className="px-4 py-2 font-medium">Bill no.</th>
+                      <th className="px-4 py-2 font-medium">Date</th>
+                      <th className="px-4 py-2 font-medium">Customer</th>
+                      <th className="hidden px-4 py-2 font-medium md:table-cell">Cashier</th>
+                      <th className="hidden px-4 py-2 font-medium lg:table-cell">Payment</th>
+                      <th className="px-4 py-2 text-right font-medium">Total</th>
+                      <th className="px-4 py-2 text-right font-medium">Receipt</th>
+                      <th className="px-4 py-2 text-right font-medium">Return</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {sales.map((s) => (
+                      <tr key={s.id} className="border-t last:border-b-0">
+                        <td className="whitespace-nowrap px-4 py-2 font-mono text-xs font-semibold">
+                          {s.invoiceNo}
+                          {s.voucher.status === "REVERSED" ? (
+                            <Badge variant="muted" className="ml-2 align-middle">
+                              Reversed
+                            </Badge>
+                          ) : null}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-2 text-xs">
+                          {formatBsReadable(s.bsDate)} BS
+                          <span className="block text-[11px] text-muted-foreground">
+                            {s.bsFiscalYear}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2 text-xs">{s.customer?.name ?? "Walk-in"}</td>
+                        <td className="hidden px-4 py-2 text-xs md:table-cell">{s.cashier.name}</td>
+                        <td className="hidden px-4 py-2 text-xs lg:table-cell">
+                          {s.payments
+                            .map((p) => paymentModeLabel(p.mode, p.bankAccount?.name))
+                            .join(" + ")}
+                        </td>
+                        <td className="px-4 py-2 text-right font-mono text-xs font-semibold">
+                          {formatNPR(s.totalPaisa)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-2 text-right text-xs">
+                          <Button asChild variant="ghost" size="sm">
+                            <Link href={`/receipt/${s.id}?size=80`}>80mm</Link>
+                          </Button>
+                          <Button asChild variant="ghost" size="sm">
+                            <Link href={`/receipt/${s.id}?size=a4`}>A4</Link>
+                          </Button>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-2 text-right text-xs">
+                          {s.voucher.status !== "REVERSED" ? (
+                            <Button asChild variant="outline" size="sm">
+                              <Link href={`/returns/sales/new?saleId=${s.id}`}>Return items</Link>
+                            </Button>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
           <Pagination
             page={page}
