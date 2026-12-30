@@ -161,3 +161,9 @@ tills, vouchers and audit history.
   - Roles: payroll and academy edits are admin only; cashiers can collect fees; waivers,
     advances, applications and refunds are admin only; admission invoices cannot be reversed
     directly (use waiver, refund or adjustment)
+- BS calendar beyond 2090: done (the app converts BS dates with its own calendar: BS 2000 to
+  2090 are bundled and seeded into the `BsCalendarYear` table; **Settings → BS Calendar** lets
+  an admin add the next BS year by hand with a live preview, import a CSV or JSON file, or run
+  an optional online check of `data/bs-calendar.json` from the project's GitHub page and apply
+  it after a preview; dates outside the calendar show a clear message that names the screen
+  instead of failing silently)

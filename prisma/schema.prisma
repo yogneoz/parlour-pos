@@ -55,6 +55,7 @@ model User {
   enrollments      Enrollment[]
   feeReceipts      StudentFeeReceipt[]
   feeAdjustments   FeeAdjustment[]
+  bsCalendarYears  BsCalendarYear[]
 }
 
 model CompanyProfile {
@@ -983,6 +984,21 @@ model PaymentSettlement {
 }
 
 // Monthly VAT return tracker. periodKey is the BS month "YYYY-MM".
+// BS calendar years (Baisakh 1 AD start + 12 month day counts).
+// Seeded with the bundled baseline BS 2000-2090; later years are added from
+// Settings -> BS Calendar (manual entry, file import or the online update check).
+model BsCalendarYear {
+  yearBs      Int      @id
+  startAdDate DateTime
+  monthsJson  String   // JSON array of 12 integers, Baisakh to Chaitra day counts
+  source      String   @default("seed") // "seed" | "manual" | "import" | "online"
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User? @relation(fields: [createdById], references: [id], onDelete: SetNull)
+}
+
 model VatReturn {
   id                        String    @id @default(cuid())
   periodKey                 String    @unique

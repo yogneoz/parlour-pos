@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
+import { ensureBsCalendarLoaded } from "@/lib/bs-calendar-server";
 import { SESSION_COOKIE, verifySessionToken, type UserRole } from "@/lib/auth/session";
 
 export type CurrentUser = {
@@ -12,6 +13,8 @@ export type CurrentUser = {
 
 /** Read and validate the session cookie, then confirm the user is still active. */
 export async function getCurrentUser(): Promise<CurrentUser | null> {
+  // Load calendar years added from Settings -> BS Calendar before any page builds dates.
+  await ensureBsCalendarLoaded();
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
   const payload = await verifySessionToken(token);

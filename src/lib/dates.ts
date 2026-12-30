@@ -6,8 +6,14 @@
 // - BS dates are strings "YYYY-MM-DD".
 // - BS fiscal year runs Shrawan 1 (month 4) to Ashadh end (month 3 of the next year).
 //   Label format: "2083/84".
+// - BS conversions use the calendar in src/lib/bs-calendar.ts: the bundled
+//   baseline for BS 2000-2090 plus the years saved from Settings -> BS Calendar.
 
-import NepaliDate from "nepali-date-converter";
+import {
+  calendarAdToBs,
+  calendarBsToAd,
+  isBsDateInCalendar,
+} from "@/lib/bs-calendar";
 
 export const NPT_OFFSET_MINUTES = 5 * 60 + 45;
 
@@ -78,16 +84,11 @@ export function formatAdReadable(ad: Date): string {
 export type BsParts = { year: number; month: number; day: number };
 
 function civilToBs(c: CivilDate): BsParts {
-  // The library reads local date fields, so we pass the civil fields as a local date.
-  // Noon avoids daylight-saving gaps in timezones that change clocks at midnight.
-  const nd = new NepaliDate(new Date(c.year, c.month - 1, c.day, 12));
-  return { year: nd.getYear(), month: nd.getMonth() + 1, day: nd.getDate() };
+  return calendarAdToBs(adDateFromCivil(c.year, c.month, c.day));
 }
 
 function bsToCivil(p: BsParts): CivilDate {
-  const nd = new NepaliDate(p.year, p.month - 1, p.day);
-  const js = nd.toJsDate();
-  return { year: js.getFullYear(), month: js.getMonth() + 1, day: js.getDate() };
+  return toNepalCivil(calendarBsToAd(p));
 }
 
 export function parseBsParts(bsDate: string): BsParts {
@@ -122,8 +123,7 @@ export function isValidBsDate(bsDate: string): boolean {
   try {
     const p = parseBsParts(bsDate);
     if (p.month < 1 || p.month > 12 || p.day < 1) return false;
-    const back = civilToBs(bsToCivil(p));
-    return back.year === p.year && back.month === p.month && back.day === p.day;
+    return isBsDateInCalendar(p);
   } catch {
     return false;
   }
