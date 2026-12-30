@@ -12,6 +12,7 @@ import {
 import { formatNPR } from "@/lib/money";
 import type { Tx } from "@/lib/accounting/post";
 import type { ReportPeriod } from "@/lib/reports/period";
+import { loadReportCompany } from "@/lib/reports/company-header";
 import {
   voucherTypeLabel,
   type ReportDocument,
@@ -67,7 +68,7 @@ async function buildPartyStatement(
   };
 
   const [company, openingAgg, lines] = await Promise.all([
-    db.companyProfile.findUnique({ where: { id: 1 }, select: { name: true } }),
+    loadReportCompany(db),
     db.voucherLine.aggregate({
       where: { ...where, voucher: { adDate: { lt: period.from } } },
       _sum: { debitPaisa: true, creditPaisa: true },
@@ -138,11 +139,12 @@ async function buildPartyStatement(
       info.active ? "" : " · Inactive"
     } · ${period.rangeText}`,
     meta: [
-      company?.name ?? "Parlour POS",
+      company.name,
       basisLine(period),
       `Sub-ledger: ${ledgerLabel}`,
       `Generated ${formatBsReadable(adToBs(nepalToday()))} BS`,
     ],
+    company,
     blocks: [
       { kind: "heading", text: "Summary" },
       {

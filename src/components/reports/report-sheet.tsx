@@ -1,4 +1,9 @@
-import type { ReportDocument } from "@/lib/reports/types";
+import {
+  reportAddressLine,
+  reportContactLine,
+  reportTaxLine,
+} from "@/lib/reports/company-header";
+import type { ReportCompany, ReportDocument } from "@/lib/reports/types";
 
 const PRINT_CSS = `@media print {
   @page { size: A4; margin: 14mm; }
@@ -8,22 +13,69 @@ const PRINT_CSS = `@media print {
 
 /** Printable A4 report sheet rendered from a ReportDocument. */
 export function ReportSheet({ doc }: { doc: ReportDocument }) {
+  const company: ReportCompany = doc.company ?? {
+    name: doc.meta[0] ?? "Parlour POS",
+    tagline: "",
+    address: "",
+    city: "",
+    phone: "",
+    email: "",
+    website: "",
+    taxLabel: "",
+    taxId: "",
+    registrationNo: "",
+    logoDataUrl: "",
+  };
+  const addressLine = reportAddressLine(company);
+  const contactLine = reportContactLine(company);
+  const taxLine = reportTaxLine(company);
+  const metaLines = doc.company
+    ? doc.meta.filter((line) => line !== company.name)
+    : doc.meta.slice(1);
+
   return (
     <article className="report-sheet mx-auto w-full max-w-5xl rounded-xl border bg-white p-5 text-sm text-slate-900 shadow-sm sm:p-8 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none">
       <style>{PRINT_CSS}</style>
 
-      <header className="mb-6 flex flex-col justify-between gap-3 border-b-2 border-slate-900 pb-3 sm:flex-row sm:items-end">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-widest text-slate-500">
-            {doc.meta[0] ?? "Parlour POS"}
-          </p>
-          <h2 className="mt-1 text-xl font-bold tracking-tight sm:text-2xl">{doc.title}</h2>
-          {doc.subtitle && <p className="mt-1 text-xs leading-relaxed text-slate-600">{doc.subtitle}</p>}
+      <header className="mb-6 border-b-2 border-slate-900 pb-4">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+          <div className="flex min-w-0 items-start gap-3">
+            {company.logoDataUrl ? (
+              <span
+                role="img"
+                aria-label={`${company.name} logo`}
+                className="h-14 w-14 shrink-0 rounded-lg border bg-white bg-contain bg-center bg-no-repeat [-webkit-print-color-adjust:exact] [print-color-adjust:exact]"
+                style={{ backgroundImage: `url("${company.logoDataUrl}")` }}
+              />
+            ) : null}
+            <div className="min-w-0">
+              <p className="text-lg font-bold leading-tight tracking-tight text-slate-900 sm:text-xl">
+                {company.name}
+              </p>
+              {company.tagline ? (
+                <p className="mt-0.5 text-xs text-slate-600">{company.tagline}</p>
+              ) : null}
+              {addressLine || contactLine || taxLine ? (
+                <div className="mt-1 space-y-0.5 text-[11px] leading-relaxed text-slate-600">
+                  {addressLine ? <p>{addressLine}</p> : null}
+                  {contactLine ? <p>{contactLine}</p> : null}
+                  {taxLine ? <p className="font-medium text-slate-700">{taxLine}</p> : null}
+                </div>
+              ) : null}
+            </div>
+          </div>
+          <div className="shrink-0 text-left text-[11px] leading-relaxed text-slate-500 sm:text-right">
+            {metaLines.map((line, i) => (
+              <p key={i}>{line}</p>
+            ))}
+          </div>
         </div>
-        <div className="shrink-0 text-left text-[11px] leading-relaxed text-slate-500 sm:text-right">
-          {doc.meta.slice(1).map((line, i) => (
-            <p key={i}>{line}</p>
-          ))}
+
+        <div className="mt-4 border-t border-slate-200 pt-3">
+          <h2 className="text-xl font-bold tracking-tight sm:text-2xl">{doc.title}</h2>
+          {doc.subtitle && (
+            <p className="mt-1 text-xs leading-relaxed text-slate-600">{doc.subtitle}</p>
+          )}
         </div>
       </header>
 
@@ -61,7 +113,9 @@ export function ReportSheet({ doc }: { doc: ReportDocument }) {
                     }
                   >
                     <span className={row.indent ? "pl-4 text-slate-700" : ""}>{row.label}</span>
-                    <span className="shrink-0 font-mono text-xs tabular-nums sm:text-sm">{row.value}</span>
+                    <span className="shrink-0 font-mono text-xs tabular-nums sm:text-sm">
+                      {row.value}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -91,7 +145,10 @@ export function ReportSheet({ doc }: { doc: ReportDocument }) {
                 <tbody>
                   {block.rows.length === 0 ? (
                     <tr>
-                      <td colSpan={block.columns.length} className="px-2 py-6 text-center text-slate-500">
+                      <td
+                        colSpan={block.columns.length}
+                        className="px-2 py-6 text-center text-slate-500"
+                      >
                         {block.emptyText ?? "No data."}
                       </td>
                     </tr>
@@ -141,7 +198,7 @@ export function ReportSheet({ doc }: { doc: ReportDocument }) {
       </div>
 
       <footer className="mt-6 flex items-center justify-between border-t border-slate-200 pt-2 text-[10px] text-slate-400">
-        <span>Parlour POS · Local offline accounting</span>
+        <span>{company.name} · Local offline accounting</span>
         <span>Amounts in NPR (Rs.)</span>
       </footer>
     </article>

@@ -1,5 +1,8 @@
 // CSV export for a ReportDocument. Starts with a UTF-8 BOM so Excel opens NPR text cleanly.
+// The company letterhead (address, tax ID, contact details) is written as header rows
+// before the report title so the sheet matches the on-screen report and PDF.
 
+import { reportAddressLine } from "@/lib/reports/company-header";
 import type { ReportDocument } from "@/lib/reports/types";
 
 function escapeCell(value: string): string {
@@ -14,9 +17,28 @@ function row(cells: string[]): string {
 
 export function documentToCsv(doc: ReportDocument): string {
   const rows: string[][] = [];
+
+  if (doc.company) {
+    const company = doc.company;
+    rows.push([company.name]);
+    if (company.tagline) rows.push([company.tagline]);
+    const addressLine = reportAddressLine(company);
+    if (addressLine) rows.push([`Address: ${addressLine}`]);
+    if (company.phone) rows.push([`Phone: ${company.phone}`]);
+    if (company.email) rows.push([`Email: ${company.email}`]);
+    if (company.website) rows.push([`Website: ${company.website}`]);
+    if (company.taxId) rows.push([`${company.taxLabel}: ${company.taxId}`]);
+    if (company.registrationNo) rows.push([`Registration No.: ${company.registrationNo}`]);
+    if (company.logoDataUrl) rows.push(["Logo: uploaded"]);
+    rows.push([]);
+  }
+
   rows.push([doc.title]);
   if (doc.subtitle) rows.push([doc.subtitle]);
-  for (const line of doc.meta) rows.push([line]);
+  for (const line of doc.meta) {
+    if (doc.company && line === doc.company.name) continue;
+    rows.push([line]);
+  }
   rows.push([]);
 
   for (const block of doc.blocks) {
