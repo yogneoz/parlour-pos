@@ -11,6 +11,7 @@ import {
   addSingleBsYear,
   applyBsCalendarDrafts,
   checkOnlineCalendarUpdate,
+  editBsCalendarYear,
   parseDraftPayload,
   previewImportedCalendar,
   type BsCalendarActionState,
@@ -43,6 +44,29 @@ export async function addBsYearAction(
   await refreshBsCalendarCache();
   revalidatePath("/settings/bs-calendar");
   redirect(`/settings/bs-calendar?added=${addedYear}`);
+}
+
+export async function editBsYearAction(
+  _prev: BsCalendarActionState,
+  formData: FormData,
+): Promise<BsCalendarActionState> {
+  const user = await requireAdmin();
+  let editedYear = 0;
+  try {
+    const draft = {
+      year: textField(formData, "yearBs"),
+      startAd: textField(formData, "startAd"),
+      months: monthInputs(formData),
+    };
+    editedYear = await prisma.$transaction((tx) =>
+      editBsCalendarYear(tx, { draft, userId: user.id }),
+    );
+  } catch (err) {
+    return { error: friendlyError(err, "Could not save the BS year changes.") };
+  }
+  await refreshBsCalendarCache();
+  revalidatePath("/settings/bs-calendar");
+  redirect(`/settings/bs-calendar?edited=${editedYear}`);
 }
 
 export async function checkCalendarUpdateAction(): Promise<BsCalendarActionState> {

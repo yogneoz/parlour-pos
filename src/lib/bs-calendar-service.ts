@@ -189,6 +189,75 @@ export async function addSingleBsYear(
   return result.addedYears[0];
 }
 
+/**
+ * Edit an existing BS year (bundled or admin-added). The calendar must stay continuous:
+ * Baisakh 1 follows the day after the previous year ends, and when a later year exists
+ * the month days must keep that later year's start date unchanged. Saves an override row
+ * in the database (source "edited") and an audit row with the old values.
+ */
+export async function editBsCalendarYear(
+  tx: Tx,
+  input: { draft: unknown; userId: string },
+): Promise<number> {
+  const draft = normalizeDraft(input.draft);
+  const snap = getBsCalendarSnapshot();
+  const current = snap.byYear.get(draft.year);
+  if (!current) throw new Error(`BS ${draft.year} is not in the BS calendar.`);
+  const index = snap.years.findIndex((y) => y.year === draft.year);
+  const prev = index > 0 ? snap.years[index - 1] : null;
+  const next = index < snap.years.length - 1 ? snap.years[index + 1] : null;
+  const total = totalDaysOf(draft.months);
+
+  if (prev) {
+    const expectedStart = isoFromStoredAd(
+      new Date(prev.startAd.getTime() + prev.totalDays * BS_DAY_MS),
+    );
+    if (draft.startAd !== expectedStart) {
+      throw new Error(
+        `BS ${draft.year} must start on ${expectedStart}, the day after BS ${prev.year} ends.`,
+      );
+    }
+  }
+  if (next) {
+    const neededDays = Math.round(
+      (next.startAd.getTime() - parseAdDate(draft.startAd).getTime()) / BS_DAY_MS,
+    );
+    if (total !== neededDays) {
+      throw new Error(
+        `BS ${draft.year} has later years in the calendar. Its month days must add up to ${neededDays} so BS ${next.year} keeps its start date (${formatAdDate(next.startAd)}).`,
+      );
+    }
+  }
+
+  const startAdDate = parseAdDate(draft.startAd);
+  const monthsJson = JSON.stringify(draft.months);
+  const existing = await tx.bsCalendarYear.findUnique({ where: { yearBs: draft.year } });
+  if (existing) {
+    await tx.bsCalendarYear.update({
+      where: { yearBs: draft.year },
+      data: { startAdDate, monthsJson, source: "edited" },
+    });
+  } else {
+    await tx.bsCalendarYear.create({
+      data: {
+        yearBs: draft.year,
+        startAdDate,
+        monthsJson,
+        source: "edited",
+        createdById: input.userId,
+      },
+    });
+  }
+  await audit(tx, {
+    userId: input.userId,
+    action: "BS_CALENDAR_YEAR_EDIT",
+    entity: "BsCalendarYear",
+    entityId: String(draft.year),
+    details: `BS ${draft.year} edited: Baisakh 1 ${draft.startAd}, ${total} days [${draft.months.join(", ")}] (was ${current.totalDays} days [${current.months.join(", ")}], start ${isoFromStoredAd(current.startAd)}, source ${current.source})`,
+  });
+  return draft.year;
+}
+
 // ---------------------------------------------------------------------------
 // File import (CSV or JSON)
 // ---------------------------------------------------------------------------

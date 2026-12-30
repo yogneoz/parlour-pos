@@ -744,10 +744,16 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   restore refreshes it. Admin screen `/settings/bs-calendar`: status card, add next BS year
   form with live preview, CSV/JSON file import with preview and Apply, optional "Check for
   update" button that reads `data/bs-calendar.json` (fixed GitHub raw URL, offline-safe
-  message) and the year table. Each saved year writes a `BS_CALENDAR_YEAR_ADD` audit row.
-  Seed inserts the 91 baseline years; `scripts/verify-bs-calendar.ts` (58 checks, including
-  full BS 2000-2090 parity with `nepali-date-converter`) is in `npm run check`;
-  `public/sw.js` cache is v11.
+  message) and the year table. The table shows the latest 10 years by default with a
+  "Show all N years" toggle. Every year row has an Edit button (`editBsCalendarYear`,
+  `BS_CALENDAR_YEAR_EDIT` audit): month day counts and start date can be corrected for
+  added years and bundled years (bundled edits save an override row with source "edited").
+  The calendar must stay continuous: Baisakh 1 follows the day after the previous year
+  ends, and when a later year exists the month days must keep that later year's start date
+  unchanged (only the last year can change its 365/366 length). Each saved year writes a
+  `BS_CALENDAR_YEAR_ADD` audit row. Seed inserts the 91 baseline years;
+  `scripts/verify-bs-calendar.ts` (73 checks, including full BS 2000-2090 parity with
+  `nepali-date-converter`) is in `npm run check`; `public/sw.js` cache is v12.
 
 ## 15. Change Log
 
@@ -944,3 +950,11 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   and the BS year table; quick link on Settings and a sidebar link. Added
   `data/bs-calendar.json` update feed and `scripts/verify-bs-calendar.ts` (58 checks) to
   `npm run check`; bumped `public/sw.js` cache to v11; docs updated.
+- BS calendar edit and limited list: the BS calendar year table shows the latest 10 years
+  with a "Show all N years" toggle. Each row has an Edit button: `editBsCalendarYear()` in
+  `bs-calendar-service.ts` validates continuity (start = day after previous year ends; month
+  days sum = later year start minus start; last year can change 365/366), saves the row with
+  source "edited" (creating an override row for bundled years), and writes
+  `BS_CALENDAR_YEAR_EDIT` with the old values. New `editBsYearAction`, Edit form in
+  `bs-calendar-panels.tsx`, `?edited=` banner, edit checks in `verify-bs-calendar.ts`
+  (73 checks); bumped `public/sw.js` cache to v12; docs updated.

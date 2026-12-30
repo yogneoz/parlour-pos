@@ -165,5 +165,7 @@ tills, vouchers and audit history.
   2090 are bundled and seeded into the `BsCalendarYear` table; **Settings → BS Calendar** lets
   an admin add the next BS year by hand with a live preview, import a CSV or JSON file, or run
   an optional online check of `data/bs-calendar.json` from the project's GitHub page and apply
-  it after a preview; dates outside the calendar show a clear message that names the screen
-  instead of failing silently)
+  it after a preview; the year table shows the latest 10 years (Show all to see the rest) and
+  each year has an Edit button to correct its month days or start date, including bundled
+  years, with a check that the calendar stays continuous; dates outside the calendar show a
+  clear message that names the screen instead of failing silently)
