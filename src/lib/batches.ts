@@ -3,11 +3,13 @@
 // earliest expiry first, batches with no expiry last.
 
 import type { Tx } from "@/lib/accounting/post";
+import { optionalDualDate } from "@/lib/dates";
 
 export type BatchRow = {
   id: string;
   batchNo: string;
   expiryDate: Date | null;
+  expiryBsDate: string | null;
   qtyMilli: number;
   remainingQtyMilli: number;
   createdAt: Date;
@@ -25,8 +27,8 @@ export async function createBatch(
   },
 ): Promise<BatchRow | null> {
   const batchNo = (input.batchNo ?? "").trim();
-  const expiryDate = input.expiryDate ?? null;
-  if (!batchNo && !expiryDate) return null;
+  const expiry = optionalDualDate(input.expiryDate ?? null, "Expiry date");
+  if (!batchNo && !expiry.adDate) return null;
   if (!Number.isInteger(input.qtyMilli) || input.qtyMilli <= 0) {
     throw new Error("Batch quantity must be greater than zero.");
   }
@@ -35,7 +37,8 @@ export async function createBatch(
     data: {
       itemId: input.itemId,
       batchNo,
-      expiryDate,
+      expiryDate: expiry.adDate,
+      expiryBsDate: expiry.bsDate,
       qtyMilli: input.qtyMilli,
       remainingQtyMilli: input.qtyMilli,
       note: input.note || null,
@@ -45,6 +48,7 @@ export async function createBatch(
       id: true,
       batchNo: true,
       expiryDate: true,
+      expiryBsDate: true,
       qtyMilli: true,
       remainingQtyMilli: true,
       createdAt: true,

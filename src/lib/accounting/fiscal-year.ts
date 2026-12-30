@@ -3,7 +3,7 @@
 // income, COGS and expense balances to Retained Earnings (3100) at the year end.
 
 import { CODES } from "@/lib/coa";
-import { formatBsReadable, fiscalYearRange, nepalToday } from "@/lib/dates";
+import { formatBsReadable, fiscalYearRange, nepalToday, requireDualDate } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
 import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/post";
 import type { VoucherLineInput } from "@/lib/accounting/voucher";
@@ -79,11 +79,17 @@ export async function closeFiscalYear(
     });
   }
 
+  const closedAt = new Date();
+  const closedDual = requireDualDate(closedAt, "Close date");
   const close = await tx.fiscalYearClose.create({
     data: {
       fiscalYear: fy,
       fromAd: range.startAd,
       toAd: range.endAd,
+      fromBs: range.startBs,
+      toBs: range.endBs,
+      closedAt,
+      closedBsDate: closedDual.bsDate,
       closedById: input.userId,
       closingVoucherId: voucher?.id ?? null,
       netProfitPaisa,

@@ -2,7 +2,7 @@
 // Every function runs inside the caller's Prisma transaction.
 
 import { CODES } from "@/lib/coa";
-import { dualDate, nepalToday, parseAdDate } from "@/lib/dates";
+import { dualDate, nepalToday, optionalDualDate, parseAdDate } from "@/lib/dates";
 import { MAX_PAISA, formatNPR } from "@/lib/money";
 import { formatQtyFromMilli } from "@/lib/quantity";
 import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/post";
@@ -81,6 +81,7 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
     lineTotalPaisa: number;
     batchNo: string | null;
     expiryDate: Date | null;
+    expiryBsDate: string | null;
   }> = [];
   let totalPaisa = 0;
 
@@ -109,13 +110,15 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
     } else if (line.expiryDate && String(line.expiryDate).trim()) {
       expiryDate = parseAdDate(String(line.expiryDate).trim());
     }
+    const expiry = optionalDualDate(expiryDate, `${item.name} expiry date`);
     prepared.push({
       item,
       qtyMilli: line.qtyMilli,
       unitCostPaisa: line.unitCostPaisa,
       lineTotalPaisa,
       batchNo,
-      expiryDate,
+      expiryDate: expiry.adDate,
+      expiryBsDate: expiry.bsDate,
     });
     totalPaisa += lineTotalPaisa;
   }
@@ -212,6 +215,7 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
           lineTotalPaisa: p.lineTotalPaisa,
           batchNo: p.batchNo,
           expiryDate: p.expiryDate,
+          expiryBsDate: p.expiryBsDate,
         })),
       },
     },

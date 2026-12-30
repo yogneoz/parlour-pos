@@ -200,6 +200,8 @@ scripts/verify-features.ts  checks for credit due dates, categories in MIS, QR f
 scripts/verify-payroll.ts  checks for staff salary basis and revisions, payroll posting/reversal, advances, commission per staff, payments and Payroll Register report (rolled back)
 scripts/verify-academy.ts  checks for courses, batches, student profiles, admissions, fee receipts, advances, waivers, refunds, reversal guards and Academy Fees report (rolled back)
 scripts/verify-bs-calendar.ts  checks for BS calendar seed, full BS 2000-2090 parity with the package, out-of-range messages, add/import/online parsing and audit (test years removed at the end)
+scripts/verify-dual-date.ts  checks for the dual-date write guards, BS snapshot gaps, write paths for expiry / year-end close / VAT filing / price history, and the backfill (rolled back)
+scripts/backfill-dual-dates.ts  fills missing BS snapshots on old rows after migration (`npm run db:backfill-dates`)
 ```
 
 ## 6. NFRS / NAS Chart of Accounts (seed)
@@ -754,6 +756,23 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   `BS_CALENDAR_YEAR_ADD` audit row. Seed inserts the 91 baseline years;
   `scripts/verify-bs-calendar.ts` (73 checks, including full BS 2000-2090 parity with
   `nepali-date-converter`) is in `npm run check`; `public/sw.js` cache is v12.
+- [x] **Dual-date snapshots for remaining business dates** (done)
+  Migration `dual_date_snapshots` adds BS snapshot columns for the last business dates that
+  had AD only: `PurchaseLine.expiryBsDate`, `ItemBatch.expiryBsDate`,
+  `FiscalYearClose.fromBs/toBs/closedBsDate`, `VatReturn.filedOnBsDate` and
+  `ItemPriceHistory.changedBsDate`. `src/lib/dates.ts` adds the server write guards
+  `requireDualDate` (required date -> stored AD date, BS date, fiscal year) and
+  `optionalDualDate` (optional date -> AD / BS pair, both null when empty), plus
+  `isDualDatePairValid` for checks; dates outside the BS calendar are rejected. All write
+  paths use the guards: purchase lines and batches (`batches.ts`, `purchases-service.ts`),
+  fiscal year close (`fiscal-year.ts`), VAT filing (`vat-return-service.ts`) and item price
+  history (new `item-price-history.ts`). Screens show both dates from the stored snapshot:
+  Expiry & Batches, Year-end Close (period BS range and BS close date), VAT Returns (filed
+  date) and item price history. `npm run db:backfill-dates` (`scripts/backfill-dual-dates.ts`
+  + `src/lib/dual-date-backfill.ts`) fills snapshots on existing rows from the BS calendar
+  and is safe to run again. `scripts/verify-dual-date.ts` (48 checks) covers the guards,
+  schema/gap scans, write paths and backfill, and is in `npm run check`; `public/sw.js`
+  cache is v13.
 
 ## 15. Change Log
 
@@ -958,3 +977,13 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   `BS_CALENDAR_YEAR_EDIT` with the old values. New `editBsYearAction`, Edit form in
   `bs-calendar-panels.tsx`, `?edited=` banner, edit checks in `verify-bs-calendar.ts`
   (73 checks); bumped `public/sw.js` cache to v12; docs updated.
+- Dual-date snapshots: migration `dual_date_snapshots` adds BS snapshot columns for
+  purchase line and batch expiry, fiscal year close range/close date, VAT filing date and
+  item price history; `dates.ts` adds `requireDualDate`, `optionalDualDate` and
+  `isDualDatePairValid` write guards used by `batches.ts`, `purchases-service.ts`,
+  `fiscal-year.ts`, `vat-return-service.ts` and new `item-price-history.ts`. Added
+  `src/lib/dual-date-backfill.ts`, `scripts/backfill-dual-dates.ts` and
+  `npm run db:backfill-dates`; screens show both dates from stored snapshots (expiry page,
+  year-end close table, VAT filed date, price history table). Added
+  `scripts/verify-dual-date.ts` (48 checks) to `npm run check`; bumped cache to v13; docs
+  updated.

@@ -159,7 +159,7 @@ export default async function ExpiryPage() {
                           <>
                             {formatAdReadable(b.expiryDate)}
                             <span className="block text-[11px] text-muted-foreground">
-                              {formatBsReadable(adToBs(b.expiryDate))} BS
+                              {formatBsReadable(b.expiryBsDate || adToBs(b.expiryDate))} BS
                               {daysLeft !== null &&
                                 (daysLeft < 0
                                   ? ` · ${Math.abs(daysLeft)} day(s) overdue`

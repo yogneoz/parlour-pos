@@ -235,7 +235,7 @@ export default async function VatReturnsPage({
                   <span>
                     Filed date:{" "}
                     {savedReturn.filedOnAd
-                      ? `${formatAdReadable(savedReturn.filedOnAd)} (${formatBsReadable(adToBs(savedReturn.filedOnAd))} BS)`
+                      ? `${formatAdReadable(savedReturn.filedOnAd)} (${formatBsReadable(savedReturn.filedOnBsDate || adToBs(savedReturn.filedOnAd))} BS)`
                       : "—"}
                   </span>
                   <span>Acknowledgement no.: {savedReturn.acknowledgementNo || "—"}</span>
