@@ -2,6 +2,7 @@
 
 import { PrismaClient } from "@prisma/client";
 import { COA_SEED } from "../src/lib/coa";
+import { BS_CALENDAR_SEED } from "../src/lib/bs-calendar-seed";
 import { hashPin, isValidPin } from "../src/lib/auth/password";
 
 const prisma = new PrismaClient();
@@ -108,6 +109,24 @@ async function main() {
     });
   }
   console.log(`Chart of Accounts: ${idByCode.size} accounts ready.`);
+
+  // ---- BS calendar baseline (BS 2000-2090) ----
+  // Later years added from Settings -> BS Calendar are kept; only missing baseline rows are inserted.
+  const existingCalendarYears = new Set(
+    (await prisma.bsCalendarYear.findMany({ select: { yearBs: true } })).map((r) => r.yearBs),
+  );
+  const missingCalendarYears = BS_CALENDAR_SEED.filter((y) => !existingCalendarYears.has(y.year));
+  if (missingCalendarYears.length > 0) {
+    await prisma.bsCalendarYear.createMany({
+      data: missingCalendarYears.map((y) => ({
+        yearBs: y.year,
+        startAdDate: new Date(`${y.startAd}T12:00:00.000Z`),
+        monthsJson: JSON.stringify(y.months),
+        source: "seed",
+      })),
+    });
+  }
+  console.log(`BS calendar: ${await prisma.bsCalendarYear.count()} years ready.`);
 
   // ---- Opening seed audit ----
   await prisma.auditLog.create({

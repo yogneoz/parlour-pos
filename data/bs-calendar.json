@@ -1,0 +1,4 @@
+{
+  "note": "Published BS calendar years for Parlour POS. Add each new BS year here after its month lengths are checked against the published patro. Format: year, startAd (Baisakh 1 AD, YYYY-MM-DD), months (12 day counts from Baisakh to Chaitra; must add up to 365 or 366). The app only shows a preview on Check for update; an admin must click Apply to save.",
+  "years": []
+}

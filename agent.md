@@ -23,7 +23,7 @@ parlour and retail shop in Nepal.
 | Framework | Next.js 16 (App Router, TypeScript, Turbopack) |
 | UI | Tailwind CSS v4, shadcn/ui style components (`src/components/ui`), lucide-react |
 | DB | SQLite via Prisma 6 (`prisma/parlour.db`), WAL mode |
-| Dates | `nepali-date-converter` wrapped by `src/lib/dates.ts` |
+| Dates | Own BS calendar engine (`src/lib/dates.ts` + `src/lib/bs-calendar.ts`): bundled BS 2000-2090 baseline seeded to `BsCalendarYear`; later years added from Settings → BS Calendar. `nepali-date-converter` stays only for the checks in `scripts/verify-bs-calendar.ts` |
 | Auth | Local username + PIN, optional password (bcrypt), passkey (WebAuthn ES256), HMAC-signed httpOnly session cookie |
 | PWA | `public/manifest.json`, `public/sw.js`, local icons |
 
@@ -41,7 +41,9 @@ parlour and retail shop in Nepal.
    reversal voucher or credit/debit note with user id and timestamp. Every write is
    recorded in `AuditLog`.
 5. **No external network at runtime.** No Google Fonts, no CDN scripts, no telemetry.
-   Fonts are the local system stack.
+   Fonts are the local system stack. Only exception: the optional admin-triggered
+   "Check for update" on Settings → BS Calendar reads one JSON data file from a fixed URL
+   and saves nothing until the admin clicks Apply.
 6. **Till gate.** No POS sale is allowed unless a TillSession is `OPEN` (Phase 2/3).
 7. **Server-side auth.** `src/proxy.ts` is only an optimistic guard. Every page, server
    action and route handler calls `requireUser()` / `requireAdmin()`.
@@ -53,7 +55,7 @@ parlour and retail shop in Nepal.
 ```bash
 npm install                 # install dependencies
 npm run db:migrate          # prisma migrate dev (creates prisma/parlour.db with WAL)
-npm run db:seed             # company profile, users, NFRS Chart of Accounts
+npm run db:seed             # company profile, users, NFRS Chart of Accounts, BS calendar baseline
 npm run db:generate         # prisma generate
 npm run dev                 # dev server on http://0.0.0.0:3000
 npm run build               # production build
@@ -81,6 +83,10 @@ prisma/schema.prisma        data model (SQLite)
 prisma/seed.ts              idempotent seed: company, users, COA
 src/lib/db.ts               Prisma singleton; ensures WAL + busy_timeout
 src/lib/dates.ts            AD <-> BS, fiscal year, formatting
+src/lib/bs-calendar.ts       BS calendar engine: month lengths, AD <-> BS, runtime cache
+src/lib/bs-calendar-seed.ts  bundled BS 2000-2090 month day counts + Baisakh 1 AD starts
+src/lib/bs-calendar-server.ts  loads BsCalendarYear rows into the cache at request time
+src/lib/bs-calendar-service.ts  validate/save BS years, CSV/JSON import, online check, audit
 src/lib/money.ts            paisa parse/format (string math, no floats)
 src/lib/coa.ts              NFRS/NAS Chart of Accounts seed data + type/class rules
 src/lib/accounting/voucher.ts  balance invariant helper
@@ -161,6 +167,7 @@ src/app/(app)/settings/     Settings & Backup page (admin): shop profile (incl. 
 src/app/(app)/settings/audit/  Audit log viewer (admin, latest 200 entries, search)
 src/app/(app)/settings/setup/   Opening balances and CSV import (admin)
 src/app/(app)/settings/year-end/  Year-end close and fiscal year lock (admin)
+src/app/(app)/settings/bs-calendar/  BS Calendar admin screen: add year, file import, optional online check, year list
 src/app/(app)/returns/      Sales and purchase returns lists and entry forms
 src/app/(app)/wallet/       Customer wallet top-ups and balances
 src/app/(app)/masters/staff/  Staff master with commission rate
@@ -168,6 +175,7 @@ src/app/(app)/appointments/ Appointment day view and booking
 src/app/(app)/inventory/stocktake/  Physical stocktake
 src/app/(app)/inventory/expiry/     Batches nearing expiry and write-off
 src/components/idle-lock.tsx  Idle lock overlay after 15 minutes without activity
+data/bs-calendar.json       published BS calendar update feed read by the optional online check
 LAN_HTTPS.md                LAN HTTPS setup guide for PWA install on phones
 scripts/https-proxy.mjs     dependency-free Node HTTPS reverse proxy for the LAN
 src/app/api/backups/        GET /api/backups/[name] backup download (admin)
@@ -191,6 +199,7 @@ scripts/verify-consumables.ts  checks for base-unit consumables, service links, 
 scripts/verify-features.ts  checks for credit due dates, categories in MIS, QR fees/settlements, VAT returns, password hashing, passkey verification (rolled back)
 scripts/verify-payroll.ts  checks for staff salary basis and revisions, payroll posting/reversal, advances, commission per staff, payments and Payroll Register report (rolled back)
 scripts/verify-academy.ts  checks for courses, batches, student profiles, admissions, fee receipts, advances, waivers, refunds, reversal guards and Academy Fees report (rolled back)
+scripts/verify-bs-calendar.ts  checks for BS calendar seed, full BS 2000-2090 parity with the package, out-of-range messages, add/import/online parsing and audit (test years removed at the end)
 ```
 
 ## 6. NFRS / NAS Chart of Accounts (seed)
@@ -726,6 +735,19 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   has new Payroll and Academy groups; `clearPracticeData` removes the new tables;
   `scripts/verify-payroll.ts` (41 checks) and `scripts/verify-academy.ts` (39 checks) are in
   `npm run check`; report registry count is now 13; `public/sw.js` cache is v10.
+- [x] **BS calendar beyond 2090** (done)
+  Migration `bs_calendar` adds `BsCalendarYear` (year, Baisakh 1 AD, 12 month day counts,
+  source). `src/lib/bs-calendar.ts` converts AD <-> BS from the bundled baseline (BS
+  2000-2090, `bs-calendar-seed.ts`) merged with database rows; `dates.ts` uses it instead
+  of the npm package, and dates outside the calendar fail with a clear message that names
+  Settings → BS Calendar. `getCurrentUser` loads the cache once per process; backup
+  restore refreshes it. Admin screen `/settings/bs-calendar`: status card, add next BS year
+  form with live preview, CSV/JSON file import with preview and Apply, optional "Check for
+  update" button that reads `data/bs-calendar.json` (fixed GitHub raw URL, offline-safe
+  message) and the year table. Each saved year writes a `BS_CALENDAR_YEAR_ADD` audit row.
+  Seed inserts the 91 baseline years; `scripts/verify-bs-calendar.ts` (58 checks, including
+  full BS 2000-2090 parity with `nepali-date-converter`) is in `npm run check`;
+  `public/sw.js` cache is v11.
 
 ## 15. Change Log
 
@@ -911,3 +933,14 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   `public/sw.js` cache to v10; docs updated. Fixed three review findings before commit:
   control-account helpers negated a promise without `await` (gave NaN); payroll line creation
   now connects the `staff` relation; academy due/paid helpers ignore reversed vouchers.
+- BS calendar: migration `bs_calendar` (`BsCalendarYear`); added `src/lib/bs-calendar.ts`
+  (engine + runtime cache), `bs-calendar-seed.ts` (BS 2000-2090 baseline copied from
+  `nepali-date-converter`), `bs-calendar-server.ts` (DB loader, called from
+  `getCurrentUser` and after backup restore), `bs-calendar-service.ts` (validation, add,
+  CSV/JSON import, optional online feed fetch, audit `BS_CALENDAR_YEAR_ADD`); `dates.ts`
+  now converts from the engine (full parity with the package for every BS day 2000-2090).
+  Seed writes the 91 baseline rows. New admin screen `/settings/bs-calendar` with status,
+  add-year form with live preview, file import preview/Apply, online check preview/Apply,
+  and the BS year table; quick link on Settings and a sidebar link. Added
+  `data/bs-calendar.json` update feed and `scripts/verify-bs-calendar.ts` (58 checks) to
+  `npm run check`; bumped `public/sw.js` cache to v11; docs updated.

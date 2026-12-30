@@ -17,6 +17,7 @@ import {
   BookOpen,
   BookPlus,
   CalendarClock,
+  CalendarDays,
   ChevronDown,
   ChevronsDown,
   ChevronsUp,
@@ -147,6 +148,7 @@ const GROUPS: NavGroup[] = [
       { href: "/reports", label: "Reports", icon: FileBarChart },
       { href: "/vat-returns", label: "VAT Returns", icon: FileCheck2 },
       { href: "/settings", label: "Settings & Backup", icon: Settings },
+      { href: "/settings/bs-calendar", label: "BS Calendar", icon: CalendarDays },
     ],
   },
 ];

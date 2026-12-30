@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { friendlyError } from "@/lib/errors";
+import { refreshBsCalendarCache } from "@/lib/bs-calendar-server";
 import type { ActionState } from "@/lib/forms";
 import {
   backupPathFor,
@@ -86,6 +87,7 @@ export async function restoreBackupAction(
     if (!existsSync(filePath)) throw new Error("That backup file no longer exists.");
     const result = await restoreBackup(filePath);
     restored = result.restoredFrom;
+    await refreshBsCalendarCache();
   } catch (err) {
     return { error: friendlyError(err, "Could not restore the database.") };
   }
@@ -121,6 +123,7 @@ export async function uploadRestoreAction(
     }
     const result = await restoreBackup(savedPath);
     restored = result.restoredFrom;
+    await refreshBsCalendarCache();
   } catch (err) {
     return { error: friendlyError(err, "Could not restore the uploaded backup.") };
   }

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { existsSync, statSync } from "node:fs";
 import {
   CalendarClock,
+  CalendarDays,
   CheckCircle2,
   Database,
   FileUp,
@@ -239,6 +240,12 @@ export default async function SettingsPage({
               icon: LockKeyhole,
               title: "Year-end close & lock",
               text: "Close ended fiscal years to Retained Earnings and lock them against postings.",
+            },
+            {
+              href: "/settings/bs-calendar",
+              icon: CalendarDays,
+              title: "BS calendar",
+              text: "View BS years, add a new BS year, import a calendar file or check for updates.",
             },
             {
               href: "/masters/staff",
