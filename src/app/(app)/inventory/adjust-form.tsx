@@ -15,6 +15,7 @@ import { ADJUSTMENT_TYPES, ADJUSTMENT_TYPE_LABELS } from "@/lib/stock";
 type StockItem = {
   id: string;
   name: string;
+  sku: string | null;
   unit: string;
   kind: string;
   stockQtyMilli: number;
@@ -61,7 +62,9 @@ export function AdjustStockForm({ items, defaultItemId }: { items: StockItem[]; 
           <option value="">Choose product / consumable...</option>
           {items.map((i) => (
             <option key={i.id} value={i.id}>
-              {i.name} — stock {formatQtyFromMilli(i.stockQtyMilli)} {i.unit}
+              {i.name}
+              {i.sku ? ` · ${i.sku}` : ""} — stock {formatQtyFromMilli(i.stockQtyMilli)}{" "}
+              {i.unit}
             </option>
           ))}
         </Select>

@@ -12,7 +12,7 @@ import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/p
 import { averageCostFromValue, qtyValuePaisa } from "@/lib/accounting/inventory";
 import { applyStockMovement, stockStateOf } from "@/lib/stock-ledger";
 import type { VoucherLineInput } from "@/lib/accounting/voucher";
-import { consumeBatchesFifo } from "@/lib/batches";
+import { consumeBatchesFifo, restoreSaleBatches } from "@/lib/batches";
 
 // ---------------------------------------------------------------------------
 // Sales return
@@ -425,7 +425,7 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
     restockByItem.set(id, cur);
   }
   for (const [itemId, r] of restockByItem) {
-    await applyStockMovement(tx, {
+    const applied = await applyStockMovement(tx, {
       itemId,
       type: "SALES_RETURN",
       category: "RECEIVED",
@@ -438,6 +438,13 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
       sourceType: "SALES_RETURN",
       sourceId: salesReturn.id,
       userId,
+    });
+    await restoreSaleBatches(tx, {
+      saleId: sale.id,
+      itemId,
+      qtyMilli: r.qtyMilli,
+      stockMovementId: applied.movement.id,
+      activeReturnIds: priorReturns.map((prior) => prior.id),
     });
   }
 
@@ -669,7 +676,7 @@ export async function createPurchaseReturn(tx: Tx, input: PurchaseReturnInput) {
   });
 
   for (const [itemId, effect] of effects) {
-    await applyStockMovement(tx, {
+    const applied = await applyStockMovement(tx, {
       itemId,
       type: "PURCHASE_RETURN",
       category: "DELIVERED",
@@ -683,7 +690,11 @@ export async function createPurchaseReturn(tx: Tx, input: PurchaseReturnInput) {
       sourceId: purchaseReturn.id,
       userId,
     });
-    await consumeBatchesFifo(tx, { itemId, qtyMilli: effect.qtyMilli });
+    await consumeBatchesFifo(tx, {
+      itemId,
+      qtyMilli: effect.qtyMilli,
+      stockMovementId: applied.movement.id,
+    });
   }
 
   await audit(tx, {

@@ -177,3 +177,9 @@ tills, vouchers and audit history.
   Opening Qty, Opening Value, Received Qty, Received Value, Delivered Qty, Delivered Value,
   Damaged Qty, Closing Qty, WAC Rate and Closing Value (NPR), totals, and a tie table against
   Inventory 1200 and 1210)
+- SKU and batch/expiry tracking: done (SKUs are saved in upper case and unique without regard
+  to case; blank SKUs get automatic SRV-, PRD- or CON- codes; item CSV import and
+  `npm run db:backfill-sku` use the same rules; stock movements link to batches; purchases and
+  opening stock create linked batches; sales returns and reversals restore the original batches;
+  expiry write-off takes only the selected batch; opening stock accepts optional batch and expiry
+  details)

@@ -25,7 +25,7 @@ export default async function StocktakePage({
     prisma.item.findMany({
       where: { active: true, kind: { in: ["RETAIL_PRODUCT", "SALON_CONSUMABLE"] } },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, kind: true, unit: true, stockQtyMilli: true, avgCostPaisa: true },
+      select: { id: true, name: true, sku: true, kind: true, unit: true, stockQtyMilli: true, avgCostPaisa: true },
     }),
     prisma.stocktake.findMany({
       orderBy: { createdAt: "desc" },

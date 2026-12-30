@@ -30,6 +30,7 @@ export default async function InventoryPage({
       select: {
         id: true,
         name: true,
+        sku: true,
         kind: true,
         unit: true,
         stockQtyMilli: true,
@@ -62,6 +63,7 @@ export default async function InventoryPage({
     .map((i) => ({
       id: i.id,
       name: i.name,
+      sku: i.sku,
       unit: i.unit,
       kind: i.kind,
       stockQtyMilli: i.stockQtyMilli,

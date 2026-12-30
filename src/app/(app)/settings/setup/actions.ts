@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { friendlyError } from "@/lib/errors";
+import { parseAdDate } from "@/lib/dates";
 import { textField, type ActionState } from "@/lib/forms";
 import { parseRupeesToPaisa } from "@/lib/money";
 import { parseQtyToMilli } from "@/lib/quantity";
@@ -19,7 +20,13 @@ export async function postOpeningBalancesAction(
   try {
     const customerDues: Array<{ customerId: string; amountPaisa: number }> = [];
     const vendorPayables: Array<{ vendorId: string; amountPaisa: number }> = [];
-    const stockItems: Array<{ itemId: string; qtyMilli: number; unitCostPaisa: number }> = [];
+    const stockItems: Array<{
+      itemId: string;
+      qtyMilli: number;
+      unitCostPaisa: number;
+      batchNo: string | null;
+      expiryDate: Date | null;
+    }> = [];
 
     for (const [key, value] of formData.entries()) {
       const raw = String(value ?? "").trim();
@@ -58,7 +65,18 @@ export async function postOpeningBalancesAction(
         } catch {
           throw new Error("Enter a valid opening cost per unit.");
         }
-        stockItems.push({ itemId, qtyMilli, unitCostPaisa });
+        const batchNo = String(formData.get(`batch_${itemId}`) ?? "").trim();
+        if (batchNo.length > 60) throw new Error("Batch number must be at most 60 characters.");
+        const expiryRaw = String(formData.get(`expiry_${itemId}`) ?? "").trim();
+        let expiryDate: Date | null = null;
+        if (expiryRaw) {
+          try {
+            expiryDate = parseAdDate(expiryRaw);
+          } catch {
+            throw new Error("Expiry date must be a valid date like 2026-12-31.");
+          }
+        }
+        stockItems.push({ itemId, qtyMilli, unitCostPaisa, batchNo: batchNo || null, expiryDate });
       }
     }
 

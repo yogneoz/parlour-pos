@@ -22,15 +22,37 @@ export default async function ExpiryPage() {
   const [batches, items] = await Promise.all([
     prisma.itemBatch.findMany({
       where: { remainingQtyMilli: { gt: 0 } },
-      include: { item: { select: { name: true, unit: true, kind: true, avgCostPaisa: true, stockQtyMilli: true } } },
+      include: {
+        item: {
+          select: {
+            name: true,
+            sku: true,
+            unit: true,
+            kind: true,
+            avgCostPaisa: true,
+            stockQtyMilli: true,
+          },
+        },
+      },
       orderBy: [{ createdAt: "asc" }],
     }),
     prisma.item.findMany({
       where: { active: true, kind: { in: ["RETAIL_PRODUCT", "SALON_CONSUMABLE"] } },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, unit: true, stockQtyMilli: true },
+      select: { id: true, name: true, sku: true, unit: true, stockQtyMilli: true },
     }),
   ]);
+
+  const batchedByItem = new Map<string, number>();
+  for (const b of batches) {
+    batchedByItem.set(b.itemId, (batchedByItem.get(b.itemId) ?? 0) + b.remainingQtyMilli);
+  }
+  const addableItems = items
+    .map((it) => ({
+      ...it,
+      unbatchedQtyMilli: Math.max(0, it.stockQtyMilli - (batchedByItem.get(it.id) ?? 0)),
+    }))
+    .filter((it) => it.unbatchedQtyMilli > 0);
 
   const sorted = [...batches].sort((a, b) => {
     if (a.expiryDate && b.expiryDate) return a.expiryDate.getTime() - b.expiryDate.getTime();
@@ -71,8 +93,9 @@ export default async function ExpiryPage() {
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold tracking-tight">Expiry &amp; Batches</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            Batches and expiry dates are saved from purchase lines (or added manually). Sales and
-            stock issues consume batches first-expiry-first-out. Write off expired stock before it
+            Batches and expiry dates are saved from purchase lines, opening stock (or added
+            manually). Sales and stock issues consume batches first-expiry-first-out. Returns and
+            reversals put stock back into the original batches. Write off expired stock before it
             becomes waste.
           </p>
         </div>
@@ -120,8 +143,8 @@ export default async function ExpiryPage() {
             <Badge variant="secondary">{rows.length}</Badge>
           </div>
           <CardDescription>
-            Sorted by expiry date, earliest first. Write off removes the batch quantity from stock at
-            weighted average cost and posts an EXPIRED stock adjustment.
+            Sorted by expiry date, earliest first. Write off removes only the selected batch from
+            stock at weighted average cost and posts an EXPIRED stock adjustment.
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
@@ -149,6 +172,11 @@ export default async function ExpiryPage() {
                     <tr key={b.id} className="border-t last:border-b-0">
                       <td className="px-4 py-2 text-xs font-medium">
                         {b.item.name}
+                        {b.item.sku && (
+                          <span className="block font-mono text-[11px] font-normal text-muted-foreground">
+                            {b.item.sku}
+                          </span>
+                        )}
                         <span className="block text-[11px] font-normal text-muted-foreground">
                           In stock {formatQtyFromMilli(b.item.stockQtyMilli)} {b.item.unit}
                         </span>
@@ -210,10 +238,13 @@ export default async function ExpiryPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {items.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No stock items yet.</p>
+          {addableItems.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No unbatched stock needs a batch label right now. Add a purchase or opening stock with
+              batch details, or check the open batches above.
+            </p>
           ) : (
-            <AddBatchForm items={items} />
+            <AddBatchForm items={addableItems} />
           )}
         </CardContent>
       </Card>

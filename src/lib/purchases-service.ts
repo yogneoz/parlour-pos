@@ -13,7 +13,7 @@ import type { VoucherLineInput } from "@/lib/accounting/voucher";
 import { ADJUSTMENT_TYPE_LABELS, isAdjustmentType } from "@/lib/stock";
 import { BASE_UNIT_ERROR, isBaseUnit } from "@/lib/items";
 import { vatForTaxable } from "@/lib/tax";
-import { consumeBatchesFifo, createBatch } from "@/lib/batches";
+import { consumeBatchExact, consumeBatchesFifo, createBatch } from "@/lib/batches";
 import { creditDueDate } from "@/lib/credit";
 
 async function requireOpenTill(tx: Tx) {
@@ -225,7 +225,7 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
 
   // Update stock, book value and weighted average cost line by line through the stock ledger.
   for (const p of prepared) {
-    await applyStockMovement(tx, {
+    const applied = await applyStockMovement(tx, {
       itemId: p.item.id,
       type: "PURCHASE",
       category: "RECEIVED",
@@ -247,6 +247,7 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
         qtyMilli: p.qtyMilli,
         note: `Purchase ${voucher.voucherNo}`,
         userId,
+        stockMovementId: applied.movement.id,
       });
     }
   }
@@ -406,6 +407,8 @@ export type StockAdjustmentInput = {
   note?: string | null;
   userId: string;
   adDate?: Date;
+  /** When set, stock comes out of this batch instead of FIFO order. */
+  batchId?: string | null;
 };
 
 export async function adjustStock(tx: Tx, input: StockAdjustmentInput) {
@@ -425,6 +428,14 @@ export async function adjustStock(tx: Tx, input: StockAdjustmentInput) {
     throw new Error(
       `Not enough stock for ${item.name}. In stock: ${formatQtyFromMilli(item.stockQtyMilli)} ${item.unit}.`,
     );
+  }
+  if (input.batchId) {
+    const batch = await tx.itemBatch.findUnique({ where: { id: input.batchId } });
+    if (!batch) throw new Error("Batch not found.");
+    if (batch.itemId !== item.id) throw new Error("This batch does not belong to the chosen item.");
+    if (qtyMilli > batch.remainingQtyMilli) {
+      throw new Error("Quantity cannot be more than the remaining quantity in the selected batch.");
+    }
   }
 
   const valuePaisa = stockOutValuePaisa(stockStateOf(item), qtyMilli);
@@ -465,7 +476,7 @@ export async function adjustStock(tx: Tx, input: StockAdjustmentInput) {
     },
   });
 
-  await applyStockMovement(tx, {
+  const applied = await applyStockMovement(tx, {
     itemId: item.id,
     type: "STOCK_ADJUSTMENT",
     category: "DAMAGED",
@@ -479,7 +490,15 @@ export async function adjustStock(tx: Tx, input: StockAdjustmentInput) {
     sourceId: adjustment.id,
     userId,
   });
-  await consumeBatchesFifo(tx, { itemId: item.id, qtyMilli });
+  if (input.batchId) {
+    await consumeBatchExact(tx, {
+      batchId: input.batchId,
+      qtyMilli,
+      stockMovementId: applied.movement.id,
+    });
+  } else {
+    await consumeBatchesFifo(tx, { itemId: item.id, qtyMilli, stockMovementId: applied.movement.id });
+  }
 
   await audit(tx, {
     userId,

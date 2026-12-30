@@ -20,6 +20,7 @@ type BankOption = { id: string; name: string };
 type ItemOption = {
   id: string;
   name: string;
+  sku: string | null;
   kind: string;
   unit: string;
   purchasePricePaisa: number;
@@ -282,7 +283,8 @@ export function PurchaseForm({
                       <option value="">Choose product / consumable...</option>
                       {items.map((i) => (
                         <option key={i.id} value={i.id}>
-                          {i.name} ({i.unit})
+                          {i.name}
+                          {i.sku ? ` · ${i.sku}` : ""} ({i.unit})
                         </option>
                       ))}
                     </Select>

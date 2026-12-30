@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
+import { formatQtyFromMilli } from "@/lib/quantity";
 
 export function WriteOffBatchButton({
   batchId,
@@ -41,7 +42,14 @@ export function WriteOffBatchButton({
 export function AddBatchForm({
   items,
 }: {
-  items: Array<{ id: string; name: string; unit: string; stockQtyMilli: number }>;
+  items: Array<{
+    id: string;
+    name: string;
+    sku: string | null;
+    unit: string;
+    stockQtyMilli: number;
+    unbatchedQtyMilli: number;
+  }>;
 }) {
   const [state, formAction] = useActionState<ActionState, FormData>(addBatchAction, {});
   return (
@@ -51,7 +59,9 @@ export function AddBatchForm({
           <option value="">Choose stock item...</option>
           {items.map((it) => (
             <option key={it.id} value={it.id}>
-              {it.name} ({it.unit})
+              {it.name}
+              {it.sku ? ` · ${it.sku}` : ""} ({formatQtyFromMilli(it.unbatchedQtyMilli)} {it.unit}{" "}
+              unbatched)
             </option>
           ))}
         </Select>
@@ -73,6 +83,7 @@ export function AddBatchForm({
           </SubmitButton>
           <span className="ml-2 text-xs text-muted-foreground">
             Use this when stock is already in inventory and only the batch/expiry label is missing.
+            The quantity cannot be more than the unbatched stock.
           </span>
         </div>
       </div>
