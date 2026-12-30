@@ -3,6 +3,8 @@
 // are never written to the audit log.
 
 import { audit, type Tx } from "@/lib/accounting/post";
+import { isLogoPresetId, normalizeLogoPreset } from "@/lib/company";
+import { normalizeBillingType } from "@/lib/tax";
 import {
   hashPassword,
   hashPin,
@@ -51,42 +53,133 @@ export type ShopProfileInput = {
   phone?: string | null;
   panNo?: string | null;
   vatNo?: string | null;
+  billingType?: string | null;
   vatEnabled?: boolean;
   vatRatePercent?: number;
+  legalName?: string | null;
+  registrationNo?: string | null;
+  tagline?: string | null;
+  email?: string | null;
+  website?: string | null;
+  city?: string | null;
+  logoPreset?: string | null;
+  logoDataUrl?: string | null;
   actorId: string;
 };
 
 export async function updateShopProfile(tx: Tx, input: ShopProfileInput) {
-  const name = requiredText(input.name, "Shop name", 120);
-  const address = optionalText(input.address, "Address", 200);
+  const name = requiredText(input.name, "Company name", 120);
+  const address = optionalText(input.address, "Registered office address", 200);
   const phone = optionalText(input.phone, "Phone", 30);
-  const panNo = optionalText(input.panNo, "PAN No.", 30);
-  const vatNo = optionalText(input.vatNo, "VAT No.", 30);
-
   const existing = await tx.companyProfile.findUnique({ where: { id: 1 } });
-  const vatEnabled = input.vatEnabled ?? existing?.vatEnabled ?? false;
+
+  if (
+    input.billingType !== undefined &&
+    input.billingType !== null &&
+    input.billingType !== "PAN" &&
+    input.billingType !== "VAT"
+  ) {
+    throw new Error("Billing type must be PAN or VAT.");
+  }
+  const billingType = normalizeBillingType(
+    input.billingType ??
+      (input.vatEnabled !== undefined ? (input.vatEnabled ? "VAT" : "PAN") : existing?.billingType),
+  );
+  const panNo = optionalText(input.panNo !== undefined ? input.panNo : existing?.panNo, "PAN No.", 30);
+  const vatNo = optionalText(input.vatNo !== undefined ? input.vatNo : existing?.vatNo, "VAT No.", 30);
+  if (billingType === "PAN" && !panNo) {
+    throw new Error("PAN Tax ID Number is required when billing type is PAN.");
+  }
+  if (billingType === "VAT" && !vatNo) {
+    throw new Error("VAT Tax ID Number is required when billing type is VAT.");
+  }
+
   const rawRate = input.vatRatePercent ?? existing?.vatRatePercent ?? 13;
   if (!Number.isInteger(rawRate) || rawRate < 0 || rawRate > 100) {
     throw new Error("VAT rate must be a whole number between 1 and 100.");
   }
-  if (vatEnabled) {
-    if (!vatNo) throw new Error("VAT No. is required when VAT billing is on.");
-    if (rawRate < 1 || rawRate > 100) {
-      throw new Error("VAT rate must be a whole number between 1 and 100.");
-    }
+  if (billingType === "VAT" && (rawRate < 1 || rawRate > 100)) {
+    throw new Error("VAT rate must be a whole number between 1 and 100.");
   }
 
+  const legalName = optionalText(
+    input.legalName !== undefined ? input.legalName : existing?.legalName,
+    "Legal entity name",
+    160,
+  );
+  const registrationNo = optionalText(
+    input.registrationNo !== undefined ? input.registrationNo : existing?.registrationNo,
+    "Registration number",
+    60,
+  );
+  const tagline = optionalText(
+    input.tagline !== undefined ? input.tagline : existing?.tagline,
+    "Tagline",
+    120,
+  );
+  const email = optionalText(input.email !== undefined ? input.email : existing?.email, "Email", 120);
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error("Enter a valid email address.");
+  }
+  const website = optionalText(
+    input.website !== undefined ? input.website : existing?.website,
+    "Website",
+    160,
+  );
+  const city = optionalText(
+    input.city !== undefined ? input.city : existing?.city,
+    "City / municipality",
+    80,
+  );
+  const rawPreset =
+    input.logoPreset !== undefined ? (input.logoPreset ?? "") : (existing?.logoPreset ?? "PARLOUR");
+  if (rawPreset && !isLogoPresetId(rawPreset)) throw new Error("Choose a valid logo preset.");
+  const logoPreset = normalizeLogoPreset(rawPreset);
+  const logoDataUrl =
+    optionalText(
+      input.logoDataUrl !== undefined ? input.logoDataUrl : existing?.logoDataUrl,
+      "Logo image",
+      500_000,
+    ) ?? "";
+  if (
+    logoDataUrl &&
+    !/^data:image\/(png|jpeg|jpg);base64,[A-Za-z0-9+/=]+$/.test(logoDataUrl)
+  ) {
+    throw new Error("Logo must be a PNG or JPG image.");
+  }
+
+  const vatEnabled = billingType === "VAT";
+  const fields = {
+    name,
+    address,
+    phone,
+    panNo,
+    vatNo,
+    billingType,
+    vatEnabled,
+    vatRatePercent: rawRate,
+    legalName,
+    registrationNo,
+    tagline,
+    email,
+    website,
+    city,
+    logoPreset,
+    logoDataUrl,
+  };
   const profile = await tx.companyProfile.upsert({
     where: { id: 1 },
-    update: { name, address, phone, panNo, vatNo, vatEnabled, vatRatePercent: rawRate },
-    create: { id: 1, name, address, phone, panNo, vatNo, vatEnabled, vatRatePercent: rawRate },
+    update: fields,
+    create: { id: 1, ...fields },
   });
   await audit(tx, {
     userId: input.actorId,
     action: "COMPANY_UPDATE",
     entity: "CompanyProfile",
     entityId: "1",
-    details: `Shop profile updated: ${name}${vatEnabled ? `, VAT billing on at ${rawRate}%` : ", VAT billing off"}`,
+    details: `Company profile updated: ${name}, ${billingType} billing${
+      billingType === "VAT" ? ` at ${rawRate}%` : " (no VAT)"
+    }`,
   });
   return profile;
 }

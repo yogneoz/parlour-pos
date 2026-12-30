@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatDualDate, nepalToday } from "@/lib/dates";
 import { isExpiredOn } from "@/lib/expiry";
+import { vatSettingsFromCompany } from "@/lib/tax";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type {
@@ -94,7 +95,7 @@ export default async function PosPage() {
     prisma.customerWallet.findMany({ select: { customerId: true, balancePaisa: true } }),
     prisma.companyProfile.findUnique({
       where: { id: 1 },
-      select: { vatEnabled: true, vatRatePercent: true },
+      select: { billingType: true, vatEnabled: true, vatRatePercent: true },
     }),
     prisma.itemBatch.findMany({
       where: { remainingQtyMilli: { gt: 0 } },
@@ -160,10 +161,7 @@ export default async function PosPage() {
   }));
   const banks: PosBank[] = bankRows;
   const staff: PosStaff[] = staffRows;
-  const vat = {
-    enabled: company?.vatEnabled ?? false,
-    ratePercent: company?.vatRatePercent ?? 0,
-  };
+  const vat = vatSettingsFromCompany(company);
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
@@ -173,7 +171,9 @@ export default async function PosPage() {
           <p className="text-sm text-muted-foreground">
             {formatDualDate(today)} · Services and retail products, with cash, bank/QR,
             credit, wallet or split payments.
-            {vat.enabled ? ` Prices are before VAT (${vat.ratePercent}%).` : ""}
+            {vat.enabled
+              ? ` Prices are before VAT (${vat.ratePercent}%).`
+              : " Billing type: PAN — no VAT is added."}
           </p>
         </div>
         <Button asChild variant="outline">

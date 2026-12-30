@@ -4,6 +4,8 @@ import { requireUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatAdDate, formatBsReadable } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
+import { companyTaxId } from "@/lib/company";
+import { companyBillingType } from "@/lib/tax";
 import { formatQtyFromMilli } from "@/lib/quantity";
 import { BarcodeSvg } from "@/components/barcode-svg";
 import { LabelPrintButton } from "./print-button";
@@ -28,10 +30,13 @@ const css = `
 .lbl-card.item h2 { font-size: 14px; }
 .lbl-card.batch { padding: 4mm; }
 .lbl-batch-no { margin-top: 1mm; font-family: ui-monospace, monospace; font-size: 13px; font-weight: 800; }
+.lbl-print-head { display: none; }
 @media (max-width: 700px) { .lbl-grid, .lbl-grid.batch-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media print {
   @page { size: A4; margin: 8mm; }
   body { background: #fff !important; }
+  .lbl-print-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 8mm; margin-bottom: 4mm; padding-bottom: 2mm; border-bottom: 1px solid #b9a3a8; font-size: 10px; color: #111; }
+  .lbl-print-head strong { font-size: 12px; }
   .lbl-page { max-width: none; }
   .lbl-grid { gap: 3mm; }
   .lbl-card { box-shadow: none; }
@@ -49,7 +54,7 @@ export default async function LabelsPage({
   const itemId = (sp.itemId ?? "").trim();
   const batchId = (sp.batchId ?? "").trim();
 
-  const [items, batches] = await Promise.all([
+  const [items, batches, company] = await Promise.all([
     prisma.item.findMany({
       where: {
         active: true,
@@ -80,7 +85,10 @@ export default async function LabelsPage({
         },
       },
     }),
+    prisma.companyProfile.findUnique({ where: { id: 1 } }),
   ]);
+  const billingType = companyBillingType(company);
+  const taxId = companyTaxId(company);
 
   const qs = (nextType: string) => {
     const p = new URLSearchParams({ type: nextType });
@@ -92,6 +100,16 @@ export default async function LabelsPage({
   return (
     <div className="lbl-page">
       <style>{css}</style>
+      <div className="lbl-print-head">
+        <div>
+          <strong>{company?.name ?? "Parlour POS"}</strong>
+          {company?.address ? <span> · {company.address}</span> : null}
+        </div>
+        <div>
+          {billingType === "VAT" ? "VAT" : "PAN"} No.: {taxId || "—"} ·{" "}
+          {billingType === "VAT" ? `VAT ${company?.vatRatePercent ?? 0}%` : "No VAT"}
+        </div>
+      </div>
       <div className="no-print mb-4 flex flex-col gap-1">
         <h1 className="text-2xl font-bold tracking-tight">SKU &amp; Batch Labels</h1>
         <p className="text-sm text-muted-foreground">

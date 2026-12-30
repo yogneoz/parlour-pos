@@ -312,13 +312,7 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
 
   // VAT is added on top of the taxable value (prices before VAT).
   const company = await tx.companyProfile.findUnique({ where: { id: 1 } });
-  const vat = vatForTaxable(
-    {
-      vatEnabled: company?.vatEnabled ?? false,
-      vatRatePercent: company?.vatRatePercent ?? 0,
-    },
-    taxablePaisa,
-  );
+  const vat = vatForTaxable(company, taxablePaisa);
   const vatPaisa = vat.vatPaisa;
   const totalPaisa = taxablePaisa + vatPaisa;
   if (totalPaisa > MAX_PAISA) throw new Error("Bill total is too large.");

@@ -316,7 +316,11 @@ async function main() {
         closed.close.closedBsDate,
       );
 
-      // VAT filing snapshot.
+      // VAT filing snapshot. VAT Returns is available only for VAT billing.
+      await tx.companyProfile.update({
+        where: { id: 1 },
+        data: { billingType: "VAT", vatEnabled: true, vatNo: "VAT-DD-1" },
+      });
       const todayKey = adToBs(nepalToday()).slice(0, 7);
       const filedAd = parseAdDate("2026-12-29");
       const filedAdBs = dualDate(filedAd).bsDate;

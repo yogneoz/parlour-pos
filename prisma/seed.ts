@@ -25,8 +25,11 @@ async function main() {
       phone: process.env.COMPANY_PHONE ?? "",
       panNo: "",
       vatNo: "",
+      billingType: "PAN",
       vatEnabled: false,
       vatRatePercent: 13,
+      city: "Kathmandu",
+      logoPreset: "PARLOUR",
     },
   });
   console.log("Company:", company.name);

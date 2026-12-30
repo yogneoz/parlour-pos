@@ -66,8 +66,17 @@ model CompanyProfile {
   phone           String   @default("")
   panNo           String   @default("")
   vatNo           String   @default("")
+  billingType     String   @default("PAN") // PAN or VAT tax payer type
   vatEnabled      Boolean  @default(false)
   vatRatePercent  Int      @default(13)
+  legalName       String   @default("")
+  registrationNo  String   @default("")
+  tagline         String   @default("")
+  email           String   @default("")
+  website         String   @default("")
+  city            String   @default("")
+  logoPreset      String   @default("PARLOUR")
+  logoDataUrl     String   @default("")
   invoicePrefix   String   @default("INV")
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt

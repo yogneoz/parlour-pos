@@ -109,7 +109,7 @@ async function main() {
         const itemRow = (id: string) => tx.item.findUniqueOrThrow({ where: { id } });
 
         // Keep these checks independent of the shop VAT setting and any open live till.
-        await tx.companyProfile.update({ where: { id: 1 }, data: { vatEnabled: false } });
+        await tx.companyProfile.update({ where: { id: 1 }, data: { billingType: "PAN", vatEnabled: false } });
         const existingOpen = await tx.tillSession.findFirst({ where: { status: "OPEN" } });
         if (!existingOpen) {
           await openTill(tx, { openingFloatPaisa: 0, openingDenomsJson: null, userId: admin.id });

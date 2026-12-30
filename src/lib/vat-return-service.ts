@@ -7,6 +7,7 @@
 import { BS_MONTHS, bsFiscalYear, nepalToday, parseBsParts, requireDualDate } from "@/lib/dates";
 import { MAX_PAISA } from "@/lib/money";
 import { audit, type Tx } from "@/lib/accounting/post";
+import { companyBillingType } from "@/lib/tax";
 
 export type VatFigures = {
   periodKey: string;
@@ -142,6 +143,13 @@ export type SaveVatReturnInput = {
 };
 
 export async function saveVatReturn(tx: Tx, input: SaveVatReturnInput) {
+  const company = await tx.companyProfile.findUnique({
+    where: { id: 1 },
+    select: { billingType: true, vatEnabled: true },
+  });
+  if (companyBillingType(company) !== "VAT") {
+    throw new Error("VAT Returns is available only when the company billing type is VAT.");
+  }
   const figures = await computeVatReturn(tx, input.periodKey);
   const label = bsMonthLabel(figures.periodKey);
   const existing = await tx.vatReturn.findUnique({ where: { periodKey: figures.periodKey } });
