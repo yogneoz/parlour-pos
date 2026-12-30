@@ -27,6 +27,9 @@ npm run db:seed
 npm run check
 ```
 
+On an existing database, run `npm run db:migrate` and then `npm run db:backfill-dates` after
+a schema update that adds BS date snapshots. The backfill is safe to run again.
+
 ## Run on the shop LAN
 
 ```bash

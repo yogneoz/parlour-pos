@@ -217,6 +217,37 @@ export function dualDateFromBs(bsDate: string): DualDate {
   return dualDate(bsToAd(bsDate));
 }
 
+export type DualDatePair = { adDate: Date | null; bsDate: string | null };
+
+/** Write guard for a required business date: returns the stored AD date, BS date and fiscal year. */
+export function requireDualDate(adDate: Date, label = "Date"): DualDate {
+  if (!(adDate instanceof Date) || Number.isNaN(adDate.getTime())) {
+    throw new Error(`${label} is not a valid date.`);
+  }
+  return dualDate(adDate);
+}
+
+/** Write guard for an optional business date. Returns null for both fields when no AD date is given. */
+export function optionalDualDate(adDate: Date | null | undefined, label = "Date"): DualDatePair {
+  if (!adDate) return { adDate: null, bsDate: null };
+  const dual = requireDualDate(adDate, label);
+  return { adDate: dual.adDate, bsDate: dual.bsDate };
+}
+
+/** Check that an AD date and a stored BS snapshot agree with the BS calendar. */
+export function isDualDatePairValid(
+  adDate: Date | null | undefined,
+  bsDate: string | null | undefined,
+): boolean {
+  if (!adDate) return !bsDate;
+  if (!bsDate) return false;
+  try {
+    return dualDate(adDate).bsDate === bsDate;
+  } catch {
+    return false;
+  }
+}
+
 /** Readable BS date, e.g. "11 Poush 2083". */
 export function formatBsReadable(bsDate: string): string {
   const p = parseBsParts(bsDate);

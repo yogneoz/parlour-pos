@@ -3,7 +3,7 @@ import Link from "next/link";
 import { CheckCircle2, Package, Pencil, Plus } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
-import { formatNepalDateTime } from "@/lib/dates";
+import { adToBs, formatBsReadable, formatNepalDateTime } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
 import { formatQtyFromMilli } from "@/lib/quantity";
 import { ITEM_KIND_LABELS, ITEM_KINDS, tracksStock, type ItemKind } from "@/lib/items";
@@ -162,7 +162,12 @@ export default async function ItemsPage({
                 <tbody>
                   {priceHistory.map((h) => (
                     <tr key={h.id} className="border-t last:border-b-0">
-                      <td className="whitespace-nowrap px-4 py-2 text-xs">{formatNepalDateTime(h.changedAt)}</td>
+                      <td className="whitespace-nowrap px-4 py-2 text-xs">
+                        {formatNepalDateTime(h.changedAt)}
+                        <span className="block text-[11px] text-muted-foreground">
+                          {formatBsReadable(h.changedBsDate || adToBs(h.changedAt))} BS
+                        </span>
+                      </td>
                       <td className="px-4 py-2 text-xs">{h.field === "SALE" ? "Sale price" : "Purchase cost"}</td>
                       <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(h.oldPaisa)}</td>
                       <td className="px-4 py-2 text-right font-mono text-xs font-semibold">{formatNPR(h.newPaisa)}</td>

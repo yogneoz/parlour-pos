@@ -563,6 +563,7 @@ model PurchaseLine {
   lineTotalPaisa Int
   batchNo        String?
   expiryDate     DateTime?
+  expiryBsDate   String?
 
   purchase Purchase @relation(fields: [purchaseId], references: [id])
   item     Item     @relation(fields: [itemId], references: [id])
@@ -884,6 +885,7 @@ model ItemBatch {
   itemId           String
   batchNo          String    @default("")
   expiryDate       DateTime?
+  expiryBsDate     String?
   qtyMilli         Int
   remainingQtyMilli Int
   note             String?
@@ -902,7 +904,10 @@ model FiscalYearClose {
   fiscalYear       String   @unique
   fromAd           DateTime
   toAd             DateTime
+  fromBs           String   @default("")
+  toBs             String   @default("")
   closedAt         DateTime @default(now())
+  closedBsDate     String   @default("")
   closedById       String
   closingVoucherId String?  @unique
   netProfitPaisa   Int      @default(0)
@@ -951,6 +956,7 @@ model ItemPriceHistory {
   newPaisa    Int
   changedById String?
   changedAt   DateTime @default(now())
+  changedBsDate String @default("")
 
   item      Item  @relation(fields: [itemId], references: [id])
   changedBy User? @relation(fields: [changedById], references: [id])
@@ -1012,6 +1018,7 @@ model VatReturn {
   creditCarriedForwardPaisa Int       @default(0)
   status                    String    @default("DRAFT") // "DRAFT" | "FILED"
   filedOnAd                 DateTime?
+  filedOnBsDate             String?
   acknowledgementNo         String?
   note                      String?
   createdById               String

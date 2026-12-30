@@ -3,7 +3,7 @@ import Link from "next/link";
 import { CalendarClock, CheckCircle2, LockKeyhole, LockOpen } from "lucide-react";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
-import { formatBsReadable, formatNepalDateTime, fiscalYearRange, nepalToday, recentFiscalYears } from "@/lib/dates";
+import { adToBs, formatBsReadable, formatNepalDateTime, fiscalYearRange, nepalToday, recentFiscalYears } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -137,9 +137,17 @@ export default async function YearEndPage({
                           <LockKeyhole className="mr-1 h-3 w-3" /> Locked
                         </Badge>
                         {c.fiscalYear}
+                        {c.fromBs && c.toBs ? (
+                          <span className="block text-[11px] font-normal text-muted-foreground">
+                            {formatBsReadable(c.fromBs)} to {formatBsReadable(c.toBs)} BS
+                          </span>
+                        ) : null}
                       </td>
                       <td className="whitespace-nowrap px-4 py-2 text-xs">
                         {formatNepalDateTime(c.closedAt)}
+                        <span className="block text-[11px] text-muted-foreground">
+                          {formatBsReadable(c.closedBsDate || adToBs(c.closedAt))} BS
+                        </span>
                       </td>
                       <td className="px-4 py-2 text-xs">
                         {c.closedBy.name}

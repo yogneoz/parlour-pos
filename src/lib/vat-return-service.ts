@@ -4,7 +4,7 @@
 // report. Excess input VAT or credit is carried forward to the next BS month's return
 // (previous month only; an unsaved month does not look further back).
 
-import { BS_MONTHS, bsFiscalYear, nepalToday, parseBsParts } from "@/lib/dates";
+import { BS_MONTHS, bsFiscalYear, nepalToday, parseBsParts, requireDualDate } from "@/lib/dates";
 import { MAX_PAISA } from "@/lib/money";
 import { audit, type Tx } from "@/lib/accounting/post";
 
@@ -156,12 +156,13 @@ export async function saveVatReturn(tx: Tx, input: SaveVatReturnInput) {
 
   let status = "DRAFT";
   let filedOnAd: Date | null = null;
+  let filedOnBsDate: string | null = null;
   if (input.markFiled) {
     if (!ack) throw new Error("Enter the IRD acknowledgement number to mark this return as filed.");
-    const filed = input.filedOnAd ?? nepalToday();
-    if (Number.isNaN(filed.getTime())) throw new Error("Enter a valid filed date.");
+    const filed = requireDualDate(input.filedOnAd ?? nepalToday(), "Filed date");
     status = "FILED";
-    filedOnAd = filed;
+    filedOnAd = filed.adDate;
+    filedOnBsDate = filed.bsDate;
   }
 
   const common = {
@@ -175,6 +176,7 @@ export async function saveVatReturn(tx: Tx, input: SaveVatReturnInput) {
     creditCarriedForwardPaisa: figures.creditCarriedForwardPaisa,
     status,
     filedOnAd,
+    filedOnBsDate,
     acknowledgementNo: input.markFiled ? ack : null,
     note: note || null,
   };

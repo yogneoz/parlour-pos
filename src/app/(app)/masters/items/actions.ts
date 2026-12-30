@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth/current-user";
 import { audit } from "@/lib/accounting/post";
+import { recordItemPriceChange } from "@/lib/item-price-history";
 import { friendlyError } from "@/lib/errors";
 import {
   BASE_UNIT_ERROR,
@@ -127,27 +128,26 @@ export async function saveItemAction(
           throw new Error("This consumable already has stock. Its unit cannot be changed.");
         }
         const priceChanges: string[] = [];
+        const changedAt = new Date();
         if (existing.purchasePricePaisa !== purchasePricePaisa) {
-          await tx.itemPriceHistory.create({
-            data: {
-              itemId: id,
-              field: "COST",
-              oldPaisa: existing.purchasePricePaisa,
-              newPaisa: purchasePricePaisa,
-              changedById: user.id,
-            },
+          await recordItemPriceChange(tx, {
+            itemId: id,
+            field: "COST",
+            oldPaisa: existing.purchasePricePaisa,
+            newPaisa: purchasePricePaisa,
+            changedById: user.id,
+            now: changedAt,
           });
           priceChanges.push(`cost ${existing.purchasePricePaisa} -> ${purchasePricePaisa}`);
         }
         if (existing.salePricePaisa !== salePricePaisa) {
-          await tx.itemPriceHistory.create({
-            data: {
-              itemId: id,
-              field: "SALE",
-              oldPaisa: existing.salePricePaisa,
-              newPaisa: salePricePaisa,
-              changedById: user.id,
-            },
+          await recordItemPriceChange(tx, {
+            itemId: id,
+            field: "SALE",
+            oldPaisa: existing.salePricePaisa,
+            newPaisa: salePricePaisa,
+            changedById: user.id,
+            now: changedAt,
           });
           priceChanges.push(`sale ${existing.salePricePaisa} -> ${salePricePaisa}`);
         }
