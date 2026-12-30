@@ -92,6 +92,7 @@ const GROUPS: NavGroup[] = [
       { href: "/inventory", label: "Stock & Inventory", icon: ClipboardList, section: "Stock" },
       { href: "/inventory/stocktake", label: "Stocktake", icon: ClipboardCheck, section: "Stock" },
       { href: "/inventory/expiry", label: "Expiry & Batches", icon: Hourglass, section: "Stock" },
+      { href: "/inventory/labels", label: "SKU & Batch Labels", icon: Tags, section: "Stock" },
     ],
   },
   {

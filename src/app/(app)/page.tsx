@@ -33,6 +33,8 @@ import {
 } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
 import { formatQtyFromMilli } from "@/lib/quantity";
+import { qtyValuePaisa } from "@/lib/accounting/inventory";
+import { EXPIRY_SOON_DAYS, expiryDaysLeft, isExpiredOn } from "@/lib/expiry";
 import {
   AUTO_BACKUP_KEEP,
   AUTO_BACKUP_PREFIX,
@@ -93,6 +95,7 @@ export default async function DashboardPage({
     bankAccounts,
     backupConfig,
     backupWarnings,
+    openBatchRows,
   ] = await Promise.all([
     prisma.companyProfile.findUnique({ where: { id: 1 } }),
     prisma.account.findMany({ select: { classification: true, isGroup: true } }),
@@ -178,6 +181,15 @@ export default async function DashboardPage({
     }),
     getBackupConfig(),
     getBackupWarnings(),
+    prisma.itemBatch.findMany({
+      where: { remainingQtyMilli: { gt: 0 } },
+      include: {
+        item: {
+          select: { id: true, name: true, sku: true, unit: true, avgCostPaisa: true, stockQtyMilli: true, active: true },
+        },
+      },
+      orderBy: [{ expiryDate: "asc" }, { createdAt: "asc" }],
+    }),
   ]);
 
   const backupNeedsAttention =
@@ -202,6 +214,33 @@ export default async function DashboardPage({
       payableVendors += 1;
     }
   }
+
+  // ---- Expiry and missing-batch worklist ----
+  const batchedByItem = new Map<string, number>();
+  for (const b of openBatchRows) {
+    batchedByItem.set(b.itemId, (batchedByItem.get(b.itemId) ?? 0) + b.remainingQtyMilli);
+  }
+  const expiredBatches = openBatchRows.filter((b) => isExpiredOn(b.expiryDate, today));
+  const nearExpiryBatches = openBatchRows.filter((b) => {
+    if (isExpiredOn(b.expiryDate, today)) return false;
+    const days = expiryDaysLeft(b.expiryDate, today);
+    return days !== null && days <= EXPIRY_SOON_DAYS;
+  });
+  const missingBatchItems = stockItems
+    .filter((it) => it.stockQtyMilli > 0)
+    .map((it) => {
+      const batched = batchedByItem.get(it.id) ?? 0;
+      const unbatchedQtyMilli = Math.max(0, it.stockQtyMilli - batched);
+      let valuePaisa = 0;
+      try {
+        valuePaisa = qtyValuePaisa(unbatchedQtyMilli, it.avgCostPaisa);
+      } catch {
+        valuePaisa = 0;
+      }
+      return { ...it, unbatchedQtyMilli, valuePaisa };
+    })
+    .filter((it) => it.unbatchedQtyMilli > 0);
+  const missingBatchValue = missingBatchItems.reduce((s, it) => s + it.valuePaisa, 0);
 
   // ---- Low stock ----
   const lowStock = stockItems
@@ -341,6 +380,75 @@ export default async function DashboardPage({
             </p>
           ))}
         </div>
+      )}
+
+      {(expiredBatches.length > 0 ||
+        nearExpiryBatches.length > 0 ||
+        missingBatchItems.length > 0) && (
+        <Card className="border-amber-300 bg-amber-50/40">
+          <CardHeader className="pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <AlertTriangle className="h-4 w-4 text-amber-600" /> Expiry &amp; batch worklist
+              </CardTitle>
+              <Button asChild variant="outline" size="sm">
+                <Link href="/inventory/expiry">Open expiry &amp; batches</Link>
+              </Button>
+            </div>
+            <CardDescription>
+              Handle expired stock before billing. Add batch labels for unbatched stock.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-3 md:grid-cols-3">
+            <div className="rounded-lg border border-red-200 bg-red-50 p-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-red-800">
+                Expired batches
+              </p>
+              <p className="mt-1 text-2xl font-bold text-red-900">{expiredBatches.length}</p>
+              {expiredBatches.slice(0, 3).map((b) => (
+                <p key={b.id} className="truncate text-xs text-red-900">
+                  {b.item.name} · {b.batchNo || "no batch no."} ·{" "}
+                  {formatQtyFromMilli(b.remainingQtyMilli)} {b.item.unit}
+                </p>
+              ))}
+              {expiredBatches.length > 3 && (
+                <p className="text-[11px] text-red-800">+{expiredBatches.length - 3} more</p>
+              )}
+            </div>
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">
+                Near expiry ({EXPIRY_SOON_DAYS} days)
+              </p>
+              <p className="mt-1 text-2xl font-bold text-amber-900">{nearExpiryBatches.length}</p>
+              {nearExpiryBatches.slice(0, 3).map((b) => (
+                <p key={b.id} className="truncate text-xs text-amber-900">
+                  {b.item.name} · {b.batchNo || "no batch no."} ·{" "}
+                  {expiryDaysLeft(b.expiryDate, today)} day(s)
+                </p>
+              ))}
+              {nearExpiryBatches.length > 3 && (
+                <p className="text-[11px] text-amber-800">+{nearExpiryBatches.length - 3} more</p>
+              )}
+            </div>
+            <div className="rounded-lg border bg-card p-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Missing batches
+              </p>
+              <p className="mt-1 text-2xl font-bold">{missingBatchItems.length}</p>
+              <p className="text-[11px] text-muted-foreground">
+                Unbatched value {formatNPR(missingBatchValue)}
+              </p>
+              {missingBatchItems.slice(0, 3).map((it) => (
+                <p key={it.id} className="truncate text-xs text-foreground">
+                  {it.name} · {formatQtyFromMilli(it.unbatchedQtyMilli)} {it.unit} unbatched
+                </p>
+              ))}
+              {missingBatchItems.length > 3 && (
+                <p className="text-[11px] text-muted-foreground">+{missingBatchItems.length - 3} more</p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
       )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">

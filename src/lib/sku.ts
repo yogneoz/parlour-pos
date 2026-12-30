@@ -30,12 +30,15 @@ export function skuConflictError(sku: string): Error {
 }
 
 async function loadTakenSkus(tx: Tx): Promise<Set<string>> {
-  const rows = await tx.item.findMany({
-    where: { sku: { not: null } },
-    select: { sku: true },
-  });
+  const [rows, history] = await Promise.all([
+    tx.item.findMany({
+      where: { sku: { not: null } },
+      select: { sku: true },
+    }),
+    tx.itemSkuHistory.findMany({ select: { sku: true } }),
+  ]);
   const taken = new Set<string>();
-  for (const row of rows) {
+  for (const row of [...rows, ...history]) {
     const normalized = normalizeSku(row.sku);
     if (normalized) taken.add(normalized);
   }
@@ -69,7 +72,12 @@ export async function findItemIdBySku(tx: Tx, sku: string): Promise<string | nul
     where: { sku: { not: null } },
     select: { id: true, sku: true },
   });
-  return rows.find((row) => (row.sku ?? "").toUpperCase() === wanted)?.id ?? null;
+  const current = rows.find((row) => (row.sku ?? "").toUpperCase() === wanted);
+  if (current) return current.id;
+  const old = await tx.itemSkuHistory.findMany({
+    select: { itemId: true, sku: true },
+  });
+  return old.find((row) => row.sku.toUpperCase() === wanted)?.itemId ?? null;
 }
 
 export async function assertSkuAvailable(

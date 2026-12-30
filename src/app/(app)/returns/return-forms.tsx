@@ -43,9 +43,10 @@ export function SalesReturnForm({
         <CardTitle className="text-base">Return items from {sale.invoiceNo}</CardTitle>
         <CardDescription>
           {sale.customerName ?? "Walk-in customer"} · {sale.bsDate} BS · bill total{" "}
-          {formatNPR(sale.totalPaisa)}. Enter the quantity you are taking back. Products go back
-          into stock at their original cost. Returning a service also restores its share of the
-          consumables recorded on the bill. The refund is posted as a Sales Return voucher.
+          {formatNPR(sale.totalPaisa)}. Choose the condition of the returned goods. Only Restock
+          puts products back into batches and restores service consumables. Hold aside and Write
+          off still refund the customer but do not add stock. The refund is posted as a Sales
+          Return voucher.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -108,7 +109,15 @@ export function SalesReturnForm({
             </table>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium">Returned stock condition</span>
+              <Select name="condition" defaultValue="RESTOCK">
+                <option value="RESTOCK">Restock — good, unopened stock</option>
+                <option value="HOLD">Hold aside — opened or damaged, not for sale</option>
+                <option value="WRITE_OFF">Write off — destroy or discard</option>
+              </Select>
+            </label>
             <label className="flex flex-col gap-1.5 text-sm">
               <span className="font-medium">Refund by</span>
               <Select name="refundMode" defaultValue="CASH">
@@ -155,6 +164,10 @@ export type PurchaseReturnLineView = {
   unitCostPaisa: number;
   lineTotalPaisa: number;
   stockQtyMilli: number;
+  batchId: string | null;
+  batchNo: string | null;
+  batchExpiryLabel: string | null;
+  batchRemainingMilli: number | null;
 };
 
 export function PurchaseReturnForm({
@@ -183,8 +196,9 @@ export function PurchaseReturnForm({
           {purchase.vendorName} · {purchase.bsDate} BS · purchase total{" "}
           {formatNPR(purchase.totalPaisa)}
           {purchase.vatPaisa > 0 ? ` (includes VAT ${formatNPR(purchase.vatPaisa)})` : ""}. Stock goes
-          out at purchase cost, weighted average cost is restated, input VAT is reversed and the
-          vendor payable is reduced.
+          out at purchase cost from the batch that the purchase line brought in (legacy unbatch
+          lines use FIFO), weighted average cost is restated, input VAT is reversed and the vendor
+          payable is reduced. Add the supplier claim reason so the credit note matches the bill.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -194,7 +208,7 @@ export function PurchaseReturnForm({
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
-                  <th className="py-2 pr-3 font-medium">Item</th>
+                  <th className="py-2 pr-3 font-medium">Item / batch</th>
                   <th className="px-3 py-2 text-right font-medium">Bought</th>
                   <th className="px-3 py-2 text-right font-medium">Returnable</th>
                   <th className="px-3 py-2 text-right font-medium">Unit cost</th>
@@ -205,7 +219,20 @@ export function PurchaseReturnForm({
               <tbody>
                 {lines.map((l) => (
                   <tr key={l.id} className="border-b last:border-b-0">
-                    <td className="py-2 pr-3 font-medium">{l.itemName}</td>
+                    <td className="py-2 pr-3 font-medium">
+                      {l.itemName}
+                      {l.batchId ? (
+                        <span className="block text-xs font-normal text-muted-foreground">
+                          Batch {l.batchNo || "(no number)"}
+                          {l.batchExpiryLabel ? ` · expiry ${l.batchExpiryLabel}` : ""} · remaining{" "}
+                          {formatQtyFromMilli(l.batchRemainingMilli ?? 0)} {l.unit}
+                        </span>
+                      ) : (
+                        <span className="block text-xs font-normal text-muted-foreground">
+                          Legacy line — no batch link, uses FIFO
+                        </span>
+                      )}
+                    </td>
                     <td className="px-3 py-2 text-right text-xs">
                       {formatQtyFromMilli(l.qtyMilli)} {l.unit}
                     </td>
@@ -236,10 +263,20 @@ export function PurchaseReturnForm({
               </tbody>
             </table>
           </div>
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="font-medium">Note (optional)</span>
-            <Input name="note" maxLength={300} placeholder="Reason for return" />
-          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium">Supplier claim reason</span>
+              <Input
+                name="claimReason"
+                maxLength={200}
+                placeholder="e.g. Damaged in transit, short expiry, wrong batch"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium">Note (optional)</span>
+              <Input name="note" maxLength={300} placeholder="Internal note" />
+            </label>
+          </div>
           <FormError error={state.error} />
           <div className="flex flex-wrap gap-2">
             <SubmitButton pendingText="Posting return...">Post purchase return</SubmitButton>

@@ -2,13 +2,25 @@
 
 import type { PaymentMode } from "@/lib/sales";
 
+export type PosBatch = {
+  id: string;
+  batchNo: string;
+  expiryDate: string | null;
+  expiryBsDate: string | null;
+  remainingQtyMilli: number;
+  expired: boolean;
+};
+
 export type PosConsumable = {
   id: string;
   name: string;
   sku: string | null;
+  oldSkus: string[];
+  supplierItemCode: string | null;
   barcode: string | null;
   unit: string;
   stockQtyMilli: number;
+  batches: PosBatch[];
 };
 
 export type PosConsumableDefault = {
@@ -24,10 +36,13 @@ export type PosItem = {
   salePricePaisa: number;
   stockQtyMilli: number;
   sku: string | null;
+  oldSkus: string[];
+  supplierItemCode: string | null;
   barcode: string | null;
   categoryId: string | null;
   categoryName: string | null;
   consumables: PosConsumableDefault[];
+  batches: PosBatch[];
 };
 
 export type PosCustomer = {

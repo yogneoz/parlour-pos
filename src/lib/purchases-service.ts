@@ -83,6 +83,7 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
     batchNo: string | null;
     expiryDate: Date | null;
     expiryBsDate: string | null;
+    purchaseLineId?: string;
   }> = [];
   let totalPaisa = 0;
 
@@ -112,6 +113,11 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
       expiryDate = parseAdDate(String(line.expiryDate).trim());
     }
     const expiry = optionalDualDate(expiryDate, `${item.name} expiry date`);
+    if (item.requireBatchExpiry && (!batchNo || !expiry.adDate)) {
+      throw new Error(
+        `${item.name} requires a batch number and expiry date on every purchase line.`,
+      );
+    }
     prepared.push({
       item,
       qtyMilli: line.qtyMilli,
@@ -205,23 +211,26 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
       voucherId: voucher.id,
       notes: input.notes || null,
       createdById: userId,
-      lines: {
-        create: prepared.map((p) => ({
-          itemId: p.item.id,
-          itemName: p.item.name,
-          kind: p.item.kind,
-          unit: p.item.unit,
-          qtyMilli: p.qtyMilli,
-          unitCostPaisa: p.unitCostPaisa,
-          lineTotalPaisa: p.lineTotalPaisa,
-          batchNo: p.batchNo,
-          expiryDate: p.expiryDate,
-          expiryBsDate: p.expiryBsDate,
-        })),
-      },
     },
-    include: { lines: true },
   });
+  for (const p of prepared) {
+    const line = await tx.purchaseLine.create({
+      data: {
+        purchaseId: purchase.id,
+        itemId: p.item.id,
+        itemName: p.item.name,
+        kind: p.item.kind,
+        unit: p.item.unit,
+        qtyMilli: p.qtyMilli,
+        unitCostPaisa: p.unitCostPaisa,
+        lineTotalPaisa: p.lineTotalPaisa,
+        batchNo: p.batchNo,
+        expiryDate: p.expiryDate,
+        expiryBsDate: p.expiryBsDate,
+      },
+    });
+    p.purchaseLineId = line.id;
+  }
 
   // Update stock, book value and weighted average cost line by line through the stock ledger.
   for (const p of prepared) {
@@ -240,7 +249,7 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
       userId,
     });
     if (p.batchNo || p.expiryDate) {
-      await createBatch(tx, {
+      const batch = await createBatch(tx, {
         itemId: p.item.id,
         batchNo: p.batchNo,
         expiryDate: p.expiryDate,
@@ -249,8 +258,18 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
         userId,
         stockMovementId: applied.movement.id,
       });
+      if (batch && p.purchaseLineId) {
+        await tx.purchaseLine.update({
+          where: { id: p.purchaseLineId },
+          data: { batchId: batch.id },
+        });
+      }
     }
   }
+  const purchaseWithLines = await tx.purchase.findUniqueOrThrow({
+    where: { id: purchase.id },
+    include: { lines: true },
+  });
 
   if (paymentMode === "CASH" && sessionId) {
     await tx.tillMovement.create({
@@ -277,7 +296,7 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
     details: `${voucher.voucherNo}: ${vendor.name}, ${grandTotalPaisa} paisa by ${paymentMode}${vatPaisa > 0 ? ` (net ${totalPaisa} + VAT ${vatPaisa})` : ""}${purchaseDue ? `, due ${purchaseDue.dueBsDate}` : ""}`,
   });
 
-  return { purchase, voucher };
+  return { purchase: purchaseWithLines, voucher };
 }
 
 // ---------------------------------------------------------------------------

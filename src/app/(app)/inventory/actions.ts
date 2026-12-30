@@ -26,15 +26,17 @@ export async function adjustStockAction(
       throw new Error("Quantity must be a number with up to 3 decimals.");
     }
     const note = optionalField(formData, "note", 200);
+    const batchId = optionalField(formData, "batchId", 80) || null;
 
     const result = await prisma.$transaction((tx) =>
-      adjustStock(tx, { itemId, type, qtyMilli, note, userId: user.id }),
+      adjustStock(tx, { itemId, type, qtyMilli, note, userId: user.id, batchId }),
     );
     adjustmentNo = result.adjustment.adjustmentNo;
   } catch (err) {
     return { error: friendlyError(err) };
   }
   revalidatePath("/inventory");
+  revalidatePath("/inventory/expiry");
   revalidatePath("/");
   redirect(`/inventory?adjusted=${encodeURIComponent(adjustmentNo)}`);
 }

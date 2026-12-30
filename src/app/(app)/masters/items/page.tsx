@@ -24,14 +24,17 @@ const KIND_BADGE: Record<string, string> = {
 export default async function ItemsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ edit?: string; saved?: string; kind?: string; category?: string }>;
+  searchParams: Promise<{ edit?: string; saved?: string; kind?: string; category?: string; q?: string }>;
 }) {
   await requireUser();
-  const { edit, saved, kind: kindFilter, category: categoryParam } = await searchParams;
+  const { edit, saved, kind: kindFilter, category: categoryParam, q: searchParam } = await searchParams;
 
   const items = await prisma.item.findMany({
     orderBy: [{ kind: "asc" }, { name: "asc" }],
-    include: { category: { select: { id: true, name: true } } },
+    include: {
+      category: { select: { id: true, name: true } },
+      skuHistory: { orderBy: { changedAt: "desc" } },
+    },
   });
   const categories = await prisma.category.findMany({
     orderBy: [{ active: "desc" }, { name: "asc" }],
@@ -67,11 +70,21 @@ export default async function ItemsPage({
   const categoryKnown =
     categoryFilter === "none" || categories.some((c) => c.id === categoryFilter);
   const activeCategory = categoryKnown ? categoryFilter : "";
+  const searchQuery = (searchParam ?? "").trim().toLowerCase();
   const visible = items.filter(
     (i) =>
       (!activeFilter || i.kind === activeFilter) &&
       (!activeCategory ||
-        (activeCategory === "none" ? i.categoryId === null : i.categoryId === activeCategory)),
+        (activeCategory === "none" ? i.categoryId === null : i.categoryId === activeCategory)) &&
+      (!searchQuery ||
+        [
+          i.name,
+          i.sku ?? "",
+          i.barcode ?? "",
+          i.supplierItemCode ?? "",
+          i.category?.name ?? "",
+          ...i.skuHistory.map((h) => h.sku),
+        ].some((t) => t.toLowerCase().includes(searchQuery))),
   );
 
   return (
@@ -84,12 +97,17 @@ export default async function ItemsPage({
           </p>
         </div>
         {!showForm && (
-          <Button asChild>
-            <Link href="/masters/items?edit=new">
-              <Plus className="h-4 w-4" />
-              Add item
-            </Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline">
+              <Link href="/inventory/labels">Print labels</Link>
+            </Button>
+            <Button asChild>
+              <Link href="/masters/items?edit=new">
+                <Plus className="h-4 w-4" />
+                Add item
+              </Link>
+            </Button>
+          </div>
         )}
       </div>
 
@@ -124,6 +142,9 @@ export default async function ItemsPage({
                       salePricePaisa: editing.salePricePaisa,
                       purchasePricePaisa: editing.purchasePricePaisa,
                       reorderLevelMilli: editing.reorderLevelMilli,
+                      requireBatchExpiry: editing.requireBatchExpiry,
+                      shelfLifeDays: editing.shelfLifeDays,
+                      supplierItemCode: editing.supplierItemCode,
                       notes: editing.notes,
                       active: editing.active,
                       categoryId: editing.categoryId,
@@ -134,6 +155,24 @@ export default async function ItemsPage({
               categories={categories}
               linkedConsumables={linkedConsumables}
             />
+          </CardContent>
+        </Card>
+      )}
+
+      {editing && editing.skuHistory.length > 0 && (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Old SKU codes — {editing.name}</CardTitle>
+            <CardDescription>
+              Old codes stay searchable on POS and Items, and another item cannot reuse them.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap gap-2">
+            {editing.skuHistory.map((h) => (
+              <Badge key={h.id} variant="secondary" className="font-mono">
+                {h.sku}
+              </Badge>
+            ))}
           </CardContent>
         </Card>
       )}
@@ -182,6 +221,28 @@ export default async function ItemsPage({
       )}
 
       <div className="flex flex-wrap items-center gap-2">
+        <form method="get" action="/masters/items" className="flex items-center gap-2">
+          {activeFilter && <input type="hidden" name="kind" value={activeFilter} />}
+          {activeCategory && <input type="hidden" name="category" value={activeCategory} />}
+          <label htmlFor="item-search" className="sr-only">
+            Search items
+          </label>
+          <input
+            id="item-search"
+            name="q"
+            defaultValue={searchQuery}
+            placeholder="Search name, SKU, old SKU, supplier code..."
+            className="h-8 w-64 rounded-md border border-input bg-card px-2 text-xs shadow-sm"
+          />
+          <Button type="submit" variant="outline" size="sm">
+            Search
+          </Button>
+          {searchQuery && (
+            <Link href="/masters/items" className="text-xs text-primary hover:underline">
+              Clear
+            </Link>
+          )}
+        </form>
         <Button asChild variant={activeFilter === null ? "default" : "outline"} size="sm">
           <Link href={activeCategory ? `/masters/items?category=${activeCategory}` : "/masters/items"}>
             All ({items.length})
@@ -268,10 +329,27 @@ export default async function ItemsPage({
                           {ITEM_KIND_LABELS[i.kind as ItemKind] ?? i.kind}
                         </span>
                       </td>
-                      <td className="px-4 py-2 font-medium">{i.name}</td>
+                      <td className="px-4 py-2 font-medium">
+                        {i.name}
+                        {i.requireBatchExpiry && (
+                          <Badge variant="warning" className="ml-2 align-middle">
+                            Batch + expiry required
+                          </Badge>
+                        )}
+                        {i.shelfLifeDays ? (
+                          <span className="block text-[11px] font-normal text-muted-foreground">
+                            Shelf life {i.shelfLifeDays} days
+                          </span>
+                        ) : null}
+                      </td>
                       <td className="hidden px-4 py-2 text-xs md:table-cell">{i.category?.name ?? "—"}</td>
                       <td className="hidden px-4 py-2 font-mono text-xs text-muted-foreground lg:table-cell">
                         {[i.sku, i.barcode].filter(Boolean).join(" · ") || "—"}
+                        {i.supplierItemCode && (
+                          <span className="block font-sans text-[11px]">
+                            Supplier code: {i.supplierItemCode}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-2 text-xs">{i.unit}</td>
                       <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(i.salePricePaisa)}</td>
@@ -289,12 +367,21 @@ export default async function ItemsPage({
                         </Badge>
                       </td>
                       <td className="px-4 py-2 text-right">
-                        <Button asChild variant="ghost" size="sm">
-                          <Link href={`/masters/items?edit=${i.id}#form`}>
-                            <Pencil className="h-3.5 w-3.5" />
-                            Edit
-                          </Link>
-                        </Button>
+                        <div className="flex items-center justify-end gap-1">
+                          {tracksStock(i.kind) && (
+                            <Button asChild variant="ghost" size="sm">
+                              <Link href={`/inventory/labels?type=item&itemId=${i.id}`}>
+                                Label
+                              </Link>
+                            </Button>
+                          )}
+                          <Button asChild variant="ghost" size="sm">
+                            <Link href={`/masters/items?edit=${i.id}#form`}>
+                              <Pencil className="h-3.5 w-3.5" />
+                              Edit
+                            </Link>
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))}

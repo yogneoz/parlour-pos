@@ -39,6 +39,11 @@ export async function createSalesReturnAction(
     const refundMode = textField(formData, "refundMode") as "CASH" | "BANK" | "DUE";
     const bankAccountId = textField(formData, "bankAccountId") || null;
     const note = textField(formData, "note") || null;
+    const conditionRaw = textField(formData, "condition") || "RESTOCK";
+    if (conditionRaw !== "RESTOCK" && conditionRaw !== "HOLD" && conditionRaw !== "WRITE_OFF") {
+      throw new Error("Choose Restock, Hold aside or Write off as the return condition.");
+    }
+    const condition = conditionRaw;
     const lines = readReturnLines(formData, "qty_").map((l) => ({
       saleItemId: l.id,
       qtyMilli: l.qtyMilli,
@@ -49,6 +54,7 @@ export async function createSalesReturnAction(
       createSalesReturn(tx, {
         saleId,
         lines,
+        condition,
         refundMode,
         bankAccountId,
         note,
@@ -78,6 +84,7 @@ export async function createPurchaseReturnAction(
     const purchaseId = textField(formData, "purchaseId");
     if (!purchaseId) throw new Error("Choose a purchase bill to return.");
     const note = textField(formData, "note") || null;
+    const claimReason = textField(formData, "claimReason").trim() || null;
     const lines = readReturnLines(formData, "qty_").map((l) => ({
       purchaseLineId: l.id,
       qtyMilli: l.qtyMilli,
@@ -85,7 +92,7 @@ export async function createPurchaseReturnAction(
     if (lines.length === 0) throw new Error("Enter a return quantity for at least one item.");
 
     const result = await prisma.$transaction((tx) =>
-      createPurchaseReturn(tx, { purchaseId, lines, note, userId: user.id }),
+      createPurchaseReturn(tx, { purchaseId, lines, note, claimReason, userId: user.id }),
     );
     returnNo = result.returnNo;
   } catch (err) {

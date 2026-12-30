@@ -12,6 +12,13 @@ import { formatQtyFromMilli, parseQtyToMilli } from "@/lib/quantity";
 import { qtyValuePaisa } from "@/lib/accounting/inventory";
 import { ADJUSTMENT_TYPES, ADJUSTMENT_TYPE_LABELS } from "@/lib/stock";
 
+type StockBatchOption = {
+  id: string;
+  batchNo: string;
+  expiryLabel: string;
+  remainingQtyMilli: number;
+};
+
 type StockItem = {
   id: string;
   name: string;
@@ -21,6 +28,7 @@ type StockItem = {
   stockQtyMilli: number;
   stockValuePaisa: number;
   avgCostPaisa: number;
+  batches: StockBatchOption[];
 };
 
 export function AdjustStockForm({ items, defaultItemId }: { items: StockItem[]; defaultItemId?: string }) {
@@ -30,8 +38,10 @@ export function AdjustStockForm({ items, defaultItemId }: { items: StockItem[]; 
   const [type, setType] = useState("INTERNAL_USE");
   const [qty, setQty] = useState("");
   const [note, setNote] = useState("");
+  const [batchId, setBatchId] = useState("");
 
   const selected = items.find((i) => i.id === itemId) ?? null;
+  const selectedBatch = selected?.batches.find((b) => b.id === batchId) ?? null;
 
   let qtyMilli: number | null = null;
   try {
@@ -42,8 +52,10 @@ export function AdjustStockForm({ items, defaultItemId }: { items: StockItem[]; 
   }
   let valuePaisa = 0;
   let tooMuch = false;
+  let batchTooMuch = false;
   if (selected && qtyMilli) {
     tooMuch = qtyMilli > selected.stockQtyMilli;
+    batchTooMuch = selectedBatch !== null && qtyMilli > selectedBatch.remainingQtyMilli;
     try {
       valuePaisa =
         !tooMuch && qtyMilli === selected.stockQtyMilli && selected.stockValuePaisa > 0
@@ -58,7 +70,15 @@ export function AdjustStockForm({ items, defaultItemId }: { items: StockItem[]; 
   return (
     <form action={formAction} className="space-y-4">
       <Field label="Item">
-        <Select name="itemId" value={itemId} onChange={(e) => setItemId(e.target.value)} required>
+        <Select
+          name="itemId"
+          value={itemId}
+          onChange={(e) => {
+            setItemId(e.target.value);
+            setBatchId("");
+          }}
+          required
+        >
           <option value="">Choose product / consumable...</option>
           {items.map((i) => (
             <option key={i.id} value={i.id}>
@@ -69,6 +89,25 @@ export function AdjustStockForm({ items, defaultItemId }: { items: StockItem[]; 
           ))}
         </Select>
       </Field>
+
+      <input type="hidden" name="batchId" value={batchId} />
+
+      {selected && selected.batches.length > 0 && (
+        <Field
+          label="Batch"
+          hint="Choose the batch to reduce. Leave as FIFO only when stock has no batch."
+        >
+          <Select value={batchId} onChange={(e) => setBatchId(e.target.value)}>
+            <option value="">Use batches in FIFO order (general)</option>
+            {selected.batches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.batchNo || "(no batch no.)"} · exp {b.expiryLabel} · remaining{" "}
+                {formatQtyFromMilli(b.remainingQtyMilli)} {selected.unit}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Reason">
@@ -110,6 +149,17 @@ export function AdjustStockForm({ items, defaultItemId }: { items: StockItem[]; 
               Quantity is more than the stock on hand ({formatQtyFromMilli(selected.stockQtyMilli)} {selected.unit}).
             </p>
           )}
+          {selectedBatch && (
+            <p className="text-xs text-muted-foreground">
+              Batch {selectedBatch.batchNo || "(no number)"} has{" "}
+              {formatQtyFromMilli(selectedBatch.remainingQtyMilli)} {selected.unit} remaining.
+            </p>
+          )}
+          {batchTooMuch && (
+            <p className="text-xs font-medium text-destructive">
+              Quantity is more than the remaining quantity in the selected batch.
+            </p>
+          )}
           {noCost && (
             <p className="text-xs font-medium text-amber-700">
               This item has no purchase cost yet. Record a purchase before adjusting stock.
@@ -135,7 +185,7 @@ export function AdjustStockForm({ items, defaultItemId }: { items: StockItem[]; 
 
       <FormError error={state.error} />
       <SubmitButton
-        disabled={!selected || qtyMilli === null || tooMuch || noCost}
+        disabled={!selected || qtyMilli === null || tooMuch || batchTooMuch || noCost}
         pendingText="Posting adjustment..."
       >
         Post stock adjustment

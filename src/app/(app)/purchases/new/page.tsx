@@ -22,7 +22,20 @@ export default async function NewPurchasePage() {
     prisma.item.findMany({
       where: { active: true, kind: { in: ["RETAIL_PRODUCT", "SALON_CONSUMABLE"] } },
       orderBy: [{ kind: "asc" }, { name: "asc" }],
-      select: { id: true, name: true, sku: true, kind: true, unit: true, purchasePricePaisa: true, stockQtyMilli: true, avgCostPaisa: true },
+      select: {
+        id: true,
+        name: true,
+        sku: true,
+        kind: true,
+        unit: true,
+        purchasePricePaisa: true,
+        stockQtyMilli: true,
+        avgCostPaisa: true,
+        requireBatchExpiry: true,
+        shelfLifeDays: true,
+        supplierItemCode: true,
+        skuHistory: { select: { sku: true }, orderBy: { changedAt: "desc" } },
+      },
     }),
     prisma.bankAccount.findMany({
       where: { active: true, account: { active: true } },

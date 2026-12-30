@@ -227,6 +227,7 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
   }
 
   // Sales return reversal: remove the restocked products and restored consumables.
+  // Held or written-off returns never added stock, so they have no stock lines.
   if (original.salesReturn) {
     const effects = new Map<string, { qtyMilli: number; valuePaisa: number }>();
     for (const line of original.salesReturn.lines) {

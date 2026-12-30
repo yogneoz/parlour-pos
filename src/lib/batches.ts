@@ -5,7 +5,9 @@
 // StockBatchMovement so returns and reversals can restore the same batches.
 
 import type { Tx } from "@/lib/accounting/post";
-import { optionalDualDate } from "@/lib/dates";
+import { formatAdDate, nepalToday, optionalDualDate } from "@/lib/dates";
+import { previewBatchAllocations } from "@/lib/batch-preview";
+import { isExpiredOn } from "@/lib/expiry";
 
 export type BatchRow = {
   id: string;
@@ -322,6 +324,62 @@ export async function restoreSaleBatches(
     restoredMilli += add;
   }
   return { restoredMilli, allocations };
+}
+
+/**
+ * Block a sale or consumable use when FIFO would take any quantity from an expired batch.
+ * Expired stock must be written off or held; it cannot be sold at the counter.
+ */
+export async function assertSaleBatchesNotExpired(
+  tx: Tx,
+  input: { itemId: string; itemName: string; qtyMilli: number; onDate?: Date },
+): Promise<void> {
+  if (input.qtyMilli <= 0) return;
+  const onDate = input.onDate ?? nepalToday();
+  const batches = await tx.itemBatch.findMany({
+    where: { itemId: input.itemId, remainingQtyMilli: { gt: 0 } },
+    orderBy: [{ createdAt: "asc" }],
+  });
+  const preview = previewBatchAllocations(
+    batches.map((b) => ({
+      id: b.id,
+      batchNo: b.batchNo,
+      expiryDate: b.expiryDate,
+      expiryBsDate: b.expiryBsDate,
+      remainingQtyMilli: b.remainingQtyMilli,
+      createdAt: b.createdAt,
+      expired: isExpiredOn(b.expiryDate, onDate),
+    })),
+    input.qtyMilli,
+  );
+  if (preview.expiredQtyMilli <= 0) return;
+  const bad = preview.allocations.find((a) => a.expired);
+  const expiryText = bad?.expiryDate ? formatAdDate(new Date(bad.expiryDate)) : "an earlier date";
+  throw new Error(
+    `Cannot sell ${input.itemName}: FIFO would take expired stock from batch ${bad?.batchNo || "(no number)"} (expiry ${expiryText}). Write off or remove the expired batch first.`,
+  );
+}
+
+/** Set an exact counted quantity for one batch and link the stock movement. */
+export async function setBatchCountExact(
+  tx: Tx,
+  input: { batchId: string; countedQtyMilli: number; stockMovementId?: string | null },
+): Promise<void> {
+  if (!Number.isInteger(input.countedQtyMilli) || input.countedQtyMilli < 0) {
+    throw new Error("Counted batch quantity must be zero or more.");
+  }
+  const batch = await tx.itemBatch.findUnique({ where: { id: input.batchId } });
+  if (!batch) throw new Error("Batch not found.");
+  const diff = input.countedQtyMilli - batch.remainingQtyMilli;
+  if (diff === 0) return;
+  await tx.itemBatch.update({
+    where: { id: batch.id },
+    data: {
+      remainingQtyMilli: input.countedQtyMilli,
+      ...(diff > 0 ? { qtyMilli: batch.qtyMilli + diff } : {}),
+    },
+  });
+  await recordBatchMovement(tx, input.stockMovementId, batch.id, diff);
 }
 
 /** Load batches for items with remaining quantity, sorted for display (expiry first). */

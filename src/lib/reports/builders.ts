@@ -2,7 +2,9 @@
 // page, CSV export and PDF export render identically. All money is integer paisa.
 
 import { CODES } from "@/lib/coa";
-import { averageCostFromValue } from "@/lib/accounting/inventory";
+import { averageCostFromValue, qtyValuePaisa } from "@/lib/accounting/inventory";
+import { allocateProportional } from "@/lib/money";
+import { EXPIRY_SOON_DAYS, expiryDaysLeft, isExpiredOn } from "@/lib/expiry";
 import {
   adToBs,
   formatAdDate,
@@ -1910,6 +1912,642 @@ export async function buildStockLedger(db: Tx, period: ReportPeriod): Promise<Re
   };
 }
 
+// ---------------------------------------------------------------------------
+// Unbatched stock and expiry worklist
+// ---------------------------------------------------------------------------
+
+export async function buildExpiryWorklist(db: Tx, period: ReportPeriod): Promise<ReportDocument> {
+  const today = nepalToday();
+  const [company, items, batches] = await Promise.all([
+    companyName(db),
+    db.item.findMany({
+      where: { kind: { in: ["RETAIL_PRODUCT", "SALON_CONSUMABLE"] } },
+      orderBy: { name: "asc" },
+    }),
+    db.itemBatch.findMany({
+      where: { remainingQtyMilli: { gt: 0 } },
+      include: { item: { select: { name: true, sku: true, unit: true, kind: true, avgCostPaisa: true } } },
+      orderBy: [{ createdAt: "asc" }],
+    }),
+  ]);
+  const batchedByItem = new Map<string, number>();
+  for (const b of batches) {
+    batchedByItem.set(b.itemId, (batchedByItem.get(b.itemId) ?? 0) + b.remainingQtyMilli);
+  }
+  const unbatchedRows: string[][] = [];
+  let unbatchedValueTotal = 0;
+  let unbatchedQtyTotal = 0;
+  for (const item of items) {
+    if (item.stockQtyMilli <= 0) continue;
+    const batched = batchedByItem.get(item.id) ?? 0;
+    const unbatched = Math.max(0, item.stockQtyMilli - batched);
+    if (unbatched <= 0) continue;
+    let value = 0;
+    try {
+      value = qtyValuePaisa(unbatched, item.avgCostPaisa);
+    } catch {
+      value = 0;
+    }
+    unbatchedQtyTotal += unbatched;
+    unbatchedValueTotal += value;
+    unbatchedRows.push([
+      item.name,
+      item.sku ?? "—",
+      item.kind === "RETAIL_PRODUCT" ? "Retail product" : "Salon consumable",
+      `${formatQtyFromMilli(item.stockQtyMilli)} ${item.unit}`,
+      `${formatQtyFromMilli(batched)} ${item.unit}`,
+      `${formatQtyFromMilli(unbatched)} ${item.unit}`,
+      fmt(value),
+    ]);
+  }
+
+  type BatchRow = {
+    batch: (typeof batches)[number];
+    valuePaisa: number;
+    daysLeft: number | null;
+    expired: boolean;
+    soon: boolean;
+  };
+  const batchRows: BatchRow[] = [];
+  for (const b of batches) {
+    let valuePaisa = 0;
+    try {
+      valuePaisa = qtyValuePaisa(b.remainingQtyMilli, b.item.avgCostPaisa);
+    } catch {
+      valuePaisa = 0;
+    }
+    const expired = isExpiredOn(b.expiryDate, today);
+    const daysLeft = expiryDaysLeft(b.expiryDate, today);
+    const soon = !expired && daysLeft !== null && daysLeft <= EXPIRY_SOON_DAYS;
+    batchRows.push({ batch: b, valuePaisa, daysLeft, expired, soon });
+  }
+  batchRows.sort((a, b) => {
+    if (a.expired !== b.expired) return a.expired ? -1 : 1;
+    if (a.soon !== b.soon) return a.soon ? -1 : 1;
+    return (a.daysLeft ?? 99999) - (b.daysLeft ?? 99999);
+  });
+  const expiredRows: string[][] = [];
+  const soonRows: string[][] = [];
+  let expiredValue = 0;
+  let soonValue = 0;
+  for (const r of batchRows) {
+    if (!r.expired && !r.soon) continue;
+    const row = [
+      r.batch.item.name,
+      r.batch.item.sku ?? "—",
+      r.batch.batchNo || "—",
+      r.batch.expiryDate ? `${formatAdDate(r.batch.expiryDate)}${r.batch.expiryBsDate ? ` / ${formatBsReadable(r.batch.expiryBsDate)} BS` : ""}` : "No expiry",
+      r.daysLeft === null ? "—" : r.daysLeft < 0 ? `${Math.abs(r.daysLeft)} day(s) overdue` : `${r.daysLeft} day(s)`,
+      `${formatQtyFromMilli(r.batch.remainingQtyMilli)} ${r.batch.item.unit}`,
+      fmt(r.valuePaisa),
+      r.expired ? "Expired" : "Near expiry",
+    ];
+    if (r.expired) {
+      expiredRows.push(row);
+      expiredValue += r.valuePaisa;
+    } else {
+      soonRows.push(row);
+      soonValue += r.valuePaisa;
+    }
+  }
+  const batchColumns = [
+    { label: "Item" },
+    { label: "SKU" },
+    { label: "Batch" },
+    { label: "Expiry" },
+    { label: "Days" },
+    { label: "Remaining", align: "right" as const },
+    { label: "Value", align: "right" as const },
+    { label: "Status" },
+  ];
+  const blocks: ReportBlock[] = [
+    {
+      kind: "lines",
+      rows: [
+        { label: "Items with unbatched stock", value: String(unbatchedRows.length), bold: true },
+        { label: "Unbatched quantity (all units)", value: formatQtyFromMilli(unbatchedQtyTotal) },
+        { label: "Unbatched stock value", value: fmt(unbatchedValueTotal), bold: true },
+        { label: "Expired batches", value: `${expiredRows.length} · ${fmt(expiredValue)}`, bold: true },
+        { label: `Batches expiring in ${EXPIRY_SOON_DAYS} days`, value: `${soonRows.length} · ${fmt(soonValue)}`, bold: true },
+      ],
+    },
+    { kind: "heading", text: "Unbatched stock" },
+    {
+      kind: "table",
+      columns: [
+        { label: "Item" },
+        { label: "SKU" },
+        { label: "Kind" },
+        { label: "Stock", align: "right" },
+        { label: "Batched", align: "right" },
+        { label: "Unbatched", align: "right" },
+        { label: "Value", align: "right" },
+      ],
+      rows: unbatchedRows,
+      footer: unbatchedRows.length ? [["Total", "", "", "", "", formatQtyFromMilli(unbatchedQtyTotal), fmt(unbatchedValueTotal)]] : undefined,
+      emptyText: "Every item with stock is fully covered by batches.",
+    },
+    { kind: "heading", text: "Expired batches" },
+    {
+      kind: "table",
+      columns: batchColumns,
+      rows: expiredRows,
+      footer: expiredRows.length ? [["Total", "", "", "", "", "", fmt(expiredValue), ""]] : undefined,
+      emptyText: "No expired batches with remaining stock.",
+    },
+    { kind: "heading", text: `Near-expiry batches (within ${EXPIRY_SOON_DAYS} days)` },
+    {
+      kind: "table",
+      columns: batchColumns,
+      rows: soonRows,
+      footer: soonRows.length ? [["Total", "", "", "", "", "", fmt(soonValue), ""]] : undefined,
+      emptyText: "No batches are near expiry.",
+    },
+    {
+      kind: "note",
+      text: `Expiry status is a current snapshot as of ${formatBsReadable(adToBs(today))} BS. Unbatched value uses the item weighted average cost. Add a batch on Expiry & Batches to cover unbatched stock, and write off expired stock before sale.`,
+    },
+  ];
+  return {
+    title: "Unbatched Stock & Expiry Worklist",
+    subtitle: `Current stock as of ${formatBsReadable(adToBs(today))} BS (${formatAdDate(today)} AD)`,
+    meta: baseMeta(company, period),
+    blocks,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Batch traceability and recall
+// ---------------------------------------------------------------------------
+
+export async function buildBatchTrace(db: Tx, period: ReportPeriod): Promise<ReportDocument> {
+  const company = await companyName(db);
+  const batches = await db.itemBatch.findMany({
+    where: { stockBatchMovements: { some: { stockMovement: { adDate: { lte: period.to } } } } },
+    include: {
+      item: { select: { name: true, sku: true, unit: true, kind: true } },
+      stockBatchMovements: {
+        include: { stockMovement: { include: { voucher: { select: { voucherNo: true, type: true, status: true } } } } },
+      },
+    },
+    orderBy: [{ createdAt: "asc" }],
+  });
+  const movements = batches.flatMap((b) => b.stockBatchMovements.map((bm) => bm.stockMovement));
+  const idsBy = (type: string) => [
+    ...new Set(
+      movements.filter((m) => m.type === type && m.sourceId).map((m) => m.sourceId as string),
+    ),
+  ];
+  const saleIds = idsBy("SALE");
+  const purchaseIds = idsBy("PURCHASE");
+  const salesReturnIds = idsBy("SALES_RETURN");
+  const purchaseReturnIds = idsBy("PURCHASE_RETURN");
+  const adjustmentIds = idsBy("STOCK_ADJUSTMENT");
+  const stocktakeIds = idsBy("STOCKTAKE");
+  const reversalIds = idsBy("REVERSAL");
+  const [sales, purchases, salesReturns, purchaseReturns, adjustments, stocktakes, originalVouchers] =
+    await Promise.all([
+      saleIds.length ? db.sale.findMany({ where: { id: { in: saleIds } }, include: { customer: { select: { name: true, phone: true } } } }) : [],
+      purchaseIds.length ? db.purchase.findMany({ where: { id: { in: purchaseIds } }, include: { vendor: { select: { name: true } } } }) : [],
+      salesReturnIds.length
+        ? db.salesReturn.findMany({
+            where: { id: { in: salesReturnIds } },
+            include: { sale: { select: { invoiceNo: true } }, customer: { select: { name: true } } },
+          })
+        : [],
+      purchaseReturnIds.length
+        ? db.purchaseReturn.findMany({
+            where: { id: { in: purchaseReturnIds } },
+            include: { vendor: { select: { name: true } }, purchase: { select: { purchaseNo: true } } },
+          })
+        : [],
+      adjustmentIds.length ? db.stockAdjustment.findMany({ where: { id: { in: adjustmentIds } } }) : [],
+      stocktakeIds.length ? db.stocktake.findMany({ where: { id: { in: stocktakeIds } } }) : [],
+      reversalIds.length
+        ? db.voucher.findMany({
+            where: { id: { in: reversalIds } },
+            select: { id: true, voucherNo: true, type: true, status: true },
+          })
+        : [],
+    ]);
+  const saleById = new Map(sales.map((s) => [s.id, s]));
+  const purchaseById = new Map(purchases.map((p) => [p.id, p]));
+  const salesReturnById = new Map(salesReturns.map((r) => [r.id, r]));
+  const purchaseReturnById = new Map(purchaseReturns.map((r) => [r.id, r]));
+  const adjustmentById = new Map(adjustments.map((a) => [a.id, a]));
+  const stocktakeById = new Map(stocktakes.map((s) => [s.id, s]));
+  const originalVoucherById = new Map(originalVouchers.map((v) => [v.id, v]));
+
+  const describe = (m: (typeof movements)[number]) => {
+    const type = m.type;
+    if (type === "PURCHASE") {
+      const p = m.sourceId ? purchaseById.get(m.sourceId) : undefined;
+      return {
+        stage: "Purchase",
+        document: p?.purchaseNo ?? m.voucher?.voucherNo ?? "—",
+        path: p
+          ? `Vendor: ${p.vendor.name}${p.supplierBillNo ? ` · supplier bill ${p.supplierBillNo}` : ""}`
+          : m.note ?? "",
+      };
+    }
+    if (type === "SALE") {
+      const s = m.sourceId ? saleById.get(m.sourceId) : undefined;
+      return {
+        stage: "Sale",
+        document: s?.invoiceNo ?? m.voucher?.voucherNo ?? "—",
+        path: s
+          ? `Customer: ${s.customer?.name ?? "Walk-in"}${s.customer?.phone ? ` · ${s.customer.phone}` : ""}`
+          : m.note ?? "",
+      };
+    }
+    if (type === "SALES_RETURN") {
+      const r = m.sourceId ? salesReturnById.get(m.sourceId) : undefined;
+      return {
+        stage: "Sales return",
+        document: r?.returnNo ?? m.voucher?.voucherNo ?? "—",
+        path: r
+          ? `Bill ${r.sale.invoiceNo} · ${r.customer?.name ?? "Walk-in"} · condition ${r.condition}`
+          : m.note ?? "",
+      };
+    }
+    if (type === "PURCHASE_RETURN") {
+      const r = m.sourceId ? purchaseReturnById.get(m.sourceId) : undefined;
+      return {
+        stage: "Purchase return",
+        document: r?.returnNo ?? m.voucher?.voucherNo ?? "—",
+        path: r
+          ? `Vendor ${r.vendor.name} · purchase ${r.purchase.purchaseNo}${r.claimReason ? ` · claim: ${r.claimReason}` : ""}`
+          : m.note ?? "",
+      };
+    }
+    if (type === "STOCK_ADJUSTMENT") {
+      const a = m.sourceId ? adjustmentById.get(m.sourceId) : undefined;
+      return {
+        stage: `Adjustment (${a?.type ?? "STOCK"})`,
+        document: a?.adjustmentNo ?? m.voucher?.voucherNo ?? "—",
+        path: m.note ?? a?.note ?? "",
+      };
+    }
+    if (type === "STOCKTAKE") {
+      const s = m.sourceId ? stocktakeById.get(m.sourceId) : undefined;
+      return {
+        stage: "Stocktake",
+        document: s?.stocktakeNo ?? m.voucher?.voucherNo ?? "—",
+        path: m.note ?? "",
+      };
+    }
+    if (type === "REVERSAL") {
+      const orig = m.sourceId ? originalVoucherById.get(m.sourceId) : undefined;
+      return {
+        stage: "Reversal",
+        document: m.voucher?.voucherNo ?? "—",
+        path: orig ? `Reversal of ${orig.voucherNo} (${voucherTypeLabel(orig.type)})` : m.note ?? "",
+      };
+    }
+    if (type === "OPENING") {
+      return {
+        stage: "Opening",
+        document: m.voucher?.voucherNo ?? "—",
+        path: m.note ?? "Opening stock batch",
+      };
+    }
+    return { stage: type, document: m.voucher?.voucherNo ?? "—", path: m.note ?? "" };
+  };
+
+  const rows: string[][] = [];
+  for (const batch of batches) {
+    const links = [...batch.stockBatchMovements]
+      .filter((bm) => bm.stockMovement.adDate.getTime() <= period.to.getTime())
+      .sort((a, b) => {
+        const t = a.stockMovement.adDate.getTime() - b.stockMovement.adDate.getTime();
+        return t !== 0 ? t : a.stockMovement.createdAt.getTime() - b.stockMovement.createdAt.getTime();
+      });
+    for (const bm of links) {
+      const m = bm.stockMovement;
+      const d = describe(m);
+      const absM = Math.abs(m.qtyMilli) || 1;
+      const linkedValue = Math.round((Math.abs(m.valuePaisa) * Math.abs(bm.qtyMilli)) / absM);
+      const signedValue = m.qtyMilli >= 0 ? linkedValue : -linkedValue;
+      rows.push([
+        `${batch.item.name}${batch.batchNo ? ` / ${batch.batchNo}` : " / (no batch no.)"}`,
+        batch.item.sku ?? "—",
+        batch.expiryDate ? `${formatAdDate(batch.expiryDate)}${batch.expiryBsDate ? ` / ${formatBsReadable(batch.expiryBsDate)} BS` : ""}` : "No expiry",
+        formatAdDate(m.adDate),
+        d.stage,
+        d.document,
+        d.path,
+        `${formatQtyFromMilli(bm.qtyMilli)} ${batch.item.unit}`,
+        fmt(signedValue),
+      ]);
+    }
+  }
+  return {
+    title: "Batch Traceability & Recall",
+    subtitle: period.rangeText,
+    meta: baseMeta(company, period),
+    blocks: [
+      {
+        kind: "table",
+        columns: [
+          { label: "Item / batch" },
+          { label: "SKU" },
+          { label: "Expiry" },
+          { label: "Date" },
+          { label: "Stage" },
+          { label: "Document" },
+          { label: "Customer / vendor / path" },
+          { label: "Batch qty", align: "right" },
+          { label: "Value", align: "right" },
+        ],
+        rows,
+        emptyText: "No batches have stock movements up to this period end.",
+      },
+      {
+        kind: "note",
+        text:
+          "Trace path shows every linked batch movement: purchase and vendor, sale and customer, sales return and bill, purchase return and claim, adjustment, stocktake, opening and reversal. For a recall, filter the batch row and contact the customers shown on sale rows. Both a reversed document and its reversal are listed so the path stays complete.",
+      },
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Batch-level profit and expiry loss
+// ---------------------------------------------------------------------------
+
+export async function buildBatchProfit(db: Tx, period: ReportPeriod): Promise<ReportDocument> {
+  const today = nepalToday();
+  const [company, batches, batchMoves] = await Promise.all([
+    companyName(db),
+    db.itemBatch.findMany({
+      include: { item: { select: { id: true, name: true, sku: true, unit: true, avgCostPaisa: true } } },
+      orderBy: [{ createdAt: "asc" }],
+    }),
+    db.stockBatchMovement.findMany({
+      where: { stockMovement: { adDate: { gte: period.from, lte: period.to } } },
+      include: { stockMovement: true },
+    }),
+  ]);
+  const movesByBatch = new Map<string, typeof batchMoves>();
+  for (const bm of batchMoves) {
+    const list = movesByBatch.get(bm.batchId) ?? [];
+    list.push(bm);
+    movesByBatch.set(bm.batchId, list);
+  }
+  const saleIds = [
+    ...new Set(
+      batchMoves
+        .filter((bm) => bm.stockMovement.type === "SALE" && bm.stockMovement.sourceId)
+        .map((bm) => bm.stockMovement.sourceId as string),
+    ),
+  ];
+  const returnIds = [
+    ...new Set(
+      batchMoves
+        .filter((bm) => bm.stockMovement.type === "SALES_RETURN" && bm.stockMovement.sourceId)
+        .map((bm) => bm.stockMovement.sourceId as string),
+    ),
+  ];
+  const [sales, salesReturns] = await Promise.all([
+    saleIds.length
+      ? db.sale.findMany({
+          where: { id: { in: saleIds } },
+          include: { items: true, voucher: { select: { status: true } } },
+        })
+      : [],
+    returnIds.length
+      ? db.salesReturn.findMany({
+          where: { id: { in: returnIds } },
+          include: { lines: true, voucher: { select: { status: true } } },
+        })
+      : [],
+  ]);
+  const saleById = new Map(sales.map((s) => [s.id, s]));
+  const returnById = new Map(salesReturns.map((r) => [r.id, r]));
+
+  type Stat = {
+    soldQtyMilli: number;
+    returnedQtyMilli: number;
+    salesPaisa: number;
+    cogsPaisa: number;
+    writeOffQtyMilli: number;
+    writeOffValuePaisa: number;
+  };
+  const stats = new Map<string, Stat>();
+  const getStat = (batchId: string): Stat => {
+    const cur = stats.get(batchId) ?? {
+      soldQtyMilli: 0,
+      returnedQtyMilli: 0,
+      salesPaisa: 0,
+      cogsPaisa: 0,
+      writeOffQtyMilli: 0,
+      writeOffValuePaisa: 0,
+    };
+    stats.set(batchId, cur);
+    return cur;
+  };
+
+  // Sales revenue and COGS by batch: allocate each sale movement across its batch links.
+  const saleMoves = batchMoves.filter(
+    (bm) => bm.stockMovement.type === "SALE" && bm.stockMovement.qtyMilli < 0,
+  );
+  const saleMoveGroups = new Map<string, typeof saleMoves>();
+  for (const bm of saleMoves) {
+    const key = bm.stockMovement.id;
+    const list = saleMoveGroups.get(key) ?? [];
+    list.push(bm);
+    saleMoveGroups.set(key, list);
+  }
+  for (const group of saleMoveGroups.values()) {
+    const m = group[0].stockMovement;
+    const sale = m.sourceId ? saleById.get(m.sourceId) : undefined;
+    if (!sale || sale.voucher.status === "REVERSED") continue;
+    const saleLineNet = sale.items.reduce((s, it) => s + it.lineTotalPaisa - it.discountPaisa, 0);
+    const itemLines = sale.items.filter((it) => it.itemId === m.itemId && it.kind === "RETAIL_PRODUCT");
+    const itemLineNet = itemLines.reduce((s, it) => s + it.lineTotalPaisa - it.discountPaisa, 0);
+    const itemRevenue =
+      itemLineNet - allocateProportional(sale.discountPaisa, itemLineNet, saleLineNet || 1);
+    const totalQty = -m.qtyMilli;
+    const totalCost = -m.valuePaisa;
+    let leftRevenue = itemRevenue;
+    let leftCost = totalCost;
+    let leftQty = totalQty;
+    group.sort((a, b) => b.qtyMilli - a.qtyMilli);
+    group.forEach((bm, idx) => {
+      const qty = Math.abs(bm.qtyMilli);
+      const isLast = idx === group.length - 1;
+      const rev = isLast ? leftRevenue : allocateProportional(leftRevenue, qty, leftQty || 1);
+      const cost = isLast ? leftCost : allocateProportional(leftCost, qty, leftQty || 1);
+      const st = getStat(bm.batchId);
+      st.salesPaisa += rev;
+      st.cogsPaisa += cost;
+      leftRevenue -= rev;
+      leftCost -= cost;
+      leftQty -= qty;
+    });
+  }
+  // Sold quantity by batch (active sales only).
+  for (const bm of saleMoves) {
+    const m = bm.stockMovement;
+    const sale = m.sourceId ? saleById.get(m.sourceId) : undefined;
+    if (!sale || sale.voucher.status === "REVERSED") continue;
+    getStat(bm.batchId).soldQtyMilli += Math.abs(bm.qtyMilli);
+  }
+  // Sales returns reduce batch sales/COGS and increase returned qty.
+  for (const bm of batchMoves.filter(
+    (x) => x.stockMovement.type === "SALES_RETURN" && x.stockMovement.qtyMilli > 0,
+  )) {
+    const m = bm.stockMovement;
+    const ret = m.sourceId ? returnById.get(m.sourceId) : undefined;
+    if (!ret || ret.voucher.status === "REVERSED") continue;
+    const lines = ret.lines.filter((l) => l.itemId === m.itemId && l.restockQtyMilli > 0);
+    const totalQty = lines.reduce((s, l) => s + l.restockQtyMilli, 0);
+    if (totalQty <= 0) continue;
+    const totalNet = lines.reduce((s, l) => s + l.netPaisa, 0);
+    const totalCost = lines.reduce((s, l) => s + l.restockCostPaisa, 0);
+    const qty = Math.abs(bm.qtyMilli);
+    const st = getStat(bm.batchId);
+    st.returnedQtyMilli += qty;
+    st.salesPaisa -= allocateProportional(totalNet, qty, totalQty);
+    st.cogsPaisa -= allocateProportional(totalCost, qty, totalQty);
+  }
+  // Write-offs: damaged category movements (adjustments and stocktake shortages), net reversals.
+  for (const bm of batchMoves) {
+    const m = bm.stockMovement;
+    if (m.category !== "DAMAGED") continue;
+    const absM = Math.abs(m.qtyMilli) || 1;
+    const value = Math.round((Math.abs(m.valuePaisa) * Math.abs(bm.qtyMilli)) / absM);
+    if (bm.qtyMilli < 0 && m.type !== "REVERSAL") {
+      const st = getStat(bm.batchId);
+      st.writeOffQtyMilli += Math.abs(bm.qtyMilli);
+      st.writeOffValuePaisa += value;
+    } else if (bm.qtyMilli > 0 && m.type === "REVERSAL") {
+      const st = getStat(bm.batchId);
+      st.writeOffQtyMilli = Math.max(0, st.writeOffQtyMilli - Math.abs(bm.qtyMilli));
+      st.writeOffValuePaisa = Math.max(0, st.writeOffValuePaisa - value);
+    }
+  }
+
+  const rows: string[][] = [];
+  const totals = {
+    soldQtyMilli: 0,
+    returnedQtyMilli: 0,
+    salesPaisa: 0,
+    cogsPaisa: 0,
+    writeOffQtyMilli: 0,
+    writeOffValuePaisa: 0,
+    remainingQtyMilli: 0,
+    remainingValuePaisa: 0,
+  };
+  for (const batch of batches) {
+    const st = getStat(batch.id);
+    const hasPeriodMoves = (movesByBatch.get(batch.id)?.length ?? 0) > 0;
+    if (!hasPeriodMoves && batch.remainingQtyMilli <= 0) continue;
+    let remainingValue = 0;
+    try {
+      remainingValue = qtyValuePaisa(batch.remainingQtyMilli, batch.item.avgCostPaisa);
+    } catch {
+      remainingValue = 0;
+    }
+    const margin = st.salesPaisa - st.cogsPaisa;
+    const expired = isExpiredOn(batch.expiryDate, today);
+    const daysLeft = expiryDaysLeft(batch.expiryDate, today);
+    const status = expired
+      ? "Expired"
+      : daysLeft !== null && daysLeft <= EXPIRY_SOON_DAYS
+        ? "Near expiry"
+        : batch.expiryDate
+          ? "OK"
+          : "No expiry";
+    totals.soldQtyMilli += st.soldQtyMilli;
+    totals.returnedQtyMilli += st.returnedQtyMilli;
+    totals.salesPaisa += st.salesPaisa;
+    totals.cogsPaisa += st.cogsPaisa;
+    totals.writeOffQtyMilli += st.writeOffQtyMilli;
+    totals.writeOffValuePaisa += st.writeOffValuePaisa;
+    totals.remainingQtyMilli += batch.remainingQtyMilli;
+    totals.remainingValuePaisa += remainingValue;
+    rows.push([
+      batch.batchNo || "(no number)",
+      `${batch.item.name}${batch.item.sku ? ` · ${batch.item.sku}` : ""}`,
+      batch.expiryDate ? `${formatAdDate(batch.expiryDate)}${batch.expiryBsDate ? ` / ${formatBsReadable(batch.expiryBsDate)} BS` : ""}` : "No expiry",
+      status,
+      `${formatQtyFromMilli(st.soldQtyMilli)} ${batch.item.unit}`,
+      fmt(st.salesPaisa),
+      fmt(st.cogsPaisa),
+      fmt(margin),
+      `${formatQtyFromMilli(st.writeOffQtyMilli)} ${batch.item.unit}`,
+      fmt(st.writeOffValuePaisa),
+      `${formatQtyFromMilli(st.returnedQtyMilli)} ${batch.item.unit}`,
+      `${formatQtyFromMilli(batch.remainingQtyMilli)} ${batch.item.unit}`,
+      fmt(remainingValue),
+    ]);
+  }
+  const grossMargin = totals.salesPaisa - totals.cogsPaisa;
+  const footer = rows.length
+    ? [
+        [
+          "Total",
+          "",
+          "",
+          "",
+          formatQtyFromMilli(totals.soldQtyMilli),
+          fmt(totals.salesPaisa),
+          fmt(totals.cogsPaisa),
+          fmt(grossMargin),
+          formatQtyFromMilli(totals.writeOffQtyMilli),
+          fmt(totals.writeOffValuePaisa),
+          formatQtyFromMilli(totals.returnedQtyMilli),
+          formatQtyFromMilli(totals.remainingQtyMilli),
+          fmt(totals.remainingValuePaisa),
+        ],
+      ]
+    : undefined;
+  return {
+    title: "Batch Profit & Expiry Loss",
+    subtitle: period.rangeText,
+    meta: baseMeta(company, period),
+    blocks: [
+      {
+        kind: "lines",
+        rows: [
+          { label: "Net batch sales", value: fmt(totals.salesPaisa), bold: true },
+          { label: "Batch cost of goods sold", value: fmt(totals.cogsPaisa) },
+          { label: "Gross margin", value: fmt(grossMargin), bold: true },
+          { label: "Write-off value (expired, damaged, stocktake shortage)", value: fmt(totals.writeOffValuePaisa), bold: true },
+          { label: "Remaining batch value", value: fmt(totals.remainingValuePaisa), bold: true },
+        ],
+      },
+      {
+        kind: "table",
+        columns: [
+          { label: "Batch" },
+          { label: "Item" },
+          { label: "Expiry" },
+          { label: "Status" },
+          { label: "Sold qty", align: "right" },
+          { label: "Sales", align: "right" },
+          { label: "COGS", align: "right" },
+          { label: "Margin", align: "right" },
+          { label: "Write-off qty", align: "right" },
+          { label: "Write-off value", align: "right" },
+          { label: "Returned qty", align: "right" },
+          { label: "Remaining qty", align: "right" },
+          { label: "Remaining value", align: "right" },
+        ],
+        rows,
+        footer,
+        emptyText: "No batches with activity in this period.",
+      },
+      {
+        kind: "note",
+        text:
+          "Sales and COGS are allocated to batches from stock movements in the period and net of active sales returns. Write-off value includes expired, wastage, internal-use and other stock adjustments plus stocktake shortages, net of reversals. Remaining value uses the current item weighted average cost. Expiry status is shown as of today.",
+      },
+    ],
+  };
+}
+
 export const REPORT_DEFS = [
   {
     slug: "day-book",
@@ -1981,6 +2619,21 @@ export const REPORT_DEFS = [
     title: "Academy Fees",
     description: "Academy fee collections by course and batch, advances, refunds and outstanding dues.",
   },
+  {
+    slug: "expiry-worklist",
+    title: "Unbatched Stock & Expiry Worklist",
+    description: "Unbatched stock by item, plus expired and near-expiry batches with value.",
+  },
+  {
+    slug: "batch-trace",
+    title: "Batch Traceability & Recall",
+    description: "Full batch path from purchase to sale, customer, return, adjustment and reversal.",
+  },
+  {
+    slug: "batch-profit",
+    title: "Batch Profit & Expiry Loss",
+    description: "Sales, margin, write-offs and remaining value for each batch.",
+  },
 ] as const;
 
 export type ReportSlug = (typeof REPORT_DEFS)[number]["slug"];
@@ -2041,6 +2694,12 @@ export async function buildReport(
       return buildPayrollRegister(db, period);
     case "academy-fees":
       return buildAcademyFees(db, period);
+    case "expiry-worklist":
+      return buildExpiryWorklist(db, period);
+    case "batch-trace":
+      return buildBatchTrace(db, period);
+    case "batch-profit":
+      return buildBatchProfit(db, period);
     default:
       throw new Error("Unknown report.");
   }

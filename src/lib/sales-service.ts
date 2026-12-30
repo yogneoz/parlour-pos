@@ -12,7 +12,7 @@ import { applyStockMovement, nextStockState, stockOutValuePaisa, stockStateOf, t
 import type { VoucherLineInput } from "@/lib/accounting/voucher";
 import { verifyPin } from "@/lib/auth/password";
 import { vatForTaxable } from "@/lib/tax";
-import { consumeBatchesFifo } from "@/lib/batches";
+import { assertSaleBatchesNotExpired, consumeBatchesFifo } from "@/lib/batches";
 import { isBaseUnit } from "@/lib/items";
 import { creditDueDate } from "@/lib/credit";
 import { isProviderCode } from "@/lib/payments";
@@ -245,6 +245,28 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
         `Not enough stock for ${item.name}. Needed ${formatQtyFromMilli(qtyMilli)} ${item.unit}, in stock ${formatQtyFromMilli(item.stockQtyMilli)} ${item.unit}.`,
       );
     }
+  }
+
+  // Expired batches must be written off or held, not sold through POS.
+  for (const [itemId, qtyMilli] of qtyByItem) {
+    const item = itemById.get(itemId)!;
+    if (item.kind === "RETAIL_PRODUCT") {
+      await assertSaleBatchesNotExpired(tx, {
+        itemId,
+        itemName: item.name,
+        qtyMilli,
+        onDate: adDate,
+      });
+    }
+  }
+  for (const [itemId, qtyMilli] of consumableQtyByItem) {
+    const item = itemById.get(itemId)!;
+    await assertSaleBatchesNotExpired(tx, {
+      itemId,
+      itemName: item.name,
+      qtyMilli,
+      onDate: adDate,
+    });
   }
 
   // Cost the stock lines from the item's book value and WAC in line order. This is the

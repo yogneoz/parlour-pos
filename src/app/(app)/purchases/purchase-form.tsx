@@ -26,6 +26,10 @@ type ItemOption = {
   purchasePricePaisa: number;
   stockQtyMilli: number;
   avgCostPaisa: number;
+  requireBatchExpiry: boolean;
+  shelfLifeDays: number | null;
+  supplierItemCode: string | null;
+  skuHistory: Array<{ sku: string }>;
 };
 
 type Line = { key: number; itemId: string; qty: string; unitCost: string; batchNo: string; expiry: string };
@@ -48,6 +52,14 @@ function parseQty(text: string): number | null {
   }
 }
 
+function addDaysToIsoDate(isoDate: string, days: number): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!m) return null;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days));
+  if (Number.isNaN(d.getTime())) return null;
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
 function buildLines(lines: Line[], itemById: Map<string, ItemOption>) {
   let lineError: string | null = null;
   let totalPaisa = 0;
@@ -62,6 +74,12 @@ function buildLines(lines: Line[], itemById: Map<string, ItemOption>) {
       lineError = lineError ?? "Expiry date must be in YYYY-MM-DD format.";
     }
     if (l.batchNo.trim().length > 60) lineError = lineError ?? "Batch number must be at most 60 characters.";
+    if (item?.requireBatchExpiry && !l.batchNo.trim()) {
+      lineError = lineError ?? `${item.name} requires a batch number on every purchase line.`;
+    }
+    if (item?.requireBatchExpiry && !l.expiry.trim()) {
+      lineError = lineError ?? `${item.name} requires an expiry date on every purchase line.`;
+    }
     let lineTotalPaisa = 0;
     if (item && qtyMilli && unitCostPaisa !== null) {
       try {
@@ -126,6 +144,10 @@ export function PurchaseForm({
                 item && !l.unitCost && item.purchasePricePaisa > 0
                   ? paisaToInput(item.purchasePricePaisa)
                   : l.unitCost,
+              expiry:
+                item?.shelfLifeDays && date.trim()
+                  ? (addDaysToIsoDate(date, item.shelfLifeDays) ?? l.expiry)
+                  : l.expiry,
             }
           : l,
       ),
@@ -284,7 +306,9 @@ export function PurchaseForm({
                       {items.map((i) => (
                         <option key={i.id} value={i.id}>
                           {i.name}
-                          {i.sku ? ` · ${i.sku}` : ""} ({i.unit})
+                          {i.sku ? ` · ${i.sku}` : ""}
+                          {i.supplierItemCode ? ` · supplier ${i.supplierItemCode}` : ""} (
+                          {i.unit})
                         </option>
                       ))}
                     </Select>
@@ -306,7 +330,10 @@ export function PurchaseForm({
                       aria-label="Unit cost in rupees"
                     />
                   </Field>
-                  <Field label="Batch no. (optional)" className="sm:col-span-2">
+                  <Field
+                    label={item?.requireBatchExpiry ? "Batch no. (required)" : "Batch no. (optional)"}
+                    className="sm:col-span-2"
+                  >
                     <Input
                       value={l.batchNo}
                       onChange={(e) => updateLine(l.key, { batchNo: e.target.value })}
@@ -315,7 +342,16 @@ export function PurchaseForm({
                       aria-label="Batch number"
                     />
                   </Field>
-                  <Field label="Expiry (optional)" className="sm:col-span-2">
+                  <Field
+                    label={
+                      item?.requireBatchExpiry
+                        ? "Expiry (required)"
+                        : item?.shelfLifeDays
+                          ? `Expiry (suggested +${item.shelfLifeDays}d)`
+                          : "Expiry (optional)"
+                    }
+                    className="sm:col-span-2"
+                  >
                     <DateInputWithBs
                       type="date"
                       value={l.expiry}

@@ -283,6 +283,9 @@ model Item {
   stockQtyMilli      Int      @default(0) // on-hand quantity x 1000 (products and consumables)
   stockValuePaisa    Int      @default(0) // book value of stock on hand in paisa
   avgCostPaisa       Int      @default(0) // weighted average cost per unit (Phase 3)
+  requireBatchExpiry Boolean  @default(false) // purchases must enter batch number and expiry
+  shelfLifeDays      Int? // suggested days from purchase date to expiry
+  supplierItemCode   String?
   categoryId         String?
   notes              String?
   active             Boolean  @default(true)
@@ -291,6 +294,7 @@ model Item {
 
   category         Category?        @relation(fields: [categoryId], references: [id])
   priceHistory     ItemPriceHistory[]
+  skuHistory       ItemSkuHistory[]
   saleItems        SaleItem[]
   purchaseLines    PurchaseLine[]
   stockAdjustments StockAdjustment[]
@@ -568,6 +572,7 @@ model PurchaseLine {
   batchNo        String?
   expiryDate     DateTime?
   expiryBsDate   String?
+  batchId        String?
 
   purchase Purchase @relation(fields: [purchaseId], references: [id])
   item     Item     @relation(fields: [itemId], references: [id])
@@ -691,6 +696,7 @@ model SalesReturn {
   vatPaisa       Int      @default(0)
   totalPaisa     Int // refund value including VAT
   restockCostPaisa Int    @default(0)
+  condition      String   @default("RESTOCK") // "RESTOCK" | "HOLD" | "WRITE_OFF"
   refundMode     String // "CASH" | "BANK" | "DUE"
   bankAccountId  String?
   voucherId      String   @unique
@@ -772,6 +778,7 @@ model PurchaseReturn {
   totalPaisa    Int
   voucherId     String   @unique
   note          String?
+  claimReason   String?
   createdById   String
   createdAt     DateTime @default(now())
 
@@ -924,6 +931,8 @@ model StocktakeLine {
   diffQtyMilli    Int // counted - system
   unitCostPaisa   Int
   valuePaisa      Int // signed diff value at weighted average cost
+  batchId         String?
+  batchNo         String?
 
   stocktake Stocktake @relation(fields: [stocktakeId], references: [id])
   item      Item      @relation(fields: [itemId], references: [id])
@@ -999,6 +1008,21 @@ model Category {
   updatedAt   DateTime @updatedAt
 
   items Item[]
+}
+
+// Older SKU codes for an item. Old labels, bills and reports still find the item,
+// and the code cannot be reused by another item.
+model ItemSkuHistory {
+  id          String   @id @default(cuid())
+  itemId      String
+  sku         String
+  changedById String?
+  changedAt   DateTime @default(now())
+
+  item Item @relation(fields: [itemId], references: [id])
+
+  @@index([itemId, changedAt])
+  @@index([sku])
 }
 
 model ItemPriceHistory {

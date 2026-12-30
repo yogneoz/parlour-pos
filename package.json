@@ -18,7 +18,7 @@
     "demo:reset": "tsx scripts/demo.ts reset",
     "demo:clear": "tsx scripts/demo.ts clear",
     "icons": "node scripts/generate-icons.mjs",
-    "check": "tsx scripts/verify-phase1.ts && tsx scripts/verify-phase2.ts && tsx scripts/verify-phase3.ts && tsx scripts/verify-phase4.ts && tsx scripts/verify-reversal.ts && tsx scripts/verify-stock-ledger.ts && tsx scripts/verify-sku-batches.ts && tsx scripts/verify-security.ts && tsx scripts/verify-auto-backup.ts && tsx scripts/verify-till-ledger.ts && tsx scripts/verify-manual-voucher.ts && tsx scripts/verify-credit-debit-notes.ts && tsx scripts/verify-party-statements.ts && tsx scripts/verify-followups.ts && tsx scripts/verify-consumables.ts && tsx scripts/verify-demo-reset.ts && tsx scripts/verify-features.ts && tsx scripts/verify-payroll.ts && tsx scripts/verify-academy.ts && tsx scripts/verify-bs-calendar.ts && tsx scripts/verify-dual-date.ts"
+    "check": "tsx scripts/verify-phase1.ts && tsx scripts/verify-phase2.ts && tsx scripts/verify-phase3.ts && tsx scripts/verify-phase4.ts && tsx scripts/verify-reversal.ts && tsx scripts/verify-stock-ledger.ts && tsx scripts/verify-sku-batches.ts && tsx scripts/verify-batch-followups.ts && tsx scripts/verify-security.ts && tsx scripts/verify-auto-backup.ts && tsx scripts/verify-till-ledger.ts && tsx scripts/verify-manual-voucher.ts && tsx scripts/verify-credit-debit-notes.ts && tsx scripts/verify-party-statements.ts && tsx scripts/verify-followups.ts && tsx scripts/verify-consumables.ts && tsx scripts/verify-demo-reset.ts && tsx scripts/verify-features.ts && tsx scripts/verify-payroll.ts && tsx scripts/verify-academy.ts && tsx scripts/verify-bs-calendar.ts && tsx scripts/verify-dual-date.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

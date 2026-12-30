@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useMemo, useRef, useState } from "react";
-import { Minus, Plus, Search, ShoppingCart, Trash2, X, Zap } from "lucide-react";
+import { AlertTriangle, Minus, Plus, Search, ShoppingCart, Trash2, X, Zap } from "lucide-react";
 import { checkoutAction } from "./actions";
 import { Field, FormError } from "@/components/form-field";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +24,10 @@ import { formatNPR, paisaToInput, parseRupeesToPaisa, percentBpOfPaisa } from "@
 import { formatQtyFromMilli, parseQtyToMilli } from "@/lib/quantity";
 import { qtyValuePaisa } from "@/lib/accounting/inventory";
 import { PAYMENT_PROVIDERS } from "@/lib/payments";
+import {
+  previewBatchAllocations,
+  type BatchPreviewAllocation,
+} from "@/lib/batch-preview";
 import { cn } from "@/lib/utils";
 
 type CartConsumable = { itemId: string; qty: string };
@@ -73,7 +77,16 @@ type ParsedLine = {
   lineDiscountPaisa: number;
   netPaisa: number;
   consumables: ParsedConsumable[];
+  batchAllocations: BatchPreviewAllocation[];
+  consumableAllocations: Array<{ itemId: string; allocations: BatchPreviewAllocation[] }>;
 };
+
+function batchExpiryText(a: { expiryDate: string | Date | null; expiryBsDate?: string | null }): string {
+  if (!a.expiryDate) return "No expiry";
+  const iso = typeof a.expiryDate === "string" ? a.expiryDate : a.expiryDate.toISOString();
+  const day = iso.slice(0, 10);
+  return a.expiryBsDate ? `${day} (${a.expiryBsDate} BS)` : day;
+}
 type ParsedPayment = PaymentLine & { amountPaisa: number; feePaisa: number };
 
 function computeCart(
@@ -82,6 +95,7 @@ function computeCart(
   consumableById: Map<string, PosConsumable>,
 ) {
   let error: string | null = null;
+  let batchError: string | null = null;
   const usedTotals = new Map<string, number>();
   const lines: ParsedLine[] = cart.map((line) => {
     const item = itemById.get(line.itemId)!;
@@ -97,6 +111,18 @@ function computeCart(
       error =
         error ??
         `Not enough stock for ${item.name} (in stock ${formatQtyFromMilli(item.stockQtyMilli)} ${item.unit}).`;
+    }
+    let batchAllocations: BatchPreviewAllocation[] = [];
+    if (item.kind === "RETAIL_PRODUCT" && qtyMilli > 0) {
+      const preview = previewBatchAllocations(item.batches, qtyMilli);
+      batchAllocations = preview.allocations;
+      if (preview.expiredQtyMilli > 0) {
+        const bad = preview.allocations.find((a) => a.expired);
+        batchError =
+          batchError ??
+          `Expired batch blocked: FIFO takes ${item.name} from batch ${bad?.batchNo || "(no number)"} (expiry ${bad ? batchExpiryText(bad) : "?"}). Write it off or hold it before selling.`;
+        error = error ?? batchError;
+      }
     }
     let lineTotalPaisa = 0;
     try {
@@ -144,19 +170,41 @@ function computeCart(
       lineDiscountPaisa,
       netPaisa: Math.max(0, lineTotalPaisa - lineDiscountPaisa),
       consumables,
+      batchAllocations,
+      consumableAllocations: [],
     };
   });
+  const consumableAllocByItem = new Map<string, BatchPreviewAllocation[]>();
   for (const [consumableId, totalMilli] of usedTotals) {
     const consumable = consumableById.get(consumableId);
-    if (consumable && totalMilli > consumable.stockQtyMilli) {
+    if (!consumable) continue;
+    if (totalMilli > consumable.stockQtyMilli) {
       error =
         error ??
         `Not enough stock for ${consumable.name}. Needed ${formatQtyFromMilli(totalMilli)} ${consumable.unit}, in stock ${formatQtyFromMilli(consumable.stockQtyMilli)} ${consumable.unit}.`;
     }
+    const preview = previewBatchAllocations(consumable.batches, totalMilli);
+    consumableAllocByItem.set(consumableId, preview.allocations);
+    if (preview.expiredQtyMilli > 0) {
+      const bad = preview.allocations.find((a) => a.expired);
+      batchError =
+        batchError ??
+        `Expired batch blocked: FIFO takes ${consumable.name} from batch ${bad?.batchNo || "(no number)"} (expiry ${bad ? batchExpiryText(bad) : "?"}). Write it off or hold it before selling.`;
+      error = error ?? batchError;
+    }
   }
+  const linesWithAllocations = lines.map((l) => ({
+    ...l,
+    consumableAllocations: l.consumables
+      .filter((c, idx, arr) => arr.findIndex((x) => x.itemId === c.itemId) === idx)
+      .map((c) => ({
+        itemId: c.itemId,
+        allocations: consumableAllocByItem.get(c.itemId) ?? [],
+      })),
+  }));
   const subtotalPaisa = lines.reduce((s, l) => s + l.lineTotalPaisa, 0);
   const lineDiscountTotal = lines.reduce((s, l) => s + l.lineDiscountPaisa, 0);
-  return { lines, subtotalPaisa, lineDiscountTotal, error };
+  return { lines: linesWithAllocations, subtotalPaisa, lineDiscountTotal, error, batchError };
 }
 
 function computeBillDiscount(text: string, maxDiscount: number) {
@@ -285,7 +333,14 @@ function ConsumablePicker({
   const matches = available
     .filter(
       (c) =>
-        !q || [c.name, c.sku ?? "", c.barcode ?? ""].some((t) => t.toLowerCase().includes(q)),
+        !q ||
+        [
+          c.name,
+          c.sku ?? "",
+          c.barcode ?? "",
+          c.supplierItemCode ?? "",
+          ...(c.oldSkus ?? []),
+        ].some((t) => t.toLowerCase().includes(q)),
     )
     .sort((a, b) => {
       const aUsual = usualById.has(a.id) ? 0 : 1;
@@ -435,7 +490,13 @@ export function PosTerminal({
   const query = search.trim().toLowerCase();
   const searchResults = query
     ? items.filter((i) =>
-        [i.name, i.sku ?? "", i.barcode ?? ""].some((t) => t.toLowerCase().includes(query)),
+        [
+          i.name,
+          i.sku ?? "",
+          i.barcode ?? "",
+          i.supplierItemCode ?? "",
+          ...(i.oldSkus ?? []),
+        ].some((t) => t.toLowerCase().includes(query)),
       )
     : [];
   const categoryOptions = useMemo(() => {
@@ -460,6 +521,7 @@ export function PosTerminal({
     subtotalPaisa,
     lineDiscountTotal,
     error: cartError,
+    batchError,
   } = computeCart(cart, itemById, consumableById);
   const maxBillDiscount = Math.max(0, subtotalPaisa - lineDiscountTotal);
   const { discountPaisa, invalid: discountInvalid } = computeBillDiscount(discount, maxBillDiscount);
@@ -513,6 +575,7 @@ export function PosTerminal({
   const canSubmit =
     cart.length > 0 &&
     !cartError &&
+    !batchError &&
     !discountInvalid &&
     totalPaisa > 0 &&
     !paymentError &&
@@ -895,7 +958,15 @@ export function PosTerminal({
               </p>
             ) : (
               <div className="space-y-2">
-                {parsedLines.map(({ item, lineTotalPaisa, lineDiscountPaisa, netPaisa }) => {
+                {parsedLines.map(
+                  ({
+                    item,
+                    lineTotalPaisa,
+                    lineDiscountPaisa,
+                    netPaisa,
+                    batchAllocations,
+                    consumableAllocations,
+                  }) => {
                   const line = cart.find((l) => l.itemId === item.id)!;
                   const st = line.staffId ? staffById.get(line.staffId) : null;
                   const availableConsumables = consumables.filter(
@@ -920,6 +991,25 @@ export function PosTerminal({
                               <> · stock {formatQtyFromMilli(item.stockQtyMilli)}</>
                             )}
                           </p>
+                          {batchAllocations.length > 0 && (
+                            <div className="mt-1 space-y-0.5">
+                              {batchAllocations.map((a) => (
+                                <p
+                                  key={a.batchId}
+                                  className={cn(
+                                    "text-[11px] leading-snug",
+                                    a.expired
+                                      ? "font-semibold text-destructive"
+                                      : "text-muted-foreground",
+                                  )}
+                                >
+                                  Batch {a.batchNo || "(no number)"} · exp {batchExpiryText(a)} ·{" "}
+                                  {formatQtyFromMilli(a.qtyMilli)} {item.unit}
+                                  {a.expired ? " · EXPIRED" : ""}
+                                </p>
+                              ))}
+                            </div>
+                          )}
                         </div>
                         <button
                           type="button"
@@ -1027,6 +1117,9 @@ export function PosTerminal({
                               {line.consumables.map((used) => {
                                 const cons = consumableById.get(used.itemId);
                                 if (!cons) return null;
+                                const allocs =
+                                  consumableAllocations.find((x) => x.itemId === cons.id)
+                                    ?.allocations ?? [];
                                 return (
                                   <div key={used.itemId} className="flex items-center gap-2">
                                     <div className="min-w-0 flex-1">
@@ -1034,6 +1127,22 @@ export function PosTerminal({
                                       <p className="text-[10px] text-muted-foreground">
                                         In stock {formatQtyFromMilli(cons.stockQtyMilli)} {cons.unit}
                                       </p>
+                                      {allocs.map((a) => (
+                                        <p
+                                          key={a.batchId}
+                                          className={cn(
+                                            "text-[10px] leading-snug",
+                                            a.expired
+                                              ? "font-semibold text-destructive"
+                                              : "text-muted-foreground",
+                                          )}
+                                        >
+                                          Batch {a.batchNo || "(no number)"} · exp{" "}
+                                          {batchExpiryText(a)} · {formatQtyFromMilli(a.qtyMilli)}{" "}
+                                          {cons.unit}
+                                          {a.expired ? " · EXPIRED" : ""}
+                                        </p>
+                                      ))}
                                     </div>
                                     <Input
                                       value={used.qty}
@@ -1351,6 +1460,12 @@ export function PosTerminal({
                 </div>
               )}
 
+              {batchError && (
+                <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-red-50 p-2.5 text-xs font-medium text-destructive">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{batchError} Sale is blocked until the expired batch is handled.</span>
+                </div>
+              )}
               {cartError && <p className="text-xs font-medium text-destructive">{cartError}</p>}
               {paymentError && cart.length > 0 && (
                 <p className="text-xs text-destructive">{paymentError}</p>
