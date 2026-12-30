@@ -7,7 +7,8 @@ import { MAX_PAISA, formatNPR, percentBpOfPaisa } from "@/lib/money";
 import { formatQtyFromMilli } from "@/lib/quantity";
 import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/post";
 import { partyBalancePaisa } from "@/lib/accounting/parties";
-import { qtyValuePaisa } from "@/lib/accounting/inventory";
+import { averageCostFromValue, qtyValuePaisa } from "@/lib/accounting/inventory";
+import { applyStockMovement, nextStockState, stockOutValuePaisa, stockStateOf, type StockState } from "@/lib/stock-ledger";
 import type { VoucherLineInput } from "@/lib/accounting/voucher";
 import { verifyPin } from "@/lib/auth/password";
 import { vatForTaxable } from "@/lib/tax";
@@ -145,8 +146,9 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
       throw new Error(`Line discount for ${item.name} cannot be more than its price.`);
     }
     const netPaisa = lineTotalPaisa - lineDiscountPaisa;
-    const unitCostPaisa = item.kind === "RETAIL_PRODUCT" ? item.avgCostPaisa : 0;
-    const costPaisa = item.kind === "RETAIL_PRODUCT" ? qtyValuePaisa(qtyMilli, unitCostPaisa) : 0;
+    // Stock cost is filled from the stock ledger state after the whole bill is validated.
+    const unitCostPaisa = 0;
+    const costPaisa = 0;
 
     const rawConsumables = Array.isArray(raw.consumables) ? raw.consumables : [];
     if (rawConsumables.length > 0 && item.kind !== "SERVICE") {
@@ -174,8 +176,8 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
       if (!isBaseUnit(consumable.unit)) {
         throw new Error(`${consumable.name} must use a base unit (ml, g or pcs) before it can be used.`);
       }
-      const consumableUnitCost = consumable.avgCostPaisa;
-      const consumableCost = qtyValuePaisa(usedQty, consumableUnitCost);
+      const consumableUnitCost = 0;
+      const consumableCost = 0;
       consumables.push({
         item: consumable,
         qtyMilli: usedQty,
@@ -244,6 +246,41 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
       );
     }
   }
+
+  // Cost the stock lines from the item's book value and WAC in line order. This is the
+  // same transition applyStockMovement() uses, so COGS on the voucher equals the ledger value.
+  const stockSim = new Map<string, StockState>();
+  for (const item of itemRows) {
+    if (item.kind === "RETAIL_PRODUCT" || item.kind === "SALON_CONSUMABLE") {
+      stockSim.set(item.id, stockStateOf(item));
+    }
+  }
+  cogsTotal = 0;
+  consumablesCostTotal = 0;
+  const retailCostByItem = new Map<string, number>();
+  const consumableCostByItem = new Map<string, number>();
+  for (const p of prepared) {
+    if (p.kind === "RETAIL_PRODUCT") {
+      const sim = stockSim.get(p.item.id)!;
+      const costPaisa = stockOutValuePaisa(sim, p.qtyMilli);
+      p.unitCostPaisa = sim.avgCostPaisa;
+      p.costPaisa = costPaisa;
+      cogsTotal += costPaisa;
+      retailCostByItem.set(p.item.id, (retailCostByItem.get(p.item.id) ?? 0) + costPaisa);
+      stockSim.set(p.item.id, nextStockState(sim, -p.qtyMilli, costPaisa));
+    }
+    for (const c of p.consumables) {
+      const sim = stockSim.get(c.item.id)!;
+      const costPaisa = stockOutValuePaisa(sim, c.qtyMilli);
+      c.unitCostPaisa = sim.avgCostPaisa;
+      c.costPaisa = costPaisa;
+      consumablesCostTotal += costPaisa;
+      consumableCostByItem.set(c.item.id, (consumableCostByItem.get(c.item.id) ?? 0) + costPaisa);
+      stockSim.set(c.item.id, nextStockState(sim, -c.qtyMilli, costPaisa));
+    }
+  }
+  if (cogsTotal > MAX_PAISA) throw new Error("Cost of goods is too large.");
+  if (consumablesCostTotal > MAX_PAISA) throw new Error("Consumable cost is too large.");
 
   if (subtotalPaisa > MAX_PAISA) throw new Error("Bill subtotal is too large.");
   const maxBillDiscount = subtotalPaisa - lineDiscountTotal;
@@ -596,19 +633,40 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
     }
   }
 
-  for (const p of prepared) {
-    if (p.kind === "RETAIL_PRODUCT") {
-      await tx.item.update({
-        where: { id: p.item.id },
-        data: { stockQtyMilli: { decrement: p.qtyMilli } },
-      });
-      await consumeBatchesFifo(tx, { itemId: p.item.id, qtyMilli: p.qtyMilli });
-    }
+  for (const [itemId, costPaisa] of retailCostByItem) {
+    const qtyMilli = qtyByItem.get(itemId) ?? 0;
+    if (qtyMilli <= 0) continue;
+    await applyStockMovement(tx, {
+      itemId,
+      type: "SALE",
+      category: "DELIVERED",
+      qtyMilli: -qtyMilli,
+      valuePaisa: costPaisa,
+      unitCostPaisa: costPaisa === 0 ? 0 : averageCostFromValue(costPaisa, qtyMilli),
+      voucherId: voucher.id,
+      adDate: voucher.adDate,
+      note: `Sale ${voucher.voucherNo}`,
+      sourceType: "SALE",
+      sourceId: sale.id,
+      userId: cashierId,
+    });
+    await consumeBatchesFifo(tx, { itemId, qtyMilli });
   }
   for (const [itemId, qtyMilli] of consumableQtyByItem) {
-    await tx.item.update({
-      where: { id: itemId },
-      data: { stockQtyMilli: { decrement: qtyMilli } },
+    const costPaisa = consumableCostByItem.get(itemId) ?? 0;
+    await applyStockMovement(tx, {
+      itemId,
+      type: "SALE",
+      category: "DELIVERED",
+      qtyMilli: -qtyMilli,
+      valuePaisa: costPaisa,
+      unitCostPaisa: costPaisa === 0 ? 0 : averageCostFromValue(costPaisa, qtyMilli),
+      voucherId: voucher.id,
+      adDate: voucher.adDate,
+      note: `Sale ${voucher.voucherNo} - salon consumable use`,
+      sourceType: "SALE",
+      sourceId: sale.id,
+      userId: cashierId,
     });
     await consumeBatchesFifo(tx, { itemId, qtyMilli });
   }

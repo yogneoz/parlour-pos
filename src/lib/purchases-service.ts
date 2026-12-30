@@ -7,7 +7,8 @@ import { MAX_PAISA, formatNPR } from "@/lib/money";
 import { formatQtyFromMilli } from "@/lib/quantity";
 import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/post";
 import { partyBalancePaisa } from "@/lib/accounting/parties";
-import { nextWeightedAverage, qtyValuePaisa } from "@/lib/accounting/inventory";
+import { qtyValuePaisa } from "@/lib/accounting/inventory";
+import { applyStockMovement, stockOutValuePaisa, stockStateOf } from "@/lib/stock-ledger";
 import type { VoucherLineInput } from "@/lib/accounting/voucher";
 import { ADJUSTMENT_TYPE_LABELS, isAdjustmentType } from "@/lib/stock";
 import { BASE_UNIT_ERROR, isBaseUnit } from "@/lib/items";
@@ -222,18 +223,21 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
     include: { lines: true },
   });
 
-  // Update stock and weighted average cost line by line (later lines see earlier updates).
+  // Update stock, book value and weighted average cost line by line through the stock ledger.
   for (const p of prepared) {
-    const fresh = await tx.item.findUniqueOrThrow({ where: { id: p.item.id } });
-    const next = nextWeightedAverage({
-      stockQtyMilli: fresh.stockQtyMilli,
-      avgCostPaisa: fresh.avgCostPaisa,
-      inQtyMilli: p.qtyMilli,
-      inValuePaisa: p.lineTotalPaisa,
-    });
-    await tx.item.update({
-      where: { id: fresh.id },
-      data: { stockQtyMilli: next.stockQtyMilli, avgCostPaisa: next.avgCostPaisa },
+    await applyStockMovement(tx, {
+      itemId: p.item.id,
+      type: "PURCHASE",
+      category: "RECEIVED",
+      qtyMilli: p.qtyMilli,
+      valuePaisa: p.lineTotalPaisa,
+      unitCostPaisa: p.unitCostPaisa,
+      voucherId: voucher.id,
+      adDate: voucher.adDate,
+      note: `Purchase ${voucher.voucherNo} - ${p.item.name}`,
+      sourceType: "PURCHASE",
+      sourceId: purchase.id,
+      userId,
     });
     if (p.batchNo || p.expiryDate) {
       await createBatch(tx, {
@@ -423,7 +427,7 @@ export async function adjustStock(tx: Tx, input: StockAdjustmentInput) {
     );
   }
 
-  const valuePaisa = qtyValuePaisa(qtyMilli, item.avgCostPaisa);
+  const valuePaisa = stockOutValuePaisa(stockStateOf(item), qtyMilli);
   if (valuePaisa <= 0) {
     throw new Error(`${item.name} has no stock cost recorded yet. Record a purchase first.`);
   }
@@ -461,9 +465,19 @@ export async function adjustStock(tx: Tx, input: StockAdjustmentInput) {
     },
   });
 
-  await tx.item.update({
-    where: { id: item.id },
-    data: { stockQtyMilli: { decrement: qtyMilli } },
+  await applyStockMovement(tx, {
+    itemId: item.id,
+    type: "STOCK_ADJUSTMENT",
+    category: "DAMAGED",
+    qtyMilli: -qtyMilli,
+    valuePaisa,
+    unitCostPaisa: item.avgCostPaisa,
+    voucherId: voucher.id,
+    adDate: voucher.adDate,
+    note: `${ADJUSTMENT_TYPE_LABELS[type]} - ${item.name}${input.note?.trim() ? ` - ${input.note.trim()}` : ""}`,
+    sourceType: "STOCK_ADJUSTMENT",
+    sourceId: adjustment.id,
+    userId,
   });
   await consumeBatchesFifo(tx, { itemId: item.id, qtyMilli });
 

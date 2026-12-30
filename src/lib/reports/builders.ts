@@ -2,6 +2,7 @@
 // page, CSV export and PDF export render identically. All money is integer paisa.
 
 import { CODES } from "@/lib/coa";
+import { averageCostFromValue } from "@/lib/accounting/inventory";
 import {
   adToBs,
   formatAdDate,
@@ -1674,6 +1675,241 @@ export async function buildAcademyFees(db: Tx, period: ReportPeriod): Promise<Re
   };
 }
 
+// ---------------------------------------------------------------------------
+// Stock ledger (WAC) tied to Inventory 1200 / 1210
+// ---------------------------------------------------------------------------
+
+type StockSum = { qty: number; value: number };
+
+export async function buildStockLedger(db: Tx, period: ReportPeriod): Promise<ReportDocument> {
+  const [company, openingGroups, periodGroups, balances] = await Promise.all([
+    companyName(db),
+    db.stockMovement.groupBy({
+      by: ["itemId"],
+      where: { adDate: { lt: period.from } },
+      _sum: { qtyMilli: true, valuePaisa: true },
+    }),
+    db.stockMovement.groupBy({
+      by: ["itemId", "category"],
+      where: { adDate: { gte: period.from, lte: period.to } },
+      _sum: { qtyMilli: true, valuePaisa: true },
+    }),
+    loadBalances(db, period),
+  ]);
+
+  const itemIds = new Set<string>();
+  for (const g of openingGroups) itemIds.add(g.itemId);
+  for (const g of periodGroups) itemIds.add(g.itemId);
+  const items = itemIds.size
+    ? await db.item.findMany({
+        where: { id: { in: [...itemIds] } },
+        select: {
+          id: true,
+          name: true,
+          sku: true,
+          kind: true,
+          unit: true,
+          purchasePricePaisa: true,
+        },
+      })
+    : [];
+
+  const openingByItem = new Map<string, StockSum>();
+  for (const g of openingGroups) {
+    openingByItem.set(g.itemId, {
+      qty: g._sum.qtyMilli ?? 0,
+      value: g._sum.valuePaisa ?? 0,
+    });
+  }
+  const emptySums = (): Record<"RECEIVED" | "DELIVERED" | "DAMAGED", StockSum> => ({
+    RECEIVED: { qty: 0, value: 0 },
+    DELIVERED: { qty: 0, value: 0 },
+    DAMAGED: { qty: 0, value: 0 },
+  });
+  const periodByItem = new Map<string, Record<"RECEIVED" | "DELIVERED" | "DAMAGED", StockSum>>();
+  for (const g of periodGroups) {
+    if (g.category !== "RECEIVED" && g.category !== "DELIVERED" && g.category !== "DAMAGED") continue;
+    const sums = periodByItem.get(g.itemId) ?? emptySums();
+    sums[g.category].qty += g._sum.qtyMilli ?? 0;
+    sums[g.category].value += g._sum.valuePaisa ?? 0;
+    periodByItem.set(g.itemId, sums);
+  }
+
+  type LedgerRow = {
+    item: (typeof items)[number];
+    openingQty: number;
+    openingValue: number;
+    receivedQty: number;
+    receivedValue: number;
+    deliveredQty: number;
+    deliveredValue: number;
+    damagedQty: number;
+    damagedValue: number;
+    closingQty: number;
+    closingValue: number;
+    wacRate: number | null;
+  };
+
+  const data: LedgerRow[] = items.map((item) => {
+    const opening = openingByItem.get(item.id) ?? { qty: 0, value: 0 };
+    const sums = periodByItem.get(item.id) ?? emptySums();
+    const receivedQty = sums.RECEIVED.qty;
+    const receivedValue = sums.RECEIVED.value;
+    const deliveredQty = -sums.DELIVERED.qty;
+    const deliveredValue = -sums.DELIVERED.value;
+    const damagedQty = -sums.DAMAGED.qty;
+    const damagedValue = -sums.DAMAGED.value;
+    const closingQty = opening.qty + receivedQty - deliveredQty - damagedQty;
+    const closingValue = opening.value + receivedValue - deliveredValue - damagedValue;
+    let wacRate: number | null = null;
+    if (closingQty > 0 && closingValue >= 0) {
+      try {
+        wacRate = averageCostFromValue(closingValue, closingQty);
+      } catch {
+        wacRate = null;
+      }
+    }
+    return {
+      item,
+      openingQty: opening.qty,
+      openingValue: opening.value,
+      receivedQty,
+      receivedValue,
+      deliveredQty,
+      deliveredValue,
+      damagedQty,
+      damagedValue,
+      closingQty,
+      closingValue,
+      wacRate,
+    };
+  });
+  data.sort(
+    (a, b) =>
+      (a.item.sku ?? "~" + a.item.name).localeCompare(b.item.sku ?? "~" + b.item.name) ||
+      a.item.name.localeCompare(b.item.name),
+  );
+
+  const qtyText = (qty: number, unit: string) => `${formatQtyFromMilli(qty)} ${unit}`;
+  const rows: string[][] = data.map((r) => [
+    r.item.sku ? `${r.item.sku} — ${r.item.name}` : r.item.name,
+    fmt(r.item.purchasePricePaisa),
+    qtyText(r.openingQty, r.item.unit),
+    fmt(r.openingValue),
+    qtyText(r.receivedQty, r.item.unit),
+    fmt(r.receivedValue),
+    qtyText(r.deliveredQty, r.item.unit),
+    fmt(r.deliveredValue),
+    qtyText(r.damagedQty, r.item.unit),
+    qtyText(r.closingQty, r.item.unit),
+    r.wacRate === null ? "—" : fmt(r.wacRate),
+    fmt(r.closingValue),
+  ]);
+
+  const totalOpeningValue = data.reduce((s, r) => s + r.openingValue, 0);
+  const totalReceivedValue = data.reduce((s, r) => s + r.receivedValue, 0);
+  const totalDeliveredValue = data.reduce((s, r) => s + r.deliveredValue, 0);
+  const totalClosingValue = data.reduce((s, r) => s + r.closingValue, 0);
+
+  const retailAccount = balances.rows.find((r) => r.code === CODES.INVENTORY_RETAIL);
+  const consumablesAccount = balances.rows.find((r) => r.code === CODES.INVENTORY_CONSUMABLES);
+  const retailAccounting = retailAccount?.closingNormal ?? 0;
+  const consumablesAccounting = consumablesAccount?.closingNormal ?? 0;
+  const retailLedger = data.filter((r) => r.item.kind === "RETAIL_PRODUCT").reduce((s, r) => s + r.closingValue, 0);
+  const consumablesLedger = data.filter((r) => r.item.kind === "SALON_CONSUMABLE").reduce((s, r) => s + r.closingValue, 0);
+  const totalAccounting = retailAccounting + consumablesAccounting;
+  const totalLedger = retailLedger + consumablesLedger;
+  const reconRows: string[][] = [
+    [
+      "1200 Inventory - Retail Stock",
+      fmt(retailLedger),
+      fmt(retailAccounting),
+      fmt(retailAccounting - retailLedger),
+    ],
+    [
+      "1210 Inventory - Salon Consumables",
+      fmt(consumablesLedger),
+      fmt(consumablesAccounting),
+      fmt(consumablesAccounting - consumablesLedger),
+    ],
+  ];
+  const tied = totalAccounting - totalLedger === 0;
+  const meta = baseMeta(company, period);
+  meta[1] = "Basis: stock movement ledger at weighted average cost, tied to Inventory 1200/1210";
+
+  return {
+    title: "Stock Ledger",
+    subtitle: `Quantities and WAC value by item · ${period.rangeText}`,
+    meta,
+    blocks: [
+      {
+        kind: "table",
+        columns: [
+          { label: "Product SKU & Name" },
+          { label: "Unit Cost", align: "right" },
+          { label: "Opening Qty", align: "right" },
+          { label: "Opening Value", align: "right" },
+          { label: "Received Qty", align: "right" },
+          { label: "Received Value", align: "right" },
+          { label: "Delivered Qty", align: "right" },
+          { label: "Delivered Value", align: "right" },
+          { label: "Damaged Qty", align: "right" },
+          { label: "Closing Qty", align: "right" },
+          { label: "WAC Rate", align: "right" },
+          { label: "Closing Value (NPR)", align: "right" },
+        ],
+        rows,
+        footer: rows.length
+          ? [
+              [
+                "Total",
+                "",
+                "",
+                fmt(totalOpeningValue),
+                "",
+                fmt(totalReceivedValue),
+                "",
+                fmt(totalDeliveredValue),
+                "",
+                "",
+                "",
+                fmt(totalClosingValue),
+              ],
+            ]
+          : undefined,
+        emptyText: "No stock movements up to this period end. Post opening stock, a purchase or a sale first.",
+      },
+      { kind: "heading", text: "Accounting tie — Inventory 1200 / 1210" },
+      {
+        kind: "table",
+        columns: [
+          { label: "Account" },
+          { label: "Stock ledger closing value", align: "right" },
+          { label: "Accounting balance", align: "right" },
+          { label: "Difference (accounting - ledger)", align: "right" },
+        ],
+        rows: reconRows,
+        footer: [
+          ["Total", fmt(totalLedger), fmt(totalAccounting), fmt(totalAccounting - totalLedger)],
+        ],
+      },
+      {
+        kind: "note",
+        text:
+          "Opening Qty and Opening Value are the stock ledger balance before the period start. " +
+          "Received includes purchases, sales returns, opening entries and stocktake gains; a reversal reduces its original column. " +
+          "Delivered includes sales, salon consumable use and purchase returns. " +
+          "Damaged includes wastage, expired, internal-use, other stock adjustments and stocktake shortages. " +
+          "Closing Value is the tracked book value, and WAC Rate is closing value divided by closing quantity (rounded to paisa). " +
+          "Unit Cost is the item's saved purchase cost. " +
+          (tied
+            ? "Stock ledger closing values agree with Inventory - Retail Stock (1200) and Inventory - Salon Consumables (1210) at the period end."
+            : "Stock ledger closing values differ from Inventory accounts 1200/1210. Check the opening entry date and stock documents posted before the ledger start."),
+      },
+    ],
+  };
+}
+
 export const REPORT_DEFS = [
   {
     slug: "day-book",
@@ -1684,6 +1920,11 @@ export const REPORT_DEFS = [
     slug: "general-ledger",
     title: "General Ledger",
     description: "Ledger account statement with opening balance, running balance and closing balance.",
+  },
+  {
+    slug: "stock-ledger",
+    title: "Stock Ledger",
+    description: "Stock quantities and WAC value by item, with opening, received, delivered, damaged and closing values tied to Inventory 1200/1210.",
   },
   {
     slug: "trial-balance",
@@ -1776,6 +2017,8 @@ export async function buildReport(
       return buildDayBook(db, period);
     case "general-ledger":
       return buildGeneralLedger(db, period, opts);
+    case "stock-ledger":
+      return buildStockLedger(db, period);
     case "trial-balance":
       return buildTrialBalance(db, period);
     case "trading-account":

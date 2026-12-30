@@ -76,7 +76,8 @@ export async function loadBalances(
       const openingSigned = a.normalBalance === "DEBIT" ? a.openingBalancePaisa : -a.openingBalancePaisa;
       const openingNet = openingSigned + (b.debit - b.credit);
       const periodNet = p.debit - p.credit;
-      const cumNet = openingNet + (u.debit - u.credit);
+      // cumNet is opening balance plus every line up to period end (u already includes b).
+      const cumNet = openingSigned + (u.debit - u.credit);
       const periodNormal = a.normalBalance === "DEBIT" ? periodNet : -periodNet;
       const closingNormal = a.normalBalance === "DEBIT" ? cumNet : -cumNet;
 

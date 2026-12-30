@@ -3,6 +3,7 @@ import Link from "next/link";
 import {
   ArrowRight,
   BookOpen,
+  Boxes,
   Clock,
   Database,
   FileBarChart,
@@ -27,6 +28,7 @@ export const metadata: Metadata = { title: "Reports" };
 const REPORT_ICONS: Record<string, LucideIcon> = {
   "day-book": BookOpen,
   "general-ledger": FileText,
+  "stock-ledger": Boxes,
   "trial-balance": Scale,
   "trading-account": TrendingUp,
   "profit-loss": Receipt,

@@ -56,6 +56,7 @@ model User {
   feeReceipts      StudentFeeReceipt[]
   feeAdjustments   FeeAdjustment[]
   bsCalendarYears  BsCalendarYear[]
+  stockMovements   StockMovement[]
 }
 
 model CompanyProfile {
@@ -161,6 +162,7 @@ model Voucher {
   purchaseReturn  PurchaseReturn?
   walletTransaction WalletTransaction?
   stocktake       Stocktake?
+  stockMovements  StockMovement[]
   fiscalYearClose FiscalYearClose? @relation("FiscalYearClosingVoucher")
   staffAdvance    StaffAdvance?
   staffAdvanceRepayment StaffAdvanceRepayment?
@@ -279,6 +281,7 @@ model Item {
   purchasePricePaisa Int      @default(0)
   reorderLevelMilli  Int      @default(0) // quantity x 1000, no floats
   stockQtyMilli      Int      @default(0) // on-hand quantity x 1000 (products and consumables)
+  stockValuePaisa    Int      @default(0) // book value of stock on hand in paisa
   avgCostPaisa       Int      @default(0) // weighted average cost per unit (Phase 3)
   categoryId         String?
   notes              String?
@@ -294,6 +297,7 @@ model Item {
   salesReturnLines SalesReturnLine[]
   purchaseReturnLines PurchaseReturnLine[]
   batches          ItemBatch[]
+  stockMovements   StockMovement[]
   stocktakeLines   StocktakeLine[]
   serviceConsumables     ServiceConsumable[]     @relation("ServiceConsumableService")
   consumableLinks        ServiceConsumable[]     @relation("ServiceConsumableConsumable")
@@ -596,6 +600,37 @@ model VendorPayment {
   @@index([vendorId])
   @@index([adDate])
   @@index([bsFiscalYear])
+}
+
+// One row for every stock change. qtyMilli and valuePaisa are signed: positive increases
+// stock, negative decreases it. category maps each row to the Stock Ledger report columns.
+model StockMovement {
+  id             String   @id @default(cuid())
+  itemId         String
+  type           String   // OPENING | PURCHASE | SALE | SALES_RETURN | PURCHASE_RETURN | STOCK_ADJUSTMENT | STOCKTAKE | REVERSAL
+  category       String   // RECEIVED | DELIVERED | DAMAGED
+  qtyMilli       Int      // signed quantity x 1000
+  unitCostPaisa  Int      @default(0) // cost per whole unit applied to this movement
+  valuePaisa     Int      // signed value in paisa
+  wacAfterPaisa  Int      @default(0) // weighted average cost after this movement
+  adDate         DateTime
+  bsDate         String
+  bsFiscalYear   String
+  voucherId      String?
+  sourceType     String?  // PURCHASE | SALE | SALES_RETURN | PURCHASE_RETURN | STOCK_ADJUSTMENT | STOCKTAKE | OPENING_BALANCE | OPENING_CUTOVER | REVERSAL
+  sourceId       String?
+  note           String?
+  createdById    String
+  createdAt      DateTime @default(now())
+
+  item      Item     @relation(fields: [itemId], references: [id])
+  voucher   Voucher? @relation(fields: [voucherId], references: [id])
+  createdBy User     @relation(fields: [createdById], references: [id])
+
+  @@index([itemId, adDate])
+  @@index([adDate])
+  @@index([voucherId])
+  @@index([sourceType, sourceId])
 }
 
 model StockAdjustment {
