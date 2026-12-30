@@ -834,7 +834,9 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   adjustments, payroll payments, payroll advances/repayments, settlements and academy fee
   receipts/adjustments. Pages past the last page redirect to the last page, and a purchase date
   change refreshes shelf-life expiry suggestions on item lines. Added
-  `scripts/verify-pagination.ts` to `npm run check`. `public/sw.js` cache is v20.
+  `scripts/verify-pagination.ts` to `npm run check`. Purchase basket rows show only the item
+  name; items are added only through the scan/type bar, and a wrong item is removed and added
+  again. `public/sw.js` cache is v21.
 
 ## 15. Change Log
 
@@ -1104,3 +1106,7 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   `scripts/verify-pagination.ts` to `npm run check` for out-of-range pages and page URLs.
   Changing the purchase date now refreshes the shelf-life expiry suggestion on each selected
   item line. Bumped `public/sw.js` cache to v20; docs updated.
+- Purchase basket name-only rows: removed the per-row product picker and "Add line" button.
+  Basket rows show only the product name. Items are added only by scanning or typing in the top
+  bar. The remove button now also removes the last row so a wrong item can be removed and added
+  again. Bumped `public/sw.js` cache to v21; docs updated.
