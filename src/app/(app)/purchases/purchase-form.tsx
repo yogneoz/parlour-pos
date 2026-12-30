@@ -161,6 +161,20 @@ export function PurchaseForm({
   const updateLine = (key: number, patch: Partial<Line>) =>
     setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
+  const changeDate = (nextDate: string) => {
+    setDate(nextDate);
+    const purchaseDate = nextDate.trim();
+    if (!purchaseDate) return;
+    setLines((prev) =>
+      prev.map((l) => {
+        const item = itemById.get(l.itemId);
+        if (!item?.shelfLifeDays) return l;
+        const suggestion = addDaysToIsoDate(purchaseDate, item.shelfLifeDays);
+        return suggestion ? { ...l, expiry: suggestion } : l;
+      }),
+    );
+  };
+
   const mountLine = (item: ItemOption): Line => ({
     key: keyRef.current++,
     itemId: item.id,
@@ -307,7 +321,7 @@ export function PurchaseForm({
           <Input
             name="date"
             value={date}
-            onChange={(e) => setDate(e.target.value)}
+            onChange={(e) => changeDate(e.target.value)}
             placeholder="2026-12-26"
             required
           />
