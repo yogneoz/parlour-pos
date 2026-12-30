@@ -98,8 +98,9 @@ tills, vouchers and audit history.
   - Partial sales returns (`/returns`, SRN voucher, restock, VAT and discount reversal, cash /
     bank / due refund) and purchase returns (PRN voucher, WAC restatement, payable and input
     VAT reversal); both reversible
-  - VAT billing: turn VAT on in shop profile, VAT added on sales bills, input VAT on purchases,
-    VAT Summary report, Tax Invoice receipt
+  - VAT billing: choose PAN or VAT billing type in Company Profile & Setup; VAT adds the saved
+    rate on sales bills and purchases, prints Tax Invoice, enables VAT Returns and the VAT Summary
+    report; PAN bills print PAN Invoice with no VAT
   - Year-end close: `/settings/year-end` closes a past fiscal year to Retained Earnings (CLS
     voucher) and locks it against new postings and reversals
   - Opening balances (customer dues, vendor payables, opening stock) and CSV import for
@@ -201,3 +202,10 @@ tills, vouchers and audit history.
   batches and month filters. Registers show server-side pages for sales, purchases, returns,
   journals, notes, vendor payments, reversals, wallet, dues, inventory adjustments, payroll
   payments and advances, settlements and academy fee lists)
+- Company Profile & Setup and PAN/VAT billing type: done (admin `/settings/company` combines
+  company identity, registered address, PAN/VAT tax payer type, tax ID, registration number,
+  legal name, tagline, reporting calendar, contact/financial settings, logo presets and PNG/JPG
+  upload with automatic crop/resize/compress, plus live badge and document preview. The saved
+  billing type drives POS, purchases, receipts, dashboard, VAT Summary and VAT Returns: PAN has no
+  VAT and blocks VAT Returns, VAT charges the saved rate and unlocks VAT Returns. Existing posted
+  bills keep their saved VAT amounts)

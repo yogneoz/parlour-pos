@@ -32,6 +32,7 @@ import {
   nepalToday,
 } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
+import { companyBillingType } from "@/lib/tax";
 import { formatQtyFromMilli } from "@/lib/quantity";
 import { qtyValuePaisa } from "@/lib/accounting/inventory";
 import { EXPIRY_SOON_DAYS, expiryDaysLeft, isExpiredOn } from "@/lib/expiry";
@@ -571,7 +572,7 @@ export default async function DashboardPage({
                 <CardTitle className="text-base">Last 7 days sales</CardTitle>
                 <Badge variant="secondary">Total {formatNPR(weekTotal)}</Badge>
               </div>
-              <CardDescription>Posted sales (VAT included), reversed bills excluded.</CardDescription>
+              <CardDescription>Posted sales (tax included), reversed bills excluded.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2.5">
               {trendDays.map((d) => (
@@ -770,7 +771,9 @@ export default async function DashboardPage({
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   {company.name}
                   {company.address ? ` · ${company.address}` : ""}
-                  {company.vatEnabled ? ` · VAT ${company.vatRatePercent}%` : " · VAT off"}
+                  {companyBillingType(company) === "VAT"
+                    ? ` · VAT ${company.vatRatePercent}%`
+                    : " · PAN billing (no VAT)"}
                 </p>
               )}
             </CardContent>

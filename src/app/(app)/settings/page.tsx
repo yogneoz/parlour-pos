@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { existsSync, statSync } from "node:fs";
 import {
+  Building2,
   CalendarClock,
   CalendarDays,
   CheckCircle2,
@@ -19,6 +20,8 @@ import {
 import { requireAdmin } from "@/lib/auth/current-user";
 import { prisma, ensureWal } from "@/lib/db";
 import { formatNepalDateTime } from "@/lib/dates";
+import { companyTaxId } from "@/lib/company";
+import { companyBillingType } from "@/lib/tax";
 import {
   BACKUP_DIR,
   getBackupConfig,
@@ -29,10 +32,10 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CompanyMark } from "@/components/company-mark";
 import { BackupPanel, type BackupRow } from "./backup-panel";
 import { DemoPanel } from "./demo-panel";
 import { PinForm } from "./pin-form";
-import { ShopProfileForm } from "./shop-profile-form";
 import { UsersPanel, type SettingsUser } from "./users-panel";
 
 export const metadata: Metadata = { title: "Settings & Backup" };
@@ -147,15 +150,8 @@ export default async function SettingsPage({
     role: row.role,
     active: row.active,
   }));
-  const profile = {
-    name: company?.name ?? "Parlour POS",
-    address: company?.address ?? "",
-    phone: company?.phone ?? "",
-    panNo: company?.panNo ?? "",
-    vatNo: company?.vatNo ?? "",
-    vatEnabled: company?.vatEnabled ?? false,
-    vatRatePercent: company?.vatRatePercent ?? 13,
-  };
+  const billingType = companyBillingType(company);
+  const taxId = companyTaxId(company);
   const backupSettings = {
     dailyEnabled: backupConfig.dailyEnabled,
     secondaryDir: backupConfig.secondaryDir,
@@ -177,8 +173,9 @@ export default async function SettingsPage({
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold tracking-tight">Settings &amp; Backup</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            Admin only. Edit the shop profile, add or disable users, change PINs, read the audit
-            log, and back up the local SQLite database. Everything stays on this computer.
+            Admin only. Edit the company profile and billing type, add or disable users, change
+            PINs, read the audit log, and back up the local SQLite database. Everything stays on this
+            computer.
           </p>
         </div>
         <Button asChild variant="outline" size="sm">
@@ -229,6 +226,12 @@ export default async function SettingsPage({
         </CardHeader>
         <CardContent className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {[
+            {
+              href: "/settings/company",
+              icon: Building2,
+              title: "Company profile & billing type",
+              text: "Identity, logo, PAN/VAT tax payer type, VAT rate and contact details.",
+            },
             {
               href: "/settings/setup",
               icon: FileUp,
@@ -307,16 +310,52 @@ export default async function SettingsPage({
       <div className="grid gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-3">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Store className="h-4 w-4 text-primary" /> Shop profile
-            </CardTitle>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Building2 className="h-4 w-4 text-primary" /> Company profile &amp; identity
+              </CardTitle>
+              <Badge variant={billingType === "VAT" ? "default" : "secondary"}>
+                {billingType} billing
+              </Badge>
+            </div>
             <CardDescription>
-              Shown in the header, on receipts and in reports. Name is required; the other fields
-              are optional.
+              Official company details, logo, contact information and PAN/VAT tax policy. These
+              apply to billing, purchases, receipts, reports and VAT Returns.
             </CardDescription>
           </CardHeader>
-          <CardContent>
-            <ShopProfileForm profile={profile} />
+          <CardContent className="space-y-4">
+            <div className="flex items-start gap-3 rounded-lg border bg-background/60 p-3">
+              <CompanyMark
+                name={company?.name ?? "Parlour POS"}
+                logoPreset={company?.logoPreset}
+                logoDataUrl={company?.logoDataUrl}
+                className="h-11 w-11"
+              />
+              <div className="min-w-0 space-y-1">
+                <p className="truncate font-semibold">{company?.name ?? "Parlour POS"}</p>
+                {company?.tagline ? (
+                  <p className="truncate text-xs text-muted-foreground">{company.tagline}</p>
+                ) : null}
+                <p className="text-xs text-muted-foreground">
+                  {company?.address || "Registered address not set"}
+                </p>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  <Badge variant={billingType === "VAT" ? "default" : "secondary"}>
+                    {billingType === "VAT"
+                      ? `VAT ${company?.vatRatePercent ?? 0}% on sales and purchases`
+                      : "PAN — no VAT on sales or purchases"}
+                  </Badge>
+                  <Badge variant={taxId ? "success" : "warning"}>
+                    {taxId ? `${billingType === "VAT" ? "VAT" : "PAN"} No. ${taxId}` : "Tax ID needed"}
+                  </Badge>
+                </div>
+              </div>
+            </div>
+            <Button asChild>
+              <Link href="/settings/company">
+                <Building2 className="h-4 w-4" /> Open Company Profile &amp; Setup
+              </Link>
+            </Button>
           </CardContent>
         </Card>
 

@@ -12,6 +12,7 @@ import {
   nepalToday,
 } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
+import { companyBillingType } from "@/lib/tax";
 import { formatQtyFromMilli } from "@/lib/quantity";
 import { paymentModeLabel } from "@/lib/sales";
 import { loadOpenBills } from "@/lib/due-bills";
@@ -1149,21 +1150,25 @@ export async function buildVatSummary(db: Tx, period: ReportPeriod): Promise<Rep
   const netPayable = netOutputVat - netInputVat;
   const vatAccount = balances.rows.find((r) => r.code === CODES.TAX_PAYABLE);
   const rate = companyProfile?.vatRatePercent ?? 0;
-  const enabled = companyProfile?.vatEnabled ?? false;
+  const billingType = companyBillingType(companyProfile);
+  const enabled = billingType === "VAT";
+  const taxId = enabled ? companyProfile?.vatNo : companyProfile?.panNo;
 
   return {
     title: "VAT Summary",
     subtitle: period.rangeText,
     meta: [
       ...baseMeta(company, period),
-      `VAT billing: ${enabled ? `on (${rate}%)` : "off"}${companyProfile?.vatNo ? ` · VAT No. ${companyProfile.vatNo}` : ""}`,
+      `Billing type: ${enabled ? `VAT (${rate}%)` : "PAN (no VAT)"}${
+        taxId ? ` · ${enabled ? "VAT No." : "PAN No."} ${taxId}` : ""
+      }`,
     ],
     blocks: [
       {
         kind: "note",
         text: enabled
           ? "Prices are before VAT. Output VAT is added on sales bills; input VAT is charged on purchases. Both post to account 2200 Duties & Taxes Payable (VAT/TDS)."
-          : "VAT billing is currently off in the shop profile. Old VAT bills and purchase VAT, if any, still appear in this report.",
+          : "Billing type is PAN. No VAT is charged on sales or purchases. Old VAT bills and purchase VAT, if any, still appear in this report.",
       },
       { kind: "heading", text: "VAT summary" },
       {

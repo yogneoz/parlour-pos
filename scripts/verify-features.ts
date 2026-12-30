@@ -351,7 +351,7 @@ async function main() {
     await prisma.$transaction(async (tx) => {
       await tx.companyProfile.update({
         where: { id: 1 },
-        data: { vatEnabled: true, vatRatePercent: 13 },
+        data: { billingType: "VAT", vatEnabled: true, vatRatePercent: 13 },
       });
       const existingTill = await tx.tillSession.findFirst({ where: { status: "OPEN" } });
       if (!existingTill) {

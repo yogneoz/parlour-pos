@@ -1,19 +1,29 @@
 "use client";
 
 import { useState } from "react";
-import { LogOut, Menu, Sparkles, X } from "lucide-react";
+import { LogOut, Menu, X } from "lucide-react";
 import { logoutAction } from "@/lib/auth/actions";
+import { CompanyMark } from "@/components/company-mark";
 import { SidebarNav } from "@/components/sidebar-nav";
 import { Button } from "@/components/ui/button";
 
 type Props = {
   companyName: string;
+  logoPreset?: string | null;
+  logoDataUrl?: string | null;
   dateLabel: string;
   userName: string;
   userRole: string;
 };
 
-export function AppHeader({ companyName, dateLabel, userName, userRole }: Props) {
+export function AppHeader({
+  companyName,
+  logoPreset,
+  logoDataUrl,
+  dateLabel,
+  userName,
+  userRole,
+}: Props) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -58,11 +68,14 @@ export function AppHeader({ companyName, dateLabel, userName, userRole }: Props)
           />
           <aside className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-card shadow-xl">
             <div className="flex items-center justify-between border-b px-4 py-3">
-              <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                  <Sparkles className="h-4 w-4" />
-                </div>
-                <span className="font-semibold">Parlour POS</span>
+              <div className="flex min-w-0 items-center gap-2">
+                <CompanyMark
+                  name={companyName}
+                  logoPreset={logoPreset}
+                  logoDataUrl={logoDataUrl}
+                  className="h-8 w-8 rounded-lg"
+                />
+                <span className="truncate font-semibold">{companyName}</span>
               </div>
               <Button variant="ghost" size="icon" onClick={() => setOpen(false)} aria-label="Close menu">
                 <X className="h-5 w-5" />

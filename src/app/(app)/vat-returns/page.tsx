@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { adToBs, formatAdDate, formatAdReadable, formatBsReadable, nepalToday } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
+import { companyBillingType } from "@/lib/tax";
 import {
   bsMonthLabel,
   computeVatReturn,
@@ -49,6 +50,44 @@ export default async function VatReturnsPage({
 }) {
   await requireAdmin();
   const params = await searchParams;
+  const company = await prisma.companyProfile.findUnique({
+    where: { id: 1 },
+    select: { billingType: true, vatEnabled: true },
+  });
+
+  if (companyBillingType(company) !== "VAT") {
+    return (
+      <div className="mx-auto max-w-3xl space-y-6">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-bold tracking-tight">Monthly VAT Returns</h1>
+          <p className="text-sm text-muted-foreground">
+            VAT return tracker by BS month for VAT-registered businesses.
+          </p>
+        </div>
+        <Card className="border-dashed">
+          <CardHeader className="items-center text-center">
+            <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+              <ReceiptText className="h-6 w-6 text-muted-foreground" />
+            </div>
+            <CardTitle>VAT Returns is off for PAN billing</CardTitle>
+            <CardDescription>
+              This company uses PAN billing. PAN taxpayers do not charge VAT, do not claim
+              input VAT, and do not file monthly VAT returns. Bills print as PAN Invoice with no
+              VAT line.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col items-center gap-2 text-center">
+            <Button asChild>
+              <Link href="/settings/company">Open Company Profile &amp; Setup</Link>
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              Switch the billing type to VAT in Company Profile &amp; Setup to use this tracker.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   const today = nepalToday();
   const currentKey = adToBs(today).slice(0, 7);

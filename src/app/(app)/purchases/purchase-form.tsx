@@ -567,11 +567,15 @@ export function PurchaseForm({
               <span className="text-muted-foreground">Gross amount</span>
               <span className="font-mono font-semibold">{formatNPR(totalPaisa)}</span>
             </div>
-            {vat.enabled && (
+            {vat.enabled ? (
               <div className="flex items-center justify-between text-sm">
                 <span className="text-muted-foreground">Input VAT ({vat.ratePercent}%)</span>
                 <span className="font-mono font-semibold">{formatNPR(vatPaisa)}</span>
               </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                PAN billing: no input VAT is added.
+              </p>
             )}
             <div className="flex items-baseline justify-between border-t pt-2">
               <span className="text-base font-bold">Grand total</span>

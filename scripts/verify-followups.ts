@@ -156,7 +156,7 @@ async function main() {
 
       await tx.companyProfile.update({
         where: { id: 1 },
-        data: { vatEnabled: true, vatRatePercent: 13, vatNo: "VAT-TEST-1" },
+        data: { billingType: "VAT", vatEnabled: true, vatRatePercent: 13, vatNo: "VAT-TEST-1" },
       });
       const till = await openTill(tx, {
         openingFloatPaisa: 0,

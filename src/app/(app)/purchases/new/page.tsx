@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatAdDate, nepalToday } from "@/lib/dates";
+import { vatSettingsFromCompany } from "@/lib/tax";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PurchaseForm } from "../purchase-form";
@@ -45,9 +46,11 @@ export default async function NewPurchasePage() {
     }),
     prisma.companyProfile.findUnique({
       where: { id: 1 },
-      select: { vatEnabled: true, vatRatePercent: true },
+      select: { billingType: true, vatEnabled: true, vatRatePercent: true },
     }),
   ]);
+
+  const vat = vatSettingsFromCompany(company);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -56,6 +59,9 @@ export default async function NewPurchasePage() {
           <h1 className="text-2xl font-bold tracking-tight">New Purchase</h1>
           <p className="text-sm text-muted-foreground">
             Record a vendor bill. Stock and weighted average cost update for products and salon consumables. Buy consumables in their base unit (ml, g or pcs).
+            {vat.enabled
+              ? ` Input VAT (${vat.ratePercent}%) is added on top of the bill.`
+              : " Billing type: PAN — no input VAT is added."}
           </p>
         </div>
         <Button asChild variant="outline">
@@ -104,10 +110,7 @@ export default async function NewPurchasePage() {
               items={items}
               banks={banks}
               defaultDate={formatAdDate(nepalToday())}
-              vat={{
-                enabled: company?.vatEnabled ?? false,
-                ratePercent: company?.vatRatePercent ?? 0,
-              }}
+              vat={vat}
             />
           </CardContent>
         </Card>

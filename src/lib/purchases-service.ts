@@ -133,10 +133,7 @@ export async function createPurchase(tx: Tx, input: PurchaseInput) {
   if (totalPaisa > MAX_PAISA) throw new Error("Purchase total is too large.");
 
   const company = await tx.companyProfile.findUnique({ where: { id: 1 } });
-  const vat = vatForTaxable(
-    { vatEnabled: company?.vatEnabled ?? false, vatRatePercent: company?.vatRatePercent ?? 0 },
-    totalPaisa,
-  );
+  const vat = vatForTaxable(company, totalPaisa);
   const vatPaisa = vat.vatPaisa;
   const grandTotalPaisa = totalPaisa + vatPaisa;
   if (grandTotalPaisa > MAX_PAISA) throw new Error("Purchase total is too large.");

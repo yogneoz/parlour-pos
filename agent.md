@@ -839,6 +839,16 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   again. Basket rows wrap into cards on screens below 1280px so the product name and remove
   button stay visible without sideways scrolling. Purchases and sales lists use card rows below
   1280px so receipt and return buttons stay visible on phones. `public/sw.js` cache is v23.
+- [x] **Company Profile & Setup and PAN/VAT billing type** (done)
+  Admin `/settings/company` combines company identity, reporting calendar, contact and financial
+  settings, logo presets/upload (client-side crop, resize and compress), live header badge and
+  document preview. Migration `company_profile_setup` adds `billingType` (PAN/VAT), legal name,
+  registration number, tagline, email, website, city, logo preset and logo data URL; existing VAT
+  shops stay VAT. PAN means no output/input VAT, PAN Invoice and blocked VAT Returns; VAT uses the
+  configured rate on sales and purchases, prints Tax Invoice and enables VAT Returns. Billing type
+  drives POS, purchase entry, services, receipts, dashboard, VAT Summary and the VAT Return save
+  guard; posted bills keep their VAT snapshots. Added `scripts/verify-company-setup.ts` to
+  `npm run check`. `public/sw.js` cache is v24; docs updated.
 
 ## 15. Change Log
 
@@ -1119,3 +1129,13 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
 - Phone-width purchase and sales list fix: purchases and sales lists now show card rows below 1280px
   with total, supplier/customer, and action buttons visible without horizontal scrolling. Desktop
   tables stay from 1280px. Bumped `public/sw.js` cache to v23; docs updated.
+- Company Profile & Setup and PAN/VAT billing type: new admin `/settings/company` page with
+  identity, reporting calendar, contact/financial fields, logo presets, PNG/JPG upload with
+  client-side visible-bounds crop/resize/compress, live header badge and receipt preview. Added
+  canonical `CompanyProfile.billingType` (PAN/VAT) and profile identity/contact/logo fields;
+  seeded PAN default, migrated existing `vatEnabled` shops to VAT. PAN billing adds no VAT on
+  sales or purchases, prints PAN Invoice, hides the tax line on preview/receipt, and blocks VAT
+  Returns; VAT billing adds the configured rate to sales and purchases, prints Tax Invoice and
+  enables VAT Returns. Wired through sales/purchase services, POS, purchase entry, receipts,
+  dashboard, VAT Summary report and VAT Return save guard. Added
+  `scripts/verify-company-setup.ts`. Bumped `public/sw.js` cache to v24; docs updated.
