@@ -420,95 +420,126 @@ export function PurchaseForm({
             </p>
           </div>
         ) : (
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full min-w-[980px] text-sm">
-            <thead>
-              <tr className="bg-muted/50 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-                <th className="w-10 px-2 py-2 font-medium">#</th>
-                <th className="min-w-56 px-2 py-2 font-medium">Product name</th>
-                <th className="w-28 px-2 py-2 font-medium">SKU</th>
-                <th className="w-24 px-2 py-2 font-medium">Qty</th>
-                <th className="w-32 px-2 py-2 font-medium">Cost rate (Rs.)</th>
-                <th className="w-40 px-2 py-2 font-medium">Batch no.</th>
-                <th className="w-44 px-2 py-2 font-medium">Expiry</th>
-                <th className="w-32 px-2 py-2 text-right font-medium">Line subtotal</th>
-                <th className="w-12 px-2 py-2" />
-              </tr>
-            </thead>
-            <tbody>
+          <div className="overflow-hidden rounded-lg border">
+            <div className="hidden items-center gap-1.5 border-b bg-muted/50 px-2 py-2 text-left text-[11px] font-medium uppercase tracking-wide text-muted-foreground xl:grid xl:grid-cols-[minmax(0,1.7fr)_4.5rem_4.25rem_5.25rem_6.5rem_8.5rem_5.5rem_2.5rem]">
+              <span>Product name</span>
+              <span>SKU</span>
+              <span>Qty</span>
+              <span>Cost (Rs.)</span>
+              <span>Batch no.</span>
+              <span>Expiry</span>
+              <span className="text-right">Subtotal</span>
+              <span />
+            </div>
+            <div className="divide-y">
               {lines.map((l, index) => {
                 const item = itemById.get(l.itemId);
                 const prepared = preparedLines[index];
                 return (
-                  <tr key={l.key} className="border-t align-top">
-                    <td className="px-2 py-2.5 text-xs text-muted-foreground">{index + 1}</td>
-                    <td className="min-w-56 px-2 py-3 text-sm font-medium">
-                      {item?.name ?? "—"}
-                    </td>
-                    <td className="px-2 py-3 font-mono text-[11px] text-muted-foreground">
-                      {item?.sku ?? "—"}
-                    </td>
-                    <td className="px-2 py-2">
+                  <div
+                    key={l.key}
+                    className="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 xl:grid-cols-[minmax(0,1.7fr)_4.5rem_4.25rem_5.25rem_6.5rem_8.5rem_5.5rem_2.5rem] xl:items-start xl:gap-1.5 xl:px-2 xl:py-2"
+                  >
+                    <div className="col-span-2 flex min-w-0 items-center justify-between gap-2 sm:col-span-3 xl:contents">
+                      <div className="flex min-w-0 items-center gap-2 xl:pt-1.5">
+                        <span className="w-4 shrink-0 text-xs text-muted-foreground">
+                          {index + 1}
+                        </span>
+                        <span className="min-w-0 break-words text-sm font-medium">
+                          {item?.name ?? "—"}
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="shrink-0 xl:order-last xl:justify-self-end"
+                        onClick={() => removeLine(l.key)}
+                        aria-label={`Remove line ${index + 1}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+
+                    <div className="min-w-0">
+                      <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground xl:hidden">
+                        SKU
+                      </p>
+                      <p className="break-words font-mono text-[11px] text-muted-foreground xl:pt-1.5">
+                        {item?.sku ?? "—"}
+                      </p>
+                    </div>
+
+                    <div className="min-w-0">
+                      <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground xl:hidden">
+                        Qty
+                      </p>
                       <Input
                         value={l.qty}
                         onChange={(e) =>
                           updateLine(l.key, { qty: e.target.value.replace(/[^\d.]/g, "") })
                         }
                         inputMode="decimal"
-                        className="h-8 w-20 text-right text-xs"
+                        className="h-8 w-full text-right text-xs"
                         aria-label={`Quantity for line ${index + 1}`}
                       />
-                    </td>
-                    <td className="px-2 py-2">
+                    </div>
+
+                    <div className="min-w-0">
+                      <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground xl:hidden">
+                        Cost rate (Rs.)
+                      </p>
                       <Input
                         value={l.unitCost}
                         onChange={(e) => updateLine(l.key, { unitCost: e.target.value })}
                         inputMode="decimal"
                         placeholder="0.00"
-                        className="h-8 w-24 text-right text-xs"
+                        className="h-8 w-full text-right text-xs"
                         aria-label={`Unit cost in rupees for line ${index + 1}`}
                       />
-                    </td>
-                    <td className="px-2 py-2">
+                    </div>
+
+                    <div className="min-w-0">
+                      <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground xl:hidden">
+                        Batch no.
+                      </p>
                       <Input
                         value={l.batchNo}
                         onChange={(e) => updateLine(l.key, { batchNo: e.target.value })}
                         maxLength={60}
                         placeholder={item?.requireBatchExpiry ? "Required" : "Optional"}
-                        className="h-8 w-36 text-xs"
+                        className="h-8 w-full text-xs"
                         aria-label={`Batch number for line ${index + 1}`}
                       />
-                    </td>
-                    <td className="px-2 py-2">
+                    </div>
+
+                    <div className="col-span-2 min-w-0 sm:col-span-1">
+                      <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground xl:hidden">
+                        Expiry
+                      </p>
                       <DateInputWithBs
                         type="date"
                         value={l.expiry}
                         onChange={(e) => updateLine(l.key, { expiry: e.target.value })}
                         aria-label={`Expiry date for line ${index + 1}`}
-                        className="h-8 w-40 text-xs"
+                        className="h-8 w-full text-xs"
                         hintClassName="text-[10px] leading-tight"
                       />
-                    </td>
-                    <td className="px-2 py-3 text-right font-mono text-xs font-semibold">
-                      {formatNPR(prepared.lineTotalPaisa)}
-                    </td>
-                    <td className="px-2 py-2 text-right">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => removeLine(l.key)}
-                        aria-label={`Remove line ${index + 1}`}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </td>
-                  </tr>
+                    </div>
+
+                    <div className="col-span-2 flex items-center justify-between border-t pt-2 sm:col-span-1 sm:block sm:border-0 sm:pt-0 xl:pt-1.5 xl:text-right">
+                      <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground xl:hidden">
+                        Line subtotal
+                      </p>
+                      <p className="font-mono text-xs font-semibold">
+                        {formatNPR(prepared.lineTotalPaisa)}
+                      </p>
+                    </div>
+                  </div>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
+            </div>
+          </div>
         )}
         {lineError && <p className="text-sm text-destructive">{lineError}</p>}
       </div>
