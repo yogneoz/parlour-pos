@@ -837,7 +837,8 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   `scripts/verify-pagination.ts` to `npm run check`. Purchase basket rows show only the item
   name; items are added only through the scan/type bar, and a wrong item is removed and added
   again. Basket rows wrap into cards on screens below 1280px so the product name and remove
-  button stay visible without sideways scrolling. `public/sw.js` cache is v22.
+  button stay visible without sideways scrolling. Purchases and sales lists use card rows below
+  1280px so receipt and return buttons stay visible on phones. `public/sw.js` cache is v23.
 
 ## 15. Change Log
 
@@ -1115,3 +1116,6 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   each item shows the product name and remove button at the top, with labelled fields below. From
   1280px it shows a compact single-row table that fits the content width. Bumped `public/sw.js`
   cache to v22; docs updated.
+- Phone-width purchase and sales list fix: purchases and sales lists now show card rows below 1280px
+  with total, supplier/customer, and action buttons visible without horizontal scrolling. Desktop
+  tables stay from 1280px. Bumped `public/sw.js` cache to v23; docs updated.

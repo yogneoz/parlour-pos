@@ -195,7 +195,8 @@ tills, vouchers and audit history.
   remarks field; batch, expiry, shelf life and supplier item code stay active. Purchase basket
   rows show only the product name, and items are added only through the scan/type bar. Basket rows
   wrap on small screens so the product name and remove button stay visible without sideways
-  scrolling. Searchable
+  scrolling. Purchase and sales lists use card rows on small screens so receipt and return buttons
+  stay visible. Searchable
   dropdowns cover customers, students, products, staff, vendors, banks, accounts, categories,
   batches and month filters. Registers show server-side pages for sales, purchases, returns,
   journals, notes, vendor payments, reversals, wallet, dues, inventory adjustments, payroll
