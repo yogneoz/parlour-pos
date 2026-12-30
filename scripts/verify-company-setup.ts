@@ -78,6 +78,8 @@ function pdfXrefOk(bytes: Uint8Array): boolean {
 
 const LOGO_DATA =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+const JPEG_LOGO_DATA =
+  "data:image/jpeg;base64,/9j/4AAQSkZJRgABAgAAAQABAAD//gAPTGF2YzYzLjEuMTAxAP/bAEMACAoKCwoLDQ0NDQ0NEA8QEBAQEBAQEBAQEBISEhUVFRISEhAQEhIUFBUVFxcXFRUVFRcXGRkZHh4cHCMjJCsrM//EAEwAAQEAAAAAAAAAAAAAAAAAAAAFAQEBAAAAAAAAAAAAAAAAAAAFBxABAAAAAAAAAAAAAAAAAAAAABEBAAAAAAAAAAAAAAAAAAAAAP/AABEIAAgACAMBIgACEQADEQD/2gAMAwEAAhEDEQA/AIICnEn/2Q==";
 
 async function main() {
   await ensureWal();
@@ -272,6 +274,31 @@ async function main() {
           statement.company?.logoDataUrl === LOGO_DATA &&
           documentToCsv(statement).includes("PAN No.: 30000000") &&
           Buffer.from(documentToPdf(statement)).toString("latin1").includes("/Subtype /Image"),
+      );
+
+      section("JPEG company logo in PDF export (rolled back)");
+      const jpegSaved = await updateShopProfile(tx, {
+        name: saved.name,
+        logoDataUrl: JPEG_LOGO_DATA,
+        actorId: admin.id,
+      });
+      const jpegReport = await buildReport(tx, "trial-balance", period);
+      const jpegPdf = documentToPdf(jpegReport);
+      const jpegPdfText = Buffer.from(jpegPdf).toString("latin1");
+      const jpegBytes = Buffer.from(JPEG_LOGO_DATA.split(",")[1], "base64");
+      check(
+        "JPEG logo embeds in PDF as a DCTDecode RGB image",
+        jpegSaved.logoDataUrl === JPEG_LOGO_DATA &&
+          jpegReport.company?.logoDataUrl === JPEG_LOGO_DATA &&
+          pdfXrefOk(jpegPdf) &&
+          jpegPdfText.includes(
+            "/Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length 223",
+          ) &&
+          jpegPdfText.includes("/XObject << /Im1 5 0 R >>") &&
+          jpegPdfText.includes("/Im1 Do") &&
+          jpegPdfText.includes(jpegBytes.toString("latin1")) &&
+          jpegPdfText.includes("(Shree Beauty & Glow)") &&
+          documentToCsv(jpegReport).includes("Logo: uploaded"),
       );
 
       check(
