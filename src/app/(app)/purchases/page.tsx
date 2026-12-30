@@ -9,6 +9,8 @@ import { formatNPR } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Pagination } from "@/components/ui/pagination";
+import { pageOffset, parsePage } from "@/lib/pagination";
 
 export const metadata: Metadata = { title: "Purchases" };
 
@@ -21,15 +23,19 @@ const MODE_LABEL: Record<string, string> = {
 export default async function PurchasesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ created?: string }>;
+  searchParams: Promise<{ created?: string; page?: string }>;
 }) {
   await requireUser();
-  const { created } = await searchParams;
+  const { created, page: pageParam } = await searchParams;
   const today = nepalToday();
+  const page = parsePage(pageParam);
+  const PAGE_SIZE = 40;
 
-  const purchases = await prisma.purchase.findMany({
+  const [purchases, totalPurchases] = await Promise.all([
+    prisma.purchase.findMany({
     orderBy: { createdAt: "desc" },
-    take: 40,
+    skip: pageOffset(page, PAGE_SIZE),
+    take: PAGE_SIZE,
     include: {
       vendor: { select: { name: true } },
       bankAccount: { select: { name: true } },
@@ -37,7 +43,9 @@ export default async function PurchasesPage({
       voucher: { select: { status: true } },
       _count: { select: { lines: true } },
     },
-  });
+    }),
+    prisma.purchase.count(),
+  ]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -67,9 +75,9 @@ export default async function PurchasesPage({
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="text-base">Purchase bills</CardTitle>
-            <Badge variant="secondary">{purchases.length}</Badge>
+            <Badge variant="secondary">{totalPurchases}</Badge>
           </div>
-          <CardDescription>Latest 40 bills. Each one has a balanced PURCHASE voucher.</CardDescription>
+          <CardDescription>Newest first. Each one has a balanced PURCHASE voucher.</CardDescription>
         </CardHeader>
         <CardContent className="p-0">
           {purchases.length === 0 ? (
@@ -148,6 +156,13 @@ export default async function PurchasesPage({
               </table>
             </div>
           )}
+          <Pagination
+            page={page}
+            totalItems={totalPurchases}
+            pageSize={PAGE_SIZE}
+            basePath="/purchases"
+            itemLabel="bills"
+          />
         </CardContent>
       </Card>
     </div>

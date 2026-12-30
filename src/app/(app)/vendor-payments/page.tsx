@@ -9,6 +9,8 @@ import { formatNPR } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Pagination } from "@/components/ui/pagination";
+import { pageOffset, parsePage } from "@/lib/pagination";
 import { VendorPaymentForm } from "./payment-form";
 
 export const metadata: Metadata = { title: "Vendor Payments" };
@@ -16,12 +18,14 @@ export const metadata: Metadata = { title: "Vendor Payments" };
 export default async function VendorPaymentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ vendor?: string; paid?: string }>;
+  searchParams: Promise<{ vendor?: string; paid?: string; page?: string }>;
 }) {
   await requireUser();
-  const { vendor, paid } = await searchParams;
+  const { vendor, paid, page: pageParam } = await searchParams;
+  const page = parsePage(pageParam);
+  const PAGE_SIZE = 10;
 
-  const [apLines, vendorRows, banks, payments] = await Promise.all([
+  const [apLines, vendorRows, banks, payments, totalPayments] = await Promise.all([
     prisma.voucherLine.findMany({
       where: { partyType: "VENDOR", account: { code: CODES.PAYABLE } },
       select: { partyId: true, debitPaisa: true, creditPaisa: true },
@@ -34,13 +38,15 @@ export default async function VendorPaymentsPage({
     }),
     prisma.vendorPayment.findMany({
       orderBy: { createdAt: "desc" },
-      take: 10,
+      skip: pageOffset(page, PAGE_SIZE),
+      take: PAGE_SIZE,
       include: {
         vendor: { select: { name: true } },
         bankAccount: { select: { name: true } },
         createdBy: { select: { name: true } },
       },
     }),
+    prisma.vendorPayment.count(),
   ]);
 
   const payableByVendor = new Map<string, number>();
@@ -144,7 +150,7 @@ export default async function VendorPaymentsPage({
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="text-base">Recent vendor payments</CardTitle>
-            <Badge variant="secondary">{payments.length}</Badge>
+            <Badge variant="secondary">{totalPayments}</Badge>
           </div>
           <CardDescription>Each payment is a posted PAYMENT voucher.</CardDescription>
         </CardHeader>
@@ -183,6 +189,13 @@ export default async function VendorPaymentsPage({
               </table>
             </div>
           )}
+          <Pagination
+            page={page}
+            totalItems={totalPayments}
+            pageSize={PAGE_SIZE}
+            basePath="/vendor-payments"
+            itemLabel="payments"
+          />
         </CardContent>
       </Card>
     </div>

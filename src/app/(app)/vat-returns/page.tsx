@@ -15,6 +15,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { VatReturnForm } from "./vat-return-form";
 
 export const metadata: Metadata = { title: "VAT Returns" };
@@ -111,18 +112,20 @@ export default async function VatReturnsPage({
           <label htmlFor="vat-month" className="sr-only">
             BS month
           </label>
-          <select
+          <SearchableSelect
             id="vat-month"
             name="month"
             defaultValue={isBsMonthKey(monthKey) ? monthKey : ""}
-            className="h-9 rounded-md border border-input bg-card px-2 text-sm shadow-sm"
-          >
-            {monthOptions.map((key) => (
-              <option key={key} value={key}>
-                {bsMonthLabel(key)} ({key})
-              </option>
-            ))}
-          </select>
+            options={monthOptions.map((key) => ({
+              value: key,
+              label: `${bsMonthLabel(key)} (${key})`,
+              keywords: `${key} ${bsMonthLabel(key)}`,
+            }))}
+            placeholder="Choose BS month"
+            searchPlaceholder="Search BS month..."
+            size="md"
+            className="w-64"
+          />
           <Button type="submit" variant="outline">
             Show month
           </Button>

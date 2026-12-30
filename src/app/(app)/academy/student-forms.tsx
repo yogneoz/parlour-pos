@@ -12,6 +12,7 @@ import { Field, FormError } from "@/components/form-field";
 import { DateInputWithBs } from "@/components/bs-date-hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
@@ -106,14 +107,15 @@ export function EnrollForm({
     <form action={formAction} className="grid gap-4 sm:grid-cols-2">
       <input type="hidden" name="studentId" value={studentId} />
       <Field label="Batch" className="sm:col-span-2">
-        <Select name="batchId" value={batchId} onChange={(e) => choose(e.target.value)} required>
-          <option value="">Choose active batch...</option>
-          {batches.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.label}
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="batchId"
+          value={batchId}
+          onChange={choose}
+          options={batches.map((b) => ({ value: b.id, label: b.label, keywords: b.label }))}
+          placeholder="Choose active batch — search course or time"
+          searchPlaceholder="Search batch..."
+          required
+        />
       </Field>
       <Field label="Course fee (Rs.)">
         <Input

@@ -6,6 +6,7 @@ import { Plus, X } from "lucide-react";
 import { saveItemAction } from "./actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -194,15 +195,19 @@ export function ItemForm({
             : "Filters Quick pick on POS and splits sales in the MIS report."
         }
       >
-        <Select {...field("categoryId")} disabled={categories.length === 0}>
-          <option value="">No category</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-              {c.active ? "" : " (inactive)"}
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="categoryId"
+          value={values.categoryId}
+          onChange={(id) => setValues((v) => ({ ...v, categoryId: id }))}
+          options={categories.map((c) => ({
+            value: c.id,
+            label: `${c.name}${c.active ? "" : " (inactive)"}`,
+            keywords: c.name,
+          }))}
+          placeholder="No category"
+          searchPlaceholder="Search category..."
+          disabled={categories.length === 0}
+        />
       </Field>
 
       <Field
@@ -319,23 +324,21 @@ export function ItemForm({
                 const selected = consumableById.get(link.consumableItemId);
                 return (
                   <div key={link.key} className="flex items-start gap-2">
-                    <Select
+                    <SearchableSelect
                       value={link.consumableItemId}
-                      onChange={(e) => updateLink(link.key, { consumableItemId: e.target.value })}
-                      className="h-9 min-w-0 flex-1 text-sm"
+                      onChange={(id) => updateLink(link.key, { consumableItemId: id })}
+                      options={consumables.map((c) => ({
+                        value: c.id,
+                        label: `${c.name} (${c.unit})${c.active ? "" : " — inactive"}`,
+                        keywords: `${c.name} ${c.unit}`,
+                        disabled: c.id !== link.consumableItemId && usedIds.has(c.id),
+                      }))}
+                      placeholder="Choose consumable — search name"
+                      searchPlaceholder="Search consumable..."
+                      size="md"
+                      className="min-w-0 flex-1"
                       aria-label="Linked consumable"
-                    >
-                      <option value="">Choose consumable...</option>
-                      {consumables.map((c) => (
-                        <option
-                          key={c.id}
-                          value={c.id}
-                          disabled={c.id !== link.consumableItemId && usedIds.has(c.id)}
-                        >
-                          {c.name} ({c.unit}){c.active ? "" : " — inactive"}
-                        </option>
-                      ))}
-                    </Select>
+                    />
                     <div className="flex items-center gap-1.5">
                       <Input
                         value={link.qty}

@@ -190,3 +190,10 @@ tills, vouchers and audit history.
   home expiry and missing-batch worklist; expiry/unbatched stock, batch traceability and batch
   profit reports; `/inventory/labels` prints shelf labels, item labels and batch tags with Code
   39 barcodes)
+- Purchase form upgrade, searchable pickers and register pagination: done (searchable supplier
+  picker, barcode/SKU scan bar, compact items table with line totals and a larger 1000-character
+  remarks field; batch, expiry, shelf life and supplier item code stay active. Searchable
+  dropdowns cover customers, students, products, staff, vendors, banks, accounts, categories,
+  batches and month filters. Registers show server-side pages for sales, purchases, returns,
+  journals, notes, vendor payments, reversals, wallet, dues, inventory adjustments, payroll
+  payments and advances, settlements and academy fee lists)

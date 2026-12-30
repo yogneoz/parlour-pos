@@ -5,6 +5,7 @@ import { HandCoins, Undo2 } from "lucide-react";
 import { giveAdvanceAction, repayAdvanceAction } from "../actions";
 import { Field, FormError } from "@/components/form-field";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
@@ -19,14 +20,13 @@ export function GiveAdvanceForm({ staff, banks }: { staff: StaffOption[]; banks:
   return (
     <form action={formAction} className="space-y-4">
       <Field label="Staff member">
-        <Select name="staffId" required defaultValue="">
-          <option value="">Choose active staff...</option>
-          {staff.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="staffId"
+          required
+          options={staff.map((s) => ({ value: s.id, label: s.name, keywords: s.name }))}
+          placeholder="Choose active staff — search name"
+          searchPlaceholder="Search staff name..."
+        />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Advance amount (Rs.)">
@@ -41,14 +41,13 @@ export function GiveAdvanceForm({ staff, banks }: { staff: StaffOption[]; banks:
       </div>
       {mode === "BANK" && (
         <Field label="Bank account" hint={banks.length === 0 ? "Add a bank account first." : undefined}>
-          <Select name="bankAccountId" required defaultValue="">
-            <option value="">Choose bank account...</option>
-            {banks.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
+          <SearchableSelect
+            name="bankAccountId"
+            required
+            options={banks.map((b) => ({ value: b.id, label: b.name, keywords: b.name }))}
+            placeholder="Choose bank account..."
+            searchPlaceholder="Search bank account..."
+          />
         </Field>
       )}
       <Field label="Note (optional)">
@@ -80,14 +79,19 @@ export function RepayAdvanceForm({ staff, banks }: { staff: StaffOption[]; banks
   return (
     <form action={formAction} className="space-y-4">
       <Field label="Staff member">
-        <Select name="staffId" value={staffId} onChange={(e) => choose(e.target.value)} required>
-          <option value="">Choose staff with advance...</option>
-          {staff.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name} — balance {formatNPR(s.balancePaisa ?? 0)}
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="staffId"
+          value={staffId}
+          onChange={choose}
+          options={staff.map((s) => ({
+            value: s.id,
+            label: `${s.name} — balance ${formatNPR(s.balancePaisa ?? 0)}`,
+            keywords: s.name,
+          }))}
+          placeholder="Choose staff with advance — search name"
+          searchPlaceholder="Search staff name..."
+          required
+        />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
@@ -112,14 +116,13 @@ export function RepayAdvanceForm({ staff, banks }: { staff: StaffOption[]; banks
       </div>
       {mode === "BANK" && (
         <Field label="Bank account" hint={banks.length === 0 ? "Add a bank account first." : undefined}>
-          <Select name="bankAccountId" required defaultValue="">
-            <option value="">Choose bank account...</option>
-            {banks.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
+          <SearchableSelect
+            name="bankAccountId"
+            required
+            options={banks.map((b) => ({ value: b.id, label: b.name, keywords: b.name }))}
+            placeholder="Choose bank account..."
+            searchPlaceholder="Search bank account..."
+          />
         </Field>
       )}
       <Field label="Note (optional)">

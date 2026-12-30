@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { addMovementAction, closeTillAction, openTillAction } from "./actions";
 import { Field, FormError } from "@/components/form-field";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
@@ -68,26 +69,21 @@ function TillAccountSelect({
   hint: string;
 }) {
   const isCashLike = (a: AccountOption) => a.isCash || a.isBank;
-  const groups = [
-    { label: "Cash & Bank", items: accounts.filter(isCashLike) },
-    { label: "Other accounts", items: accounts.filter((a) => !isCashLike(a)) },
-  ];
   return (
     <Field label={label} hint={hint}>
-      <Select name={name} value={value} onChange={(e) => onChange(e.target.value)} required>
-        <option value="">Choose account</option>
-        {groups
-          .filter((group) => group.items.length > 0)
-          .map((group) => (
-            <optgroup key={group.label} label={group.label}>
-              {group.items.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.code} — {a.name}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-      </Select>
+      <SearchableSelect
+        name={name}
+        value={value}
+        onChange={onChange}
+        options={accounts.map((a) => ({
+          value: a.id,
+          label: `${a.code} — ${a.name}`,
+          keywords: `${a.code} ${a.name} ${isCashLike(a) ? "cash bank" : ""} ${a.classification}`,
+        }))}
+        placeholder="Choose account — search code or name"
+        searchPlaceholder="Search account code or name..."
+        required
+      />
     </Field>
   );
 }
@@ -226,23 +222,21 @@ export function MovementForm({
           />
         </Field>
         <Field label={type === "CASH_OUT" ? "Against account (where cash went)" : "Against account (where cash came from)"}>
-          <Select
+          <SearchableSelect
             name="accountId"
             value={accountId}
-            onChange={(e) => setAccountId(e.target.value)}
+            onChange={setAccountId}
+            options={groups.flatMap((g) =>
+              g.items.map((a) => ({
+                value: a.id,
+                label: `${a.code} — ${a.name}`,
+                keywords: `${a.code} ${a.name} ${g.label} ${a.classification}`,
+              })),
+            )}
+            placeholder="Choose account — search code or name"
+            searchPlaceholder="Search account code or name..."
             required
-          >
-            <option value="">Choose account...</option>
-            {groups.map((g) => (
-              <optgroup key={g.label} label={g.label}>
-                {g.items.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.code} — {a.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </Select>
+          />
         </Field>
       </div>
 

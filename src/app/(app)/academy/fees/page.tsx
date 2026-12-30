@@ -10,6 +10,8 @@ import { enrollmentDuePaisa, enrollmentPaidPaisa } from "@/lib/academy-service";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Pagination } from "@/components/ui/pagination";
+import { pageOffset, parsePage } from "@/lib/pagination";
 import {
   ApplyAdvanceForm,
   CollectFeeForm,
@@ -40,14 +42,27 @@ export default async function AcademyFeesPage({
     student?: string;
     enrollment?: string;
     done?: string;
+    rpage?: string;
+    apage?: string;
   }>;
 }) {
   const user = await requireUser();
   const isAdmin = user.role === "ADMIN";
-  const { collected, student: selectedStudent, enrollment: selectedEnrollment, done } =
-    await searchParams;
+  const {
+    collected,
+    student: selectedStudent,
+    enrollment: selectedEnrollment,
+    done,
+    rpage,
+    apage,
+  } = await searchParams;
+  const receiptPage = parsePage(rpage);
+  const adjustmentPage = parsePage(apage);
+  const PAGE_SIZE = 20;
+  const listSearch = { rpage: rpage || undefined, apage: apage || undefined };
 
-  const [students, enrollments, banks, receipts, adjustments] = await Promise.all([
+  const [students, enrollments, banks, receipts, totalReceipts, adjustments, totalAdjustments] =
+    await Promise.all([
     prisma.student.findMany({ orderBy: { name: "asc" } }),
     prisma.enrollment.findMany({
       where: { status: { not: "DROPPED" } },
@@ -64,7 +79,8 @@ export default async function AcademyFeesPage({
     }),
     prisma.studentFeeReceipt.findMany({
       orderBy: { createdAt: "desc" },
-      take: 20,
+      skip: pageOffset(receiptPage, PAGE_SIZE),
+      take: PAGE_SIZE,
       include: {
         student: { select: { name: true } },
         enrollment: { select: { invoiceNo: true } },
@@ -72,15 +88,18 @@ export default async function AcademyFeesPage({
         voucher: { select: { status: true } },
       },
     }),
+    prisma.studentFeeReceipt.count(),
     prisma.feeAdjustment.findMany({
       orderBy: { createdAt: "desc" },
-      take: 20,
+      skip: pageOffset(adjustmentPage, PAGE_SIZE),
+      take: PAGE_SIZE,
       include: {
         student: { select: { name: true } },
         enrollment: { select: { invoiceNo: true } },
         voucher: { select: { status: true } },
       },
     }),
+    prisma.feeAdjustment.count(),
   ]);
 
   const today = nepalToday();
@@ -356,7 +375,10 @@ export default async function AcademyFeesPage({
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base">Recent fee receipts</CardTitle>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle className="text-base">Recent fee receipts</CardTitle>
+              <Badge variant="secondary">{totalReceipts}</Badge>
+            </div>
           </CardHeader>
           <CardContent className="p-0">
             {receipts.length === 0 ? (
@@ -399,12 +421,24 @@ export default async function AcademyFeesPage({
                 </table>
               </div>
             )}
+            <Pagination
+              page={receiptPage}
+              totalItems={totalReceipts}
+              pageSize={PAGE_SIZE}
+              basePath="/academy/fees"
+              searchParams={listSearch}
+              pageParam="rpage"
+              itemLabel="receipts"
+            />
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base">Recent adjustments</CardTitle>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle className="text-base">Recent adjustments</CardTitle>
+              <Badge variant="secondary">{totalAdjustments}</Badge>
+            </div>
           </CardHeader>
           <CardContent className="p-0">
             {adjustments.length === 0 ? (
@@ -446,6 +480,15 @@ export default async function AcademyFeesPage({
                 </table>
               </div>
             )}
+            <Pagination
+              page={adjustmentPage}
+              totalItems={totalAdjustments}
+              pageSize={PAGE_SIZE}
+              basePath="/academy/fees"
+              searchParams={listSearch}
+              pageParam="apage"
+              itemLabel="adjustments"
+            />
           </CardContent>
         </Card>
       </div>

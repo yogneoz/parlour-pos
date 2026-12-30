@@ -7,6 +7,7 @@ import { Field, FormError } from "@/components/form-field";
 import { DateInputWithBs } from "@/components/bs-date-hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
@@ -89,14 +90,14 @@ export function BatchForm({
     <form action={formAction} className="grid gap-4 sm:grid-cols-2">
       <input type="hidden" name="id" value={batch.id} />
       <Field label="Course">
-        <Select name="courseId" defaultValue={batch.courseId} required>
-          <option value="">Choose course...</option>
-          {courses.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.label}
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="courseId"
+          defaultValue={batch.courseId}
+          options={courses.map((c) => ({ value: c.id, label: c.label, keywords: c.label }))}
+          placeholder="Choose course — search name or code"
+          searchPlaceholder="Search course..."
+          required
+        />
       </Field>
       <Field label="Batch name">
         <Input name="name" defaultValue={batch.name} maxLength={100} required placeholder="e.g. Morning batch" />
@@ -111,14 +112,13 @@ export function BatchForm({
         <Input name="schedule" defaultValue={batch.schedule} maxLength={100} placeholder="e.g. Sun-Fri, 7-9 AM" />
       </Field>
       <Field label="Instructor">
-        <Select name="instructorStaffId" defaultValue={batch.instructorStaffId}>
-          <option value="">No instructor</option>
-          {staff.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="instructorStaffId"
+          defaultValue={batch.instructorStaffId}
+          options={staff.map((s) => ({ value: s.id, label: s.name, keywords: s.name }))}
+          placeholder="No instructor"
+          searchPlaceholder="Search staff name..."
+        />
       </Field>
       <Field label="Capacity" hint="Blank or 0 means no seat limit.">
         <Input name="capacity" defaultValue={batch.capacity} inputMode="numeric" placeholder="0" />

@@ -9,22 +9,35 @@ import { paymentModeLabel } from "@/lib/sales";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Pagination } from "@/components/ui/pagination";
+import { pageOffset, parsePage } from "@/lib/pagination";
 
 export const metadata: Metadata = { title: "Sales" };
 
-export default async function SalesPage() {
+export default async function SalesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
   await requireUser();
+  const { page: pageParam } = await searchParams;
+  const page = parsePage(pageParam);
+  const PAGE_SIZE = 50;
 
-  const sales = await prisma.sale.findMany({
+  const [sales, totalSales] = await Promise.all([
+    prisma.sale.findMany({
     orderBy: { createdAt: "desc" },
-    take: 50,
+    skip: pageOffset(page, PAGE_SIZE),
+    take: PAGE_SIZE,
     include: {
       customer: { select: { name: true } },
       cashier: { select: { name: true } },
       payments: { include: { bankAccount: { select: { name: true } } } },
       voucher: { select: { status: true } },
     },
-  });
+    }),
+    prisma.sale.count(),
+  ]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -47,7 +60,7 @@ export default async function SalesPage() {
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="text-base">Latest bills</CardTitle>
-            <Badge variant="secondary">{sales.length}</Badge>
+            <Badge variant="secondary">{totalSales}</Badge>
           </div>
           <CardDescription>
             Posted sales cannot be edited. Use{" "}
@@ -128,6 +141,13 @@ export default async function SalesPage() {
               </table>
             </div>
           )}
+          <Pagination
+            page={page}
+            totalItems={totalSales}
+            pageSize={PAGE_SIZE}
+            basePath="/sales"
+            itemLabel="bills"
+          />
         </CardContent>
       </Card>
     </div>

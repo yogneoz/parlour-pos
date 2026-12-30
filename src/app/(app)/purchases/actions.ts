@@ -31,7 +31,7 @@ export async function createPurchaseAction(
     }
     const bankAccountId =
       paymentMode === "BANK" ? requiredField(formData, "bankAccountId", "Bank account") : null;
-    const notes = optionalField(formData, "notes", 300);
+    const notes = optionalField(formData, "notes", 1000);
 
     let parsed: unknown;
     try {

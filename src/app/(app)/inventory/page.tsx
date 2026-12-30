@@ -11,6 +11,8 @@ import { ITEM_KIND_LABELS, type ItemKind } from "@/lib/items";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Pagination } from "@/components/ui/pagination";
+import { pageOffset, parsePage } from "@/lib/pagination";
 import { AdjustStockForm } from "./adjust-form";
 
 export const metadata: Metadata = { title: "Inventory" };
@@ -18,12 +20,14 @@ export const metadata: Metadata = { title: "Inventory" };
 export default async function InventoryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ item?: string; adjusted?: string }>;
+  searchParams: Promise<{ item?: string; adjusted?: string; page?: string }>;
 }) {
   await requireUser();
-  const { item: itemParam, adjusted } = await searchParams;
+  const { item: itemParam, adjusted, page: pageParam } = await searchParams;
+  const page = parsePage(pageParam);
+  const PAGE_SIZE = 10;
 
-  const [items, adjustments, openBatches] = await Promise.all([
+  const [items, adjustments, totalAdjustments, openBatches] = await Promise.all([
     prisma.item.findMany({
       where: { kind: { in: ["RETAIL_PRODUCT", "SALON_CONSUMABLE"] } },
       orderBy: [{ kind: "asc" }, { name: "asc" }],
@@ -42,9 +46,11 @@ export default async function InventoryPage({
     }),
     prisma.stockAdjustment.findMany({
       orderBy: { createdAt: "desc" },
-      take: 10,
+      skip: pageOffset(page, PAGE_SIZE),
+      take: PAGE_SIZE,
       include: { item: { select: { name: true, unit: true } }, createdBy: { select: { name: true } } },
     }),
+    prisma.stockAdjustment.count(),
     prisma.itemBatch.findMany({
       where: { remainingQtyMilli: { gt: 0 } },
       orderBy: [{ expiryDate: "asc" }, { createdAt: "asc" }],
@@ -230,7 +236,7 @@ export default async function InventoryPage({
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="text-base">Recent stock adjustments</CardTitle>
-            <Badge variant="secondary">{adjustments.length}</Badge>
+            <Badge variant="secondary">{totalAdjustments}</Badge>
           </div>
           <CardDescription>Each adjustment is a posted STOCK_ADJUSTMENT voucher.</CardDescription>
         </CardHeader>
@@ -271,6 +277,13 @@ export default async function InventoryPage({
               </table>
             </div>
           )}
+          <Pagination
+            page={page}
+            totalItems={totalAdjustments}
+            pageSize={PAGE_SIZE}
+            basePath="/inventory"
+            itemLabel="adjustments"
+          />
         </CardContent>
       </Card>
     </div>

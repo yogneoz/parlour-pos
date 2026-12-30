@@ -5,6 +5,7 @@ import Link from "next/link";
 import { saveAccountAction } from "./actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -54,7 +55,7 @@ export function AccountForm({
   const [isGroup, setIsGroup] = useState(account?.isGroup ?? false);
   const [isCash, setIsCash] = useState(account?.isCash ?? false);
   const [active, setActive] = useState(account?.active ?? true);
-  const { field } = useFormValues({
+  const { values, setValues, field } = useFormValues({
     code: account?.code ?? "",
     name: account?.name ?? "",
     parentId: account?.parentId ?? "",
@@ -105,14 +106,18 @@ export function AccountForm({
       </Field>
 
       <Field label="Parent account" hint="Optional. Parent must be a group account.">
-        <Select {...field("parentId")}>
-          <option value="">None (top level)</option>
-          {groups.map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.code} — {g.name}
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="parentId"
+          value={values.parentId}
+          onChange={(id) => setValues((v) => ({ ...v, parentId: id }))}
+          options={groups.map((g) => ({
+            value: g.id,
+            label: `${g.code} — ${g.name}`,
+            keywords: `${g.code} ${g.name}`,
+          }))}
+          placeholder="None (top level)"
+          searchPlaceholder="Search group account code or name..."
+        />
       </Field>
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium leading-none">Normal balance</span>

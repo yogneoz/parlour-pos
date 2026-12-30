@@ -5,6 +5,7 @@ import { Wallet } from "lucide-react";
 import { topUpWalletAction } from "./actions";
 import { Field, FormError } from "@/components/form-field";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
@@ -24,15 +25,17 @@ export function WalletTopUpForm({
   return (
     <form action={formAction} className="grid gap-4 sm:grid-cols-2">
       <Field label="Customer" className="sm:col-span-2">
-        <Select name="customerId" defaultValue="" required>
-          <option value="">Choose customer...</option>
-          {customers.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-              {c.phone ? ` · ${c.phone}` : ""} · wallet {formatNPR(c.balancePaisa)}
-            </option>
-          ))}
-        </Select>
+        <SearchableSelect
+          name="customerId"
+          options={customers.map((c) => ({
+            value: c.id,
+            label: `${c.name}${c.phone ? ` · ${c.phone}` : ""} · wallet ${formatNPR(c.balancePaisa)}`,
+            keywords: `${c.name} ${c.phone}`,
+          }))}
+          placeholder="Choose customer — search name or phone"
+          searchPlaceholder="Search customer name or phone..."
+          required
+        />
       </Field>
       <Field label="Top-up amount (Rs.)">
         <Input name="amount" inputMode="decimal" placeholder="0.00" required />
@@ -45,14 +48,13 @@ export function WalletTopUpForm({
       </Field>
       {mode === "BANK" && (
         <Field label="Bank account">
-          <Select name="bankAccountId" defaultValue="" required>
-            <option value="">Choose bank account...</option>
-            {banks.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
+          <SearchableSelect
+            name="bankAccountId"
+            options={banks.map((b) => ({ value: b.id, label: b.name, keywords: b.name }))}
+            placeholder="Choose bank account..."
+            searchPlaceholder="Search bank account..."
+            required
+          />
         </Field>
       )}
       <Field label="Note (optional)" className={mode === "BANK" ? undefined : "sm:col-span-2"}>

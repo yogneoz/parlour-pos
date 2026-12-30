@@ -9,6 +9,8 @@ import { formatNPR } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Pagination } from "@/components/ui/pagination";
+import { pageOffset, parsePage } from "@/lib/pagination";
 import { GiveAdvanceForm, RepayAdvanceForm } from "./advance-forms";
 
 export const metadata: Metadata = { title: "Staff Advances" };
@@ -16,12 +18,16 @@ export const metadata: Metadata = { title: "Staff Advances" };
 export default async function StaffAdvancesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ given?: string; repaid?: string }>;
+  searchParams: Promise<{ given?: string; repaid?: string; apage?: string; rpage?: string }>;
 }) {
   await requireAdmin();
-  const { given, repaid } = await searchParams;
+  const { given, repaid, apage, rpage } = await searchParams;
+  const advancePage = parsePage(apage);
+  const repaymentPage = parsePage(rpage);
+  const PAGE_SIZE = 20;
+  const listSearch = { apage: apage || undefined, rpage: rpage || undefined };
 
-  const [staffRows, banks, advances, repayments] = await Promise.all([
+  const [staffRows, banks, advances, totalAdvances, repayments, totalRepayments] = await Promise.all([
     prisma.staff.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }] }),
     prisma.bankAccount.findMany({
       where: { active: true, account: { active: true } },
@@ -30,22 +36,26 @@ export default async function StaffAdvancesPage({
     }),
     prisma.staffAdvance.findMany({
       orderBy: { createdAt: "desc" },
-      take: 20,
+      skip: pageOffset(advancePage, PAGE_SIZE),
+      take: PAGE_SIZE,
       include: {
         staff: { select: { name: true } },
         bankAccount: { select: { name: true } },
         voucher: { select: { status: true } },
       },
     }),
+    prisma.staffAdvance.count(),
     prisma.staffAdvanceRepayment.findMany({
       orderBy: { createdAt: "desc" },
-      take: 20,
+      skip: pageOffset(repaymentPage, PAGE_SIZE),
+      take: PAGE_SIZE,
       include: {
         staff: { select: { name: true } },
         bankAccount: { select: { name: true } },
         voucher: { select: { status: true } },
       },
     }),
+    prisma.staffAdvanceRepayment.count(),
   ]);
 
   const balances = await prisma.$transaction(async (tx) => {
@@ -185,7 +195,10 @@ export default async function StaffAdvancesPage({
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base">Recent advances</CardTitle>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle className="text-base">Recent advances</CardTitle>
+              <Badge variant="secondary">{totalAdvances}</Badge>
+            </div>
           </CardHeader>
           <CardContent className="p-0">
             {advances.length === 0 ? (
@@ -225,12 +238,24 @@ export default async function StaffAdvancesPage({
                 </table>
               </div>
             )}
+            <Pagination
+              page={advancePage}
+              totalItems={totalAdvances}
+              pageSize={PAGE_SIZE}
+              basePath="/payroll/advances"
+              searchParams={listSearch}
+              pageParam="apage"
+              itemLabel="advances"
+            />
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base">Recent repayments</CardTitle>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle className="text-base">Recent repayments</CardTitle>
+              <Badge variant="secondary">{totalRepayments}</Badge>
+            </div>
           </CardHeader>
           <CardContent className="p-0">
             {repayments.length === 0 ? (
@@ -270,6 +295,15 @@ export default async function StaffAdvancesPage({
                 </table>
               </div>
             )}
+            <Pagination
+              page={repaymentPage}
+              totalItems={totalRepayments}
+              pageSize={PAGE_SIZE}
+              basePath="/payroll/advances"
+              searchParams={listSearch}
+              pageParam="rpage"
+              itemLabel="repayments"
+            />
           </CardContent>
         </Card>
       </div>
