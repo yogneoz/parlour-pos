@@ -623,14 +623,31 @@ model StockMovement {
   createdById    String
   createdAt      DateTime @default(now())
 
-  item      Item     @relation(fields: [itemId], references: [id])
-  voucher   Voucher? @relation(fields: [voucherId], references: [id])
-  createdBy User     @relation(fields: [createdById], references: [id])
+  item           Item                 @relation(fields: [itemId], references: [id])
+  voucher        Voucher?             @relation(fields: [voucherId], references: [id])
+  createdBy      User                 @relation(fields: [createdById], references: [id])
+  batchMovements StockBatchMovement[]
 
   @@index([itemId, adDate])
   @@index([adDate])
   @@index([voucherId])
   @@index([sourceType, sourceId])
+}
+
+// Links a stock ledger movement to the batches it added to or took from.
+// qtyMilli is signed from the batch point of view: positive adds to the batch.
+model StockBatchMovement {
+  id              String   @id @default(cuid())
+  stockMovementId String
+  batchId         String
+  qtyMilli        Int
+  createdAt       DateTime @default(now())
+
+  stockMovement StockMovement @relation(fields: [stockMovementId], references: [id])
+  batch         ItemBatch     @relation(fields: [batchId], references: [id])
+
+  @@index([stockMovementId])
+  @@index([batchId])
 }
 
 model StockAdjustment {
@@ -927,8 +944,9 @@ model ItemBatch {
   createdById      String
   createdAt        DateTime  @default(now())
 
-  item      Item @relation(fields: [itemId], references: [id])
-  createdBy User @relation(fields: [createdById], references: [id])
+  item                 Item                 @relation(fields: [itemId], references: [id])
+  createdBy            User                 @relation(fields: [createdById], references: [id])
+  stockBatchMovements  StockBatchMovement[]
 
   @@index([itemId])
   @@index([expiryDate])

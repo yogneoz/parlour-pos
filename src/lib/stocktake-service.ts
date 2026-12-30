@@ -151,7 +151,7 @@ export async function createStocktake(tx: Tx, input: StocktakeInput) {
 
   for (const d of drafts) {
     if (d.diffQtyMilli === 0) continue;
-    await applyStockMovement(tx, {
+    const applied = await applyStockMovement(tx, {
       itemId: d.item.id,
       type: "STOCKTAKE",
       category: d.diffQtyMilli > 0 ? "RECEIVED" : "DAMAGED",
@@ -166,7 +166,11 @@ export async function createStocktake(tx: Tx, input: StocktakeInput) {
       userId,
     });
     if (d.diffQtyMilli < 0) {
-      await consumeBatchesFifo(tx, { itemId: d.item.id, qtyMilli: -d.diffQtyMilli });
+      await consumeBatchesFifo(tx, {
+        itemId: d.item.id,
+        qtyMilli: -d.diffQtyMilli,
+        stockMovementId: applied.movement.id,
+      });
     }
   }
 

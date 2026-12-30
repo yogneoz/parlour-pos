@@ -3,17 +3,24 @@
 
 import { CODES } from "@/lib/coa";
 import { BASE_UNIT_ERROR, isBaseUnit } from "@/lib/items";
-import { dualDate, nepalToday } from "@/lib/dates";
+import { dualDate, nepalToday, optionalDualDate } from "@/lib/dates";
 import { formatNPR, MAX_PAISA } from "@/lib/money";
 import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/post";
 import { qtyValuePaisa } from "@/lib/accounting/inventory";
 import { applyStockMovement } from "@/lib/stock-ledger";
+import { createBatch } from "@/lib/batches";
 import type { VoucherLineInput } from "@/lib/accounting/voucher";
 
 export type OpeningBalanceInput = {
   customerDues: Array<{ customerId: string; amountPaisa: number }>;
   vendorPayables: Array<{ vendorId: string; amountPaisa: number }>;
-  stockItems: Array<{ itemId: string; qtyMilli: number; unitCostPaisa: number }>;
+  stockItems: Array<{
+    itemId: string;
+    qtyMilli: number;
+    unitCostPaisa: number;
+    batchNo?: string | null;
+    expiryDate?: Date | null;
+  }>;
   note?: string | null;
   adDate?: Date;
   userId: string;
@@ -82,6 +89,8 @@ export async function postOpeningBalances(tx: Tx, input: OpeningBalanceInput) {
     qtyMilli: number;
     unitCostPaisa: number;
     valuePaisa: number;
+    batchNo: string;
+    expiryDate: Date | null;
   }> = [];
   for (const s of stockItems) {
     if (!s.itemId) throw new Error("An opening stock line is missing its item.");
@@ -101,8 +110,26 @@ export async function postOpeningBalances(tx: Tx, input: OpeningBalanceInput) {
     if (!Number.isInteger(s.unitCostPaisa) || s.unitCostPaisa <= 0) {
       throw new Error(`Enter an opening cost greater than zero for ${item.name}.`);
     }
+    const batchNo = (s.batchNo ?? "").trim();
+    if (batchNo.length > 60) {
+      throw new Error(`Batch number for ${item.name} must be at most 60 characters.`);
+    }
+    if (s.expiryDate) {
+      try {
+        optionalDualDate(s.expiryDate, "Expiry date");
+      } catch {
+        throw new Error(`Enter a valid expiry date for ${item.name}.`);
+      }
+    }
     const valuePaisa = qtyValuePaisa(s.qtyMilli, s.unitCostPaisa);
-    stockPrepared.push({ item, qtyMilli: s.qtyMilli, unitCostPaisa: s.unitCostPaisa, valuePaisa });
+    stockPrepared.push({
+      item,
+      qtyMilli: s.qtyMilli,
+      unitCostPaisa: s.unitCostPaisa,
+      valuePaisa,
+      batchNo,
+      expiryDate: s.expiryDate ?? null,
+    });
     if (item.kind === "RETAIL_PRODUCT") retailValue += valuePaisa;
     else consumablesValue += valuePaisa;
   }
@@ -163,7 +190,7 @@ export async function postOpeningBalances(tx: Tx, input: OpeningBalanceInput) {
   });
 
   for (const s of stockPrepared) {
-    await applyStockMovement(tx, {
+    const applied = await applyStockMovement(tx, {
       itemId: s.item.id,
       type: "OPENING",
       category: "RECEIVED",
@@ -177,6 +204,17 @@ export async function postOpeningBalances(tx: Tx, input: OpeningBalanceInput) {
       sourceId: voucher.id,
       userId,
     });
+    if (s.batchNo || s.expiryDate) {
+      await createBatch(tx, {
+        itemId: s.item.id,
+        batchNo: s.batchNo || null,
+        expiryDate: s.expiryDate,
+        qtyMilli: s.qtyMilli,
+        note: `Opening stock - ${voucher.voucherNo}`,
+        userId,
+        stockMovementId: applied.movement.id,
+      });
+    }
   }
 
   await audit(tx, {

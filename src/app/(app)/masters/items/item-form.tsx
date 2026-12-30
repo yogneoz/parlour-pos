@@ -162,8 +162,11 @@ export function ItemForm({
         <Input {...field("name")} placeholder="e.g. Hair Cut / Shampoo 200ml" maxLength={120} required />
       </Field>
 
-      <Field label="SKU / item code" hint="Optional. Must be unique.">
-        <Input {...field("sku")} placeholder="e.g. SRV-001" maxLength={60} />
+      <Field
+        label="SKU / item code"
+        hint="Leave blank to auto-generate (SRV-, PRD- or CON-). Saved in upper case. Letters, numbers, dash, dot, underscore and slash only."
+      >
+        <Input {...field("sku")} placeholder="Auto (e.g. PRD-0001)" maxLength={60} />
       </Field>
       <Field label="Barcode" hint="Optional. Must be unique.">
         <Input {...field("barcode")} placeholder="Scan or type barcode" maxLength={60} />

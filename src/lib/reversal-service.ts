@@ -4,6 +4,7 @@
 // Every stock side effect goes through the shared applyStockMovement() function.
 
 import { reverseVoucher, type Tx } from "@/lib/accounting/post";
+import { consumeMirroredBatches, restoreBatchAllocations } from "@/lib/batches";
 import {
   applyStockMovement,
   stockStateOf,
@@ -323,8 +324,34 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
   });
 
   // ---- Stock side effects through the shared stock update function ----
+  const originalBatchRows = async (itemId: string) => {
+    if (original.type === "OPENING") {
+      return tx.stockMovement.findMany({
+        where: { itemId, type: "OPENING", voucherId: original.id },
+        include: { batchMovements: true },
+      });
+    }
+    const source = original.sale
+      ? { sourceType: "SALE", sourceId: original.sale.id }
+      : original.purchase
+        ? { sourceType: "PURCHASE", sourceId: original.purchase.id }
+        : original.stockAdjustment
+          ? { sourceType: "STOCK_ADJUSTMENT", sourceId: original.stockAdjustment.id }
+          : original.salesReturn
+            ? { sourceType: "SALES_RETURN", sourceId: original.salesReturn.id }
+            : original.purchaseReturn
+              ? { sourceType: "PURCHASE_RETURN", sourceId: original.purchaseReturn.id }
+              : original.stocktake
+                ? { sourceType: "STOCKTAKE", sourceId: original.stocktake.id }
+                : null;
+    if (!source) return [];
+    return tx.stockMovement.findMany({
+      where: { itemId, sourceType: source.sourceType, sourceId: source.sourceId },
+      include: { batchMovements: true },
+    });
+  };
   for (const m of planned) {
-    await applyStockMovement(tx, {
+    const applied = await applyStockMovement(tx, {
       itemId: m.itemId,
       type: "REVERSAL",
       category: m.category,
@@ -337,6 +364,30 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
       sourceId: original.id,
       userId: input.userId,
     });
+    const batchRows = (await originalBatchRows(m.itemId)).flatMap((row) => row.batchMovements);
+    if (m.qtyMilli > 0) {
+      const consumed = batchRows
+        .filter((bm) => bm.qtyMilli < 0)
+        .map((bm) => ({ batchId: bm.batchId, qtyMilli: -bm.qtyMilli }));
+      if (consumed.length > 0) {
+        await restoreBatchAllocations(tx, {
+          allocations: consumed,
+          stockMovementId: applied.movement.id,
+        });
+      }
+    } else {
+      const added = batchRows
+        .filter((bm) => bm.qtyMilli > 0)
+        .map((bm) => ({ batchId: bm.batchId, qtyMilli: bm.qtyMilli }));
+      if (added.length > 0) {
+        await consumeMirroredBatches(tx, {
+          itemId: m.itemId,
+          preferred: added,
+          maxQtyMilli: -m.qtyMilli,
+          stockMovementId: applied.movement.id,
+        });
+      }
+    }
   }
 
   // ---- Wallet: restore on sale reversal, or reverse a top-up ----

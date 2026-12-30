@@ -19,7 +19,14 @@ export function OpeningBalancesForm({
 }: {
   customers: Array<{ id: string; name: string; phone: string }>;
   vendors: Array<{ id: string; name: string; phone: string }>;
-  items: Array<{ id: string; name: string; unit: string; stockQtyMilli: number; avgCostPaisa: number }>;
+  items: Array<{
+    id: string;
+    name: string;
+    sku: string | null;
+    unit: string;
+    stockQtyMilli: number;
+    avgCostPaisa: number;
+  }>;
 }) {
   const [state, formAction] = useActionState<ActionState, FormData>(postOpeningBalancesAction, {});
 
@@ -30,7 +37,8 @@ export function OpeningBalancesForm({
         <CardDescription>
           Load what the shop already had on day one: customer dues, vendor payables and stock on
           hand. One balanced Opening Balance voucher (OPN) is posted; the net other side goes to
-          Owner&apos;s Capital (3000). Leave fields blank for zero.
+          Owner&apos;s Capital (3000). Leave fields blank for zero. Batch number and expiry are
+          optional for each item with opening stock.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -102,8 +110,8 @@ export function OpeningBalancesForm({
                     <span className="min-w-0 flex-1 truncate">
                       {it.name}
                       <span className="block text-xs text-muted-foreground">
-                        In stock {formatQtyFromMilli(it.stockQtyMilli)} {it.unit} · avg cost{" "}
-                        {formatNPR(it.avgCostPaisa)}
+                        {it.sku ? `${it.sku} · ` : ""}In stock {formatQtyFromMilli(it.stockQtyMilli)}{" "}
+                        {it.unit} · avg cost {formatNPR(it.avgCostPaisa)}
                       </span>
                     </span>
                     <Input
@@ -119,6 +127,19 @@ export function OpeningBalancesForm({
                       placeholder="Unit cost Rs."
                       className="h-8 w-32 text-right"
                       aria-label={`Opening unit cost for ${it.name}`}
+                    />
+                    <Input
+                      name={`batch_${it.id}`}
+                      maxLength={60}
+                      placeholder="Batch no. (optional)"
+                      className="h-8 w-36"
+                      aria-label={`Opening batch number for ${it.name}`}
+                    />
+                    <Input
+                      name={`expiry_${it.id}`}
+                      type="date"
+                      className="h-8 w-36"
+                      aria-label={`Opening expiry date for ${it.name}`}
                     />
                   </div>
                 ))}

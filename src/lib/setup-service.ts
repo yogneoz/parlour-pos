@@ -8,6 +8,7 @@ import { audit, type Tx } from "@/lib/accounting/post";
 import { parseRupeesToPaisa } from "@/lib/money";
 import { parseQtyToMilli } from "@/lib/quantity";
 import { BASE_UNIT_ERROR, isBaseUnit, isItemKind, ITEM_KIND_LABELS, type ItemKind } from "@/lib/items";
+import { findItemIdBySku, generateSku, normalizeSku } from "@/lib/sku";
 
 const MAX_CSV_ROWS = 2000;
 
@@ -182,13 +183,14 @@ export async function importItemsCsv(
       }
       const salePricePaisa = money(values.saleprice ?? "", "Sale price");
       const purchasePricePaisa = money(values.purchaseprice ?? "", "Purchase cost");
-      const sku = values.sku ? limit(values.sku, 60, "SKU") : null;
+      const rawSku = values.sku ? limit(values.sku, 60, "SKU") : "";
+      const skuInput = normalizeSku(rawSku);
       const barcode = values.barcode ? limit(values.barcode, 60, "Barcode") : null;
       const reorderLevelMilli = qty(values.reorderlevel ?? "", "Reorder level");
       const notes = values.notes ? limit(values.notes, 500, "Notes") : null;
-      if (sku) {
-        const dupe = await tx.item.findUnique({ where: { sku } });
-        if (dupe) {
+      if (skuInput) {
+        const dupeId = await findItemIdBySku(tx, skuInput);
+        if (dupeId) {
           skipped += 1;
           continue;
         }
@@ -200,6 +202,7 @@ export async function importItemsCsv(
           continue;
         }
       }
+      const sku = skuInput ?? (await generateSku(tx, kind));
       const row = await tx.item.create({
         data: {
           kind,
@@ -219,7 +222,7 @@ export async function importItemsCsv(
         action: "ITEM_IMPORT",
         entity: "Item",
         entityId: row.id,
-        details: `${kind} ${name} (CSV row ${rowNumber})`,
+        details: `${kind} ${name} (${sku}, CSV row ${rowNumber})`,
       });
       created += 1;
     } catch (err) {

@@ -15,6 +15,7 @@ import {
   tracksStock,
 } from "@/lib/items";
 import { parseQtyToMilli } from "@/lib/quantity";
+import { resolveItemSku } from "@/lib/sku";
 import {
   clearServiceConsumables,
   syncServiceConsumables,
@@ -72,7 +73,7 @@ export async function saveItemAction(
     const kind = requiredField(formData, "kind", "Item kind");
     if (!isItemKind(kind)) throw new Error("Choose a valid item kind.");
     const name = requiredField(formData, "name", "Item name", 120);
-    const sku = optionalField(formData, "sku", 60);
+    const skuInput = optionalField(formData, "sku", 60);
     const barcode = optionalField(formData, "barcode", 60);
     let unit = requiredField(formData, "unit", "Unit", 20).trim();
     if (kind === "SALON_CONSUMABLE") {
@@ -97,10 +98,9 @@ export async function saveItemAction(
       if (reorderLevelMilli < 0) throw new Error("Reorder level cannot be negative.");
     }
 
-    const data = {
+    const baseData = {
       kind,
       name,
-      sku,
       barcode,
       unit,
       salePricePaisa,
@@ -151,25 +151,32 @@ export async function saveItemAction(
           });
           priceChanges.push(`sale ${existing.salePricePaisa} -> ${salePricePaisa}`);
         }
-        await tx.item.update({ where: { id }, data });
+        const sku = await resolveItemSku(tx, {
+          kind,
+          sku: skuInput,
+          currentSku: existing.sku,
+          itemId: id,
+        });
+        await tx.item.update({ where: { id }, data: { ...baseData, sku } });
         await audit(tx, {
           userId: user.id,
           action: "ITEM_UPDATE",
           entity: "Item",
           entityId: id,
-          details: `${kind} ${name}${
+          details: `${kind} ${name} (${sku})${
             priceChanges.length ? ` (price changed: ${priceChanges.join(", ")})` : ""
           }`,
         });
       } else {
-        const created = await tx.item.create({ data });
+        const sku = await resolveItemSku(tx, { kind, sku: skuInput });
+        const created = await tx.item.create({ data: { ...baseData, sku } });
         itemId = created.id;
         await audit(tx, {
           userId: user.id,
           action: "ITEM_CREATE",
           entity: "Item",
           entityId: created.id,
-          details: `${kind} ${name}`,
+          details: `${kind} ${name} (${sku})`,
         });
       }
 

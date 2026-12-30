@@ -90,6 +90,7 @@ export async function clearPracticeData(
   await tx.staffSalaryRevision.deleteMany();
 
   // Stock ledger rows reference items, vouchers and users.
+  await tx.stockBatchMovement.deleteMany();
   await tx.stockMovement.deleteMany();
 
   // Other documents that reference vouchers, parties, items, staff or tills.

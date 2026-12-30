@@ -58,6 +58,7 @@ npm run db:migrate          # prisma migrate dev (creates prisma/parlour.db with
 npm run db:seed             # company profile, users, NFRS Chart of Accounts, BS calendar baseline
 npm run db:generate         # prisma generate
 npm run db:backfill-stock   # post cutover opening stock ledger rows for stock already on hand (safe to rerun)
+npm run db:backfill-sku     # fill missing item SKUs and convert them to upper case (safe to rerun)
 npm run dev                 # dev server on http://0.0.0.0:3000
 npm run build               # production build
 npm run start               # production server on http://0.0.0.0:3000
@@ -121,7 +122,8 @@ src/lib/reports/            report document model, period, balances, builders (i
 src/lib/reports/party-statements.ts  customer and vendor statements from AR/AP party sub-ledger lines
 src/lib/backup-service.ts   SQLite VACUUM INTO backup, till-close auto backup + rotation, daily backup + second-copy mirror, validation, restore with safety copy
 src/lib/tax.ts              VAT helper (percent rate -> integer paisa, half-up)
-src/lib/batches.ts          expiry batches (FIFO consume, open batch list)
+src/lib/batches.ts          expiry batches (FIFO consume, batch links, return/reversal restore, open batch list)
+src/lib/sku.ts              SKU normalisation, case-insensitive uniqueness, auto codes (SRV-/PRD-/CON-) and backfill
 src/lib/returns-service.ts  partial sales returns and purchase returns
 src/lib/wallet-service.ts   customer wallet top-up, balance, ledger posting
 src/lib/staff-service.ts    staff master, pay type (commission / salary / both), salary revision history, staff code (STF-####)
@@ -796,6 +798,17 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   reset clears movements. SKU and batch behavior are unchanged. Added
   `scripts/verify-stock-ledger.ts` (35 checks) to `npm run check`; report count is 14;
   `public/sw.js` cache is v16.
+- [x] **SKU and batch/expiry tracking** (done)
+  `src/lib/sku.ts` normalises SKUs to upper case, checks case-insensitive uniqueness and
+  generates blank SKUs by item kind (`SRV-`, `PRD-`, `CON-`). Item save, item CSV import and
+  `npm run db:backfill-sku` use it; item forms and item pickers (purchase, stocktake, expiry,
+  inventory adjustment, opening balances) show SKU. Opening stock accepts optional batch number
+  and expiry per line. Migration `sku_batch_tracking` adds `StockBatchMovement` linking stock
+  ledger movements to batches. Purchases and opening stock link new batches; sales, FIFO
+  adjustments, stocktakes and purchase returns link consumed batches; sales returns restore the
+  batches the sale consumed; reversals restore or remove the same batches. Expiry write-off
+  now takes the chosen batch only (not FIFO), and manual batch add cannot exceed unbatched stock.
+  Added `scripts/verify-sku-batches.ts` to `npm run check`; `public/sw.js` cache is v17.
 
 ## 15. Change Log
 
@@ -1039,3 +1052,11 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   double-counting pre-period lines in `cumNet`. Added `scripts/verify-stock-ledger.ts`;
   updated legacy reversal WAC expectations and report counts; bumped cache to v16; docs
   updated.
+- SKU and batch/expiry tracking: added `src/lib/sku.ts` and `scripts/backfill-sku.ts`
+  (`npm run db:backfill-sku`) for SKU normalisation, case-insensitive uniqueness, auto codes,
+  CSV import and backfill; item form and pickers show SKU. Migration `sku_batch_tracking`
+  adds `StockBatchMovement`; `batches.ts` keeps `createBatch()` and `consumeBatchesFifo()`
+  compatible and adds movement links, targeted batch consumption, sales-return batch restore and
+  reversal mirroring. `adjustStock()` accepts an optional `batchId`; expiry write-off passes it.
+  Opening balances accept optional batch number and expiry. Added
+  `scripts/verify-sku-batches.ts` to `npm run check`; bumped cache to v17; docs updated.

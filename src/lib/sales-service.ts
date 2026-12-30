@@ -636,7 +636,7 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
   for (const [itemId, costPaisa] of retailCostByItem) {
     const qtyMilli = qtyByItem.get(itemId) ?? 0;
     if (qtyMilli <= 0) continue;
-    await applyStockMovement(tx, {
+    const applied = await applyStockMovement(tx, {
       itemId,
       type: "SALE",
       category: "DELIVERED",
@@ -650,11 +650,15 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
       sourceId: sale.id,
       userId: cashierId,
     });
-    await consumeBatchesFifo(tx, { itemId, qtyMilli });
+    await consumeBatchesFifo(tx, {
+      itemId,
+      qtyMilli,
+      stockMovementId: applied.movement.id,
+    });
   }
   for (const [itemId, qtyMilli] of consumableQtyByItem) {
     const costPaisa = consumableCostByItem.get(itemId) ?? 0;
-    await applyStockMovement(tx, {
+    const applied = await applyStockMovement(tx, {
       itemId,
       type: "SALE",
       category: "DELIVERED",
@@ -668,7 +672,11 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
       sourceId: sale.id,
       userId: cashierId,
     });
-    await consumeBatchesFifo(tx, { itemId, qtyMilli });
+    await consumeBatchesFifo(tx, {
+      itemId,
+      qtyMilli,
+      stockMovementId: applied.movement.id,
+    });
   }
 
   if (walletTotal > 0 && customer) {

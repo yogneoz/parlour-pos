@@ -34,7 +34,7 @@ export default async function SetupPage({
     prisma.item.findMany({
       where: { active: true, kind: { in: ["RETAIL_PRODUCT", "SALON_CONSUMABLE"] } },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, unit: true, stockQtyMilli: true, avgCostPaisa: true },
+      select: { id: true, name: true, sku: true, unit: true, stockQtyMilli: true, avgCostPaisa: true },
     }),
     prisma.voucher.findMany({
       where: { type: "OPENING" },
@@ -124,7 +124,7 @@ export default async function SetupPage({
         <CsvImportForm
           kind="items"
           title="Items & services"
-          description="Kind: Service, Retail Product or Salon Consumable. Prices in rupees."
+          description="Kind: Service, Retail Product or Salon Consumable. Prices in rupees. Blank SKU is generated (SRV-, PRD- or CON-)."
           columns="kind,name,unit,saleprice,purchaseprice,sku,barcode,reorderlevel,notes"
           sample="Retail Product,Facial Cleanser,pcs,850,600,FC-01,,5,"
         />

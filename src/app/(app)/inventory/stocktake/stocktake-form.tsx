@@ -13,6 +13,7 @@ import { formatQtyFromMilli } from "@/lib/quantity";
 export type StocktakeItemView = {
   id: string;
   name: string;
+  sku: string | null;
   kind: string;
   unit: string;
   stockQtyMilli: number;
@@ -23,7 +24,12 @@ export function StocktakeForm({ items }: { items: StocktakeItemView[] }) {
   const [state, formAction] = useActionState<ActionState, FormData>(createStocktakeAction, {});
   const [search, setSearch] = useState("");
   const query = search.trim().toLowerCase();
-  const visible = items.filter((i) => !query || i.name.toLowerCase().includes(query));
+  const visible = items.filter(
+    (i) =>
+      !query ||
+      i.name.toLowerCase().includes(query) ||
+      (i.sku ?? "").toLowerCase().includes(query),
+  );
 
   return (
     <form action={formAction} className="space-y-4">
@@ -64,6 +70,7 @@ export function StocktakeForm({ items }: { items: StocktakeItemView[] }) {
                   <td className="px-4 py-2">
                     <span className="font-medium">{it.name}</span>
                     <span className="block text-xs text-muted-foreground">
+                      {it.sku ? `${it.sku} · ` : ""}
                       {it.kind === "RETAIL_PRODUCT" ? "Retail product" : "Salon consumable"} · {it.unit}
                     </span>
                   </td>

@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth/current-user";
 import { parseAdDate } from "@/lib/dates";
 import { friendlyError } from "@/lib/errors";
 import { optionalField, requiredField, textField, type ActionState } from "@/lib/forms";
-import { parseQtyToMilli } from "@/lib/quantity";
+import { formatQtyFromMilli, parseQtyToMilli } from "@/lib/quantity";
 import { audit } from "@/lib/accounting/post";
 import { createBatch } from "@/lib/batches";
 import { adjustStock } from "@/lib/purchases-service";
@@ -34,6 +34,7 @@ export async function writeOffBatchAction(
         qtyMilli: batch.remainingQtyMilli,
         note: `Expiry write-off ${batch.batchNo ? `batch ${batch.batchNo}` : batch.id} - ${batch.item.name}`,
         userId: user.id,
+        batchId: batch.id,
       }),
     );
   } catch (err) {
@@ -78,8 +79,18 @@ export async function addBatchAction(
       if (item.kind !== "RETAIL_PRODUCT" && item.kind !== "SALON_CONSUMABLE") {
         throw new Error(`${item.name} is a service. Services do not keep stock or batches.`);
       }
-      if (qtyMilli > item.stockQtyMilli) {
-        throw new Error("Batch quantity cannot be more than the stock on hand for this item.");
+      const tracked = await tx.itemBatch.aggregate({
+        where: { itemId },
+        _sum: { remainingQtyMilli: true },
+      });
+      const unbatchedQtyMilli = item.stockQtyMilli - (tracked._sum.remainingQtyMilli ?? 0);
+      if (unbatchedQtyMilli <= 0) {
+        throw new Error("All stock for this item is already covered by batches.");
+      }
+      if (qtyMilli > unbatchedQtyMilli) {
+        throw new Error(
+          `Batch quantity cannot be more than the unbatched stock for this item (${formatQtyFromMilli(unbatchedQtyMilli)} ${item.unit} unbatched).`,
+        );
       }
       const created = await createBatch(tx, {
         itemId,
