@@ -16,12 +16,16 @@ export async function createStocktakeAction(
   const user = await requireUser();
   let stocktakeNo = "";
   try {
-    const lines: Array<{ itemId: string; countedQtyMilli: number }> = [];
+    const lines: Array<{
+      itemId: string;
+      countedQtyMilli: number;
+      batchId?: string | null;
+      unbatchedOnly?: boolean;
+    }> = [];
     for (const [key, value] of formData.entries()) {
       if (!key.startsWith("count_")) continue;
       const raw = String(value ?? "").trim();
       if (raw === "") continue;
-      const itemId = key.slice("count_".length);
       let countedQtyMilli: number;
       try {
         countedQtyMilli = parseQtyToMilli(raw);
@@ -29,9 +33,26 @@ export async function createStocktakeAction(
         throw new Error("Counted quantities must be numbers with up to 3 decimals.");
       }
       if (countedQtyMilli < 0) throw new Error("Counted quantity cannot be negative.");
-      lines.push({ itemId, countedQtyMilli });
+      if (key.startsWith("count_batch_")) {
+        const rest = key.slice("count_batch_".length);
+        const sep = rest.indexOf("__");
+        if (sep <= 0) throw new Error("A batch stocktake line is missing its batch.");
+        lines.push({
+          itemId: rest.slice(0, sep),
+          batchId: rest.slice(sep + 2),
+          countedQtyMilli,
+        });
+      } else if (key.startsWith("count_unbatched_")) {
+        lines.push({
+          itemId: key.slice("count_unbatched_".length),
+          unbatchedOnly: true,
+          countedQtyMilli,
+        });
+      } else {
+        lines.push({ itemId: key.slice("count_".length), countedQtyMilli });
+      }
     }
-    if (lines.length === 0) throw new Error("Enter a counted quantity for at least one item.");
+    if (lines.length === 0) throw new Error("Enter a counted quantity for at least one item or batch.");
     const note = optionalField(formData, "note", 300);
     const result = await prisma.$transaction((tx) =>
       createStocktake(tx, { lines, note, userId: user.id }),
@@ -42,6 +63,7 @@ export async function createStocktakeAction(
   }
   revalidatePath("/inventory/stocktake");
   revalidatePath("/inventory");
+  revalidatePath("/inventory/expiry");
   revalidatePath("/");
   redirect(`/inventory/stocktake?created=${encodeURIComponent(stocktakeNo)}`);
 }

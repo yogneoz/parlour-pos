@@ -48,9 +48,10 @@ export default async function ReturnsPage({
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold tracking-tight">Returns</h1>
           <p className="text-sm text-muted-foreground">
-            Partial sales returns restock products, restore service consumables and refund cash,
-            bank or customer due. Purchase returns take stock out, restate weighted average cost
-            and reduce vendor payable.
+            Partial sales returns refund cash, bank or customer due. Only good stock marked
+            Restock goes back to batches; Hold aside and Write off do not add stock. Purchase
+            returns take stock from the original purchase batch, restate weighted average cost and
+            reduce vendor payable.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -94,6 +95,7 @@ export default async function ReturnsPage({
                     <th className="px-4 py-2 font-medium">Date</th>
                     <th className="px-4 py-2 font-medium">Bill</th>
                     <th className="px-4 py-2 font-medium">Customer</th>
+                    <th className="px-4 py-2 font-medium">Condition</th>
                     <th className="px-4 py-2 font-medium">Refund</th>
                     <th className="px-4 py-2 text-right font-medium">VAT</th>
                     <th className="px-4 py-2 text-right font-medium">Refund total</th>
@@ -115,6 +117,23 @@ export default async function ReturnsPage({
                       </td>
                       <td className="px-4 py-2 font-mono text-xs">{r.sale.invoiceNo}</td>
                       <td className="px-4 py-2 text-xs">{r.customer?.name ?? "Walk-in"}</td>
+                      <td className="px-4 py-2 text-xs">
+                        <Badge
+                          variant={
+                            r.condition === "RESTOCK"
+                              ? "success"
+                              : r.condition === "WRITE_OFF"
+                                ? "destructive"
+                                : "warning"
+                          }
+                        >
+                          {r.condition === "RESTOCK"
+                            ? "Restock"
+                            : r.condition === "WRITE_OFF"
+                              ? "Write off"
+                              : "Hold aside"}
+                        </Badge>
+                      </td>
                       <td className="px-4 py-2 text-xs">
                         {r.refundMode === "DUE" ? "Customer due" : r.refundMode === "BANK" ? "Bank" : "Cash"}
                       </td>
@@ -153,6 +172,7 @@ export default async function ReturnsPage({
                     <th className="px-4 py-2 font-medium">Date</th>
                     <th className="px-4 py-2 font-medium">Purchase</th>
                     <th className="px-4 py-2 font-medium">Vendor</th>
+                    <th className="px-4 py-2 font-medium">Claim reason</th>
                     <th className="px-4 py-2 text-right font-medium">Net</th>
                     <th className="px-4 py-2 text-right font-medium">VAT</th>
                     <th className="px-4 py-2 text-right font-medium">Total</th>
@@ -174,6 +194,7 @@ export default async function ReturnsPage({
                       </td>
                       <td className="px-4 py-2 font-mono text-xs">{r.purchase.purchaseNo}</td>
                       <td className="px-4 py-2 text-xs">{r.vendor.name}</td>
+                      <td className="px-4 py-2 text-xs">{r.claimReason || "—"}</td>
                       <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(r.netPaisa)}</td>
                       <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(r.vatPaisa)}</td>
                       <td className="px-4 py-2 text-right font-mono text-xs font-semibold">

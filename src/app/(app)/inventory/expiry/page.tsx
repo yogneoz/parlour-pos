@@ -99,7 +99,10 @@ export default async function ExpiryPage() {
             becomes waste.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link href="/inventory/labels?type=batch">Print batch tags</Link>
+          </Button>
           <Button asChild variant="outline" size="sm">
             <Link href="/inventory/stocktake">Stocktake</Link>
           </Button>
@@ -214,11 +217,16 @@ export default async function ExpiryPage() {
                         )}
                       </td>
                       <td className="px-4 py-2 text-right">
-                        <WriteOffBatchButton
-                          batchId={b.id}
-                          label={`${formatQtyFromMilli(b.remainingQtyMilli)} ${b.item.unit} of ${b.item.name}${b.batchNo ? ` (batch ${b.batchNo})` : ""}`}
-                          disabled={b.item.stockQtyMilli < b.remainingQtyMilli || b.item.avgCostPaisa <= 0}
-                        />
+                        <div className="flex flex-col items-end gap-1">
+                          <Button asChild variant="ghost" size="sm">
+                            <Link href={`/inventory/labels?type=batch&batchId=${b.id}`}>Tag</Link>
+                          </Button>
+                          <WriteOffBatchButton
+                            batchId={b.id}
+                            label={`${formatQtyFromMilli(b.remainingQtyMilli)} ${b.item.unit} of ${b.item.name}${b.batchNo ? ` (batch ${b.batchNo})` : ""}`}
+                            disabled={b.item.stockQtyMilli < b.remainingQtyMilli || b.item.avgCostPaisa <= 0}
+                          />
+                        </div>
                       </td>
                     </tr>
                   ))}

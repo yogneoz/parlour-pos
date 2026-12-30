@@ -12,7 +12,10 @@ import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/p
 import { averageCostFromValue, qtyValuePaisa } from "@/lib/accounting/inventory";
 import { applyStockMovement, stockStateOf } from "@/lib/stock-ledger";
 import type { VoucherLineInput } from "@/lib/accounting/voucher";
-import { consumeBatchesFifo, restoreSaleBatches } from "@/lib/batches";
+import { consumeBatchExact, consumeBatchesFifo, restoreSaleBatches } from "@/lib/batches";
+
+export const SALES_RETURN_CONDITIONS = ["RESTOCK", "HOLD", "WRITE_OFF"] as const;
+export type SalesReturnCondition = (typeof SALES_RETURN_CONDITIONS)[number];
 
 // ---------------------------------------------------------------------------
 // Sales return
@@ -21,6 +24,8 @@ import { consumeBatchesFifo, restoreSaleBatches } from "@/lib/batches";
 export type SalesReturnInput = {
   saleId: string;
   lines: Array<{ saleItemId: string; qtyMilli: number }>;
+  /** Good stock goes back to batches; held or written-off stock does not. */
+  condition?: SalesReturnCondition;
   refundMode: "CASH" | "BANK" | "DUE";
   bankAccountId?: string | null;
   note?: string | null;
@@ -30,8 +35,12 @@ export type SalesReturnInput = {
 
 export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
   const { saleId, refundMode, bankAccountId = null, userId } = input;
+  const condition: SalesReturnCondition = input.condition ?? "RESTOCK";
   const dual = dualDate(input.adDate ?? nepalToday());
 
+  if (!(SALES_RETURN_CONDITIONS as readonly string[]).includes(condition)) {
+    throw new Error("Choose Restock, Hold aside or Write off as the return condition.");
+  }
   if (!["CASH", "BANK", "DUE"].includes(refundMode)) {
     throw new Error("Choose Cash, Bank or Due as the refund mode.");
   }
@@ -171,7 +180,7 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
         : allocateProportional(item.discountPaisa, cumQty, item.qtyMilli);
     const gross = qtyValuePaisa(qtyMilli, item.unitPricePaisa);
     const lineDisc = Math.max(0, Math.min(gross, cumLineDisc - priorLineDisc));
-    const restockQty = item.kind === "RETAIL_PRODUCT" ? qtyMilli : 0;
+    const restockQty = condition === "RESTOCK" && item.kind === "RETAIL_PRODUCT" ? qtyMilli : 0;
     const unitCost = restockQty > 0 ? item.unitCostPaisa : 0;
     drafts.push({
       saleItem: item,
@@ -185,7 +194,8 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
       restockCostPaisa: restockQty > 0 ? qtyValuePaisa(restockQty, unitCost) : 0,
     });
     // Restore the same share of recorded consumable usage as the returned service quantity.
-    for (const c of item.consumables) {
+    if (condition === "RESTOCK") {
+      for (const c of item.consumables) {
       const priorQtyC = priorConsumableQty.get(c.id) ?? 0;
       const priorCostC = priorConsumableCost.get(c.id) ?? 0;
       const cumQtyC =
@@ -205,6 +215,7 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
         unitCostPaisa: c.unitCostPaisa,
         costPaisa: restoredCost,
       });
+      }
     }
     lineDiscountBeforeBillSum += lineDisc;
   }
@@ -370,6 +381,7 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
       vatPaisa: refundVat,
       totalPaisa: refundTotal,
       restockCostPaisa: restockCostTotal + consumablesRestoreCostTotal,
+      condition,
       refundMode,
       bankAccountId: bank?.id ?? null,
       voucherId: voucher.id,
@@ -470,7 +482,7 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
     action: "SALES_RETURN_POST",
     entity: "SalesReturn",
     entityId: salesReturn.id,
-    details: `${voucher.voucherNo}: return of ${sale.invoiceNo}, refund ${formatNPR(refundTotal)} by ${refundMode}${refundVat > 0 ? `, VAT ${refundVat}` : ""}, restock cost ${restockCostTotal + consumablesRestoreCostTotal} paisa${consumablesRestoreCostTotal > 0 ? ` (consumables ${consumablesRestoreCostTotal} paisa)` : ""}`,
+    details: `${voucher.voucherNo}: return of ${sale.invoiceNo}, condition ${condition}, refund ${formatNPR(refundTotal)} by ${refundMode}${refundVat > 0 ? `, VAT ${refundVat}` : ""}, restock cost ${restockCostTotal + consumablesRestoreCostTotal} paisa${consumablesRestoreCostTotal > 0 ? ` (consumables ${consumablesRestoreCostTotal} paisa)` : ""}`,
   });
 
   return salesReturn;
@@ -484,12 +496,14 @@ export type PurchaseReturnInput = {
   purchaseId: string;
   lines: Array<{ purchaseLineId: string; qtyMilli: number }>;
   note?: string | null;
+  claimReason?: string | null;
   adDate?: Date;
   userId: string;
 };
 
 export async function createPurchaseReturn(tx: Tx, input: PurchaseReturnInput) {
   const { purchaseId, userId } = input;
+  const claimReason = input.claimReason?.trim() || null;
   const dual = dualDate(input.adDate ?? nepalToday());
 
   if (!Array.isArray(input.lines) || input.lines.length === 0) {
@@ -584,11 +598,37 @@ export async function createPurchaseReturn(tx: Tx, input: PurchaseReturnInput) {
 
   // Validate stock on hand and compute weighted average restatement.
   const effects = new Map<string, { qtyMilli: number; valuePaisa: number }>();
+  const batchTake = new Map<string, { batchId: string; itemId: string; batchNo: string; qtyMilli: number }>();
+  const fifoByItem = new Map<string, number>();
   for (const d of drafts) {
     const cur = effects.get(d.purchaseLine.itemId) ?? { qtyMilli: 0, valuePaisa: 0 };
     cur.qtyMilli += d.qtyMilli;
     cur.valuePaisa += d.netPaisa;
     effects.set(d.purchaseLine.itemId, cur);
+    if (d.purchaseLine.batchId) {
+      const plan = batchTake.get(d.purchaseLine.batchId) ?? {
+        batchId: d.purchaseLine.batchId,
+        itemId: d.purchaseLine.itemId,
+        batchNo: d.purchaseLine.batchNo ?? "",
+        qtyMilli: 0,
+      };
+      plan.qtyMilli += d.qtyMilli;
+      batchTake.set(plan.batchId, plan);
+    } else {
+      fifoByItem.set(d.purchaseLine.itemId, (fifoByItem.get(d.purchaseLine.itemId) ?? 0) + d.qtyMilli);
+    }
+  }
+  for (const plan of batchTake.values()) {
+    const batch = await tx.itemBatch.findUnique({ where: { id: plan.batchId } });
+    if (!batch) throw new Error("The original purchase batch no longer exists.");
+    if (batch.itemId !== plan.itemId) {
+      throw new Error("The original purchase batch does not match the returned item.");
+    }
+    if (plan.qtyMilli > batch.remainingQtyMilli) {
+      throw new Error(
+        `Batch ${batch.batchNo || plan.batchNo || batch.id} has only ${formatQtyFromMilli(batch.remainingQtyMilli)} remaining. Return from the batch that still holds the stock.`,
+      );
+    }
   }
   const itemRows = await tx.item.findMany({ where: { id: { in: [...effects.keys()] } } });
   const itemById = new Map(itemRows.map((i) => [i.id, i]));
@@ -656,6 +696,7 @@ export async function createPurchaseReturn(tx: Tx, input: PurchaseReturnInput) {
       totalPaisa,
       voucherId: voucher.id,
       note: input.note?.trim() || null,
+      claimReason,
       createdById: userId,
       lines: {
         create: drafts.map((d) => ({
@@ -690,11 +731,22 @@ export async function createPurchaseReturn(tx: Tx, input: PurchaseReturnInput) {
       sourceId: purchaseReturn.id,
       userId,
     });
-    await consumeBatchesFifo(tx, {
-      itemId,
-      qtyMilli: effect.qtyMilli,
-      stockMovementId: applied.movement.id,
-    });
+    for (const plan of batchTake.values()) {
+      if (plan.itemId !== itemId) continue;
+      await consumeBatchExact(tx, {
+        batchId: plan.batchId,
+        qtyMilli: plan.qtyMilli,
+        stockMovementId: applied.movement.id,
+      });
+    }
+    const fifoQty = fifoByItem.get(itemId) ?? 0;
+    if (fifoQty > 0) {
+      await consumeBatchesFifo(tx, {
+        itemId,
+        qtyMilli: fifoQty,
+        stockMovementId: applied.movement.id,
+      });
+    }
   }
 
   await audit(tx, {
@@ -702,7 +754,7 @@ export async function createPurchaseReturn(tx: Tx, input: PurchaseReturnInput) {
     action: "PURCHASE_RETURN_POST",
     entity: "PurchaseReturn",
     entityId: purchaseReturn.id,
-    details: `${voucher.voucherNo}: return of ${purchase.purchaseNo} to ${purchase.vendor.name}, net ${netTotal} paisa${vatDelta > 0 ? `, VAT ${vatDelta} paisa` : ""}, total ${totalPaisa} paisa`,
+    details: `${voucher.voucherNo}: return of ${purchase.purchaseNo} to ${purchase.vendor.name}, net ${netTotal} paisa${vatDelta > 0 ? `, VAT ${vatDelta} paisa` : ""}, total ${totalPaisa} paisa${claimReason ? `, claim: ${claimReason}` : ""}`,
   });
 
   return purchaseReturn;

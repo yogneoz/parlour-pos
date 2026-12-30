@@ -33,6 +33,9 @@ export type ItemFormValues = {
   salePricePaisa: number;
   purchasePricePaisa: number;
   reorderLevelMilli: number;
+  requireBatchExpiry: boolean;
+  shelfLifeDays: number | null;
+  supplierItemCode: string | null;
   notes: string | null;
   active: boolean;
   categoryId: string | null;
@@ -75,6 +78,9 @@ export function ItemForm({
     : "SERVICE";
   const [kind, setKind] = useState<string>(initialKind);
   const [active, setActive] = useState(item?.active ?? true);
+  const [requireBatchExpiry, setRequireBatchExpiry] = useState(
+    item?.requireBatchExpiry ?? false,
+  );
   const [links, setLinks] = useState<LinkRow[]>(() =>
     linkedConsumables.map((link, index) => ({
       key: index + 1,
@@ -91,6 +97,8 @@ export function ItemForm({
     salePrice: item ? paisaToInput(item.salePricePaisa) : "",
     purchasePrice: item ? paisaToInput(item.purchasePricePaisa) : "",
     reorderLevel: item && item.reorderLevelMilli > 0 ? formatQtyFromMilli(item.reorderLevelMilli) : "",
+    shelfLifeDays: item?.shelfLifeDays ? String(item.shelfLifeDays) : "",
+    supplierItemCode: item?.supplierItemCode ?? "",
     notes: item?.notes ?? "",
     categoryId: item?.categoryId ?? "",
   });
@@ -171,6 +179,12 @@ export function ItemForm({
       <Field label="Barcode" hint="Optional. Must be unique.">
         <Input {...field("barcode")} placeholder="Scan or type barcode" maxLength={60} />
       </Field>
+      <Field
+        label="Supplier item code"
+        hint="Optional. The vendor's own code for this item. Search finds it."
+      >
+        <Input {...field("supplierItemCode")} placeholder="e.g. SUP-SH-200" maxLength={60} />
+      </Field>
 
       <Field
         label="Category"
@@ -242,6 +256,33 @@ export function ItemForm({
           className={!stock ? "bg-muted/50" : undefined}
         />
       </Field>
+
+      {stock && (
+        <div className="grid gap-4 rounded-lg border bg-muted/20 p-3 sm:col-span-2 sm:grid-cols-2">
+          <div className="space-y-2">
+            <CheckboxField
+              label="Batch and expiry required on purchases"
+              name="requireBatchExpiry"
+              checked={requireBatchExpiry}
+              onChange={setRequireBatchExpiry}
+            />
+            <p className="text-xs text-muted-foreground">
+              Every purchase line for this item must enter a batch number and expiry date.
+            </p>
+          </div>
+          <Field
+            label="Shelf life (days)"
+            hint="Optional. Purchase entry suggests expiry = purchase date + these days."
+          >
+            <Input
+              {...field("shelfLifeDays")}
+              inputMode="numeric"
+              placeholder="e.g. 365"
+              maxLength={4}
+            />
+          </Field>
+        </div>
+      )}
 
       {kind === "SERVICE" && (
         <div className="space-y-3 rounded-lg border bg-muted/20 p-3 sm:col-span-2">

@@ -183,3 +183,10 @@ tills, vouchers and audit history.
   opening stock create linked batches; sales returns and reversals restore the original batches;
   expiry write-off takes only the selected batch; opening stock accepts optional batch and expiry
   details)
+- SKU/batch follow-ups: done (POS blocks expired-batch sales and shows batch/expiry in the cart;
+  batch-aware stocktake and adjustments; purchase returns from the original purchase batch with a
+  supplier claim reason; sales return condition restock, hold aside or write off; per-item
+  batch/expiry rule, shelf life and supplier item code; old SKU history and old-code search;
+  home expiry and missing-batch worklist; expiry/unbatched stock, batch traceability and batch
+  profit reports; `/inventory/labels` prints shelf labels, item labels and batch tags with Code
+  39 barcodes)

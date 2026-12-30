@@ -165,9 +165,10 @@ export default async function NewSalesReturnPage({
             })}
           />
           <p className="text-xs text-muted-foreground">
-            <Badge variant="secondary">Accounting</Badge> Restocked products and restored
-            consumables go back at their recorded cost and weighted average cost is updated. VAT
-            and discounts are reversed in proportion to the returned quantity.
+            <Badge variant="secondary">Accounting</Badge> Only Restock returns put products and
+            consumables back into stock at their recorded cost. Hold aside and Write off returns
+            refund the customer but do not add stock. VAT and discounts are reversed in proportion
+            to the returned quantity.
           </p>
         </>
       )}

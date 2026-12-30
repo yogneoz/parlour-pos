@@ -796,7 +796,7 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   Consumables (1210) including the difference. Fixed `loadBalances()` so pre-period lines are
   not counted twice in the closing balance. Inventory page shows tracked book value; demo
   reset clears movements. SKU and batch behavior are unchanged. Added
-  `scripts/verify-stock-ledger.ts` (35 checks) to `npm run check`; report count is 14;
+  `scripts/verify-stock-ledger.ts` (35 checks) to `npm run check`; report count is 17;
   `public/sw.js` cache is v16.
 - [x] **SKU and batch/expiry tracking** (done)
   `src/lib/sku.ts` normalises SKUs to upper case, checks case-insensitive uniqueness and
@@ -809,6 +809,18 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   batches the sale consumed; reversals restore or remove the same batches. Expiry write-off
   now takes the chosen batch only (not FIFO), and manual batch add cannot exceed unbatched stock.
   Added `scripts/verify-sku-batches.ts` to `npm run check`; `public/sw.js` cache is v17.
+- [x] **SKU/batch follow-ups** (done)
+  POS blocks a sale when FIFO would use an expired batch and shows batch/expiry lines in the cart.
+  Stocktake and adjustments are batch-aware (count a batch, unbatched stock or the whole item).
+  Purchase returns take stock from the original purchase line's batch and store a supplier claim
+  reason. Sales returns choose restock, hold aside or write off; only restock returns add stock
+  back. Items can require batch/expiry, suggest expiry from shelf life, keep old SKU history for
+  search and store supplier item codes. Home shows an expiry and missing-batch worklist.
+  New reports: Expiry & Unbatched Stock (with unbatched stock report), Batch Traceability
+  (purchase to sale, customer, return and reversal) and Batch Profit & Expiry Loss (17 reports
+  total). New `/inventory/labels` prints shelf labels, item labels and batch tags with Code 39
+  SVG barcodes (no new dependency). Added `scripts/verify-batch-followups.ts` to
+  `npm run check`; `public/sw.js` cache is v18.
 
 ## 15. Change Log
 

@@ -21,7 +21,7 @@ export default async function StocktakePage({
   await requireUser();
   const { created } = await searchParams;
 
-  const [items, stocktakes] = await Promise.all([
+  const [itemRows, stocktakes, openBatches] = await Promise.all([
     prisma.item.findMany({
       where: { active: true, kind: { in: ["RETAIL_PRODUCT", "SALON_CONSUMABLE"] } },
       orderBy: { name: "asc" },
@@ -36,7 +36,31 @@ export default async function StocktakePage({
         createdBy: { select: { name: true } },
       },
     }),
+    prisma.itemBatch.findMany({
+      where: { remainingQtyMilli: { gt: 0 } },
+      orderBy: [{ expiryDate: "asc" }, { createdAt: "asc" }],
+    }),
   ]);
+  const batchesByItem = new Map<string, Array<{ id: string; batchNo: string; expiryLabel: string; remainingQtyMilli: number }>>();
+  const batchedSums = new Map<string, number>();
+  for (const b of openBatches) {
+    const list = batchesByItem.get(b.itemId) ?? [];
+    list.push({
+      id: b.id,
+      batchNo: b.batchNo,
+      expiryLabel: b.expiryDate
+        ? `${formatAdReadable(b.expiryDate)}${b.expiryBsDate ? ` (${formatBsReadable(b.expiryBsDate)} BS)` : ""}`
+        : "No expiry",
+      remainingQtyMilli: b.remainingQtyMilli,
+    });
+    batchesByItem.set(b.itemId, list);
+    batchedSums.set(b.itemId, (batchedSums.get(b.itemId) ?? 0) + b.remainingQtyMilli);
+  }
+  const items = itemRows.map((it) => ({
+    ...it,
+    batches: batchesByItem.get(it.id) ?? [],
+    unbatchedQtyMilli: Math.max(0, it.stockQtyMilli - (batchedSums.get(it.id) ?? 0)),
+  }));
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -166,7 +190,14 @@ export default async function StocktakePage({
                 <tbody>
                   {stocktakes[0].lines.map((l) => (
                     <tr key={l.id} className="border-t last:border-b-0">
-                      <td className="px-4 py-2 text-xs font-medium">{l.itemName}</td>
+                      <td className="px-4 py-2 text-xs font-medium">
+                        {l.itemName}
+                        {l.batchNo ? (
+                          <span className="block text-[11px] font-normal text-muted-foreground">
+                            Batch {l.batchNo}
+                          </span>
+                        ) : null}
+                      </td>
                       <td className="px-4 py-2 text-right font-mono text-xs">
                         {formatQtyFromMilli(l.systemQtyMilli)} {l.unit}
                       </td>

@@ -84,6 +84,17 @@ export async function saveItemAction(
     const purchasePricePaisa = paisaField(formData, "purchasePrice", "Purchase cost");
     const notes = optionalField(formData, "notes", 500);
     const active = checkboxField(formData, "active");
+    const supplierItemCode = optionalField(formData, "supplierItemCode", 60);
+    const shelfLifeRaw = optionalField(formData, "shelfLifeDays", 6);
+    let shelfLifeDays: number | null = null;
+    if (shelfLifeRaw) {
+      const n = Number(shelfLifeRaw);
+      if (!Number.isInteger(n) || n < 1 || n > 3650) {
+        throw new Error("Shelf life must be a whole number of days between 1 and 3650.");
+      }
+      shelfLifeDays = n;
+    }
+    const requireBatchExpiry = checkboxField(formData, "requireBatchExpiry");
     const categoryId = textField(formData, "categoryId").trim() || null;
     const serviceLinks = kind === "SERVICE" ? parseServiceLinks(formData) : [];
 
@@ -106,6 +117,9 @@ export async function saveItemAction(
       salePricePaisa,
       purchasePricePaisa,
       reorderLevelMilli,
+      requireBatchExpiry: tracksStock(kind) ? requireBatchExpiry : false,
+      shelfLifeDays: tracksStock(kind) ? shelfLifeDays : null,
+      supplierItemCode,
       notes,
       active,
       categoryId,
@@ -158,13 +172,19 @@ export async function saveItemAction(
           itemId: id,
         });
         await tx.item.update({ where: { id }, data: { ...baseData, sku } });
+        if (existing.sku && existing.sku !== sku) {
+          await tx.itemSkuHistory.create({
+            data: { itemId: id, sku: existing.sku, changedById: user.id },
+          });
+          priceChanges.push(`SKU ${existing.sku} -> ${sku}`);
+        }
         await audit(tx, {
           userId: user.id,
           action: "ITEM_UPDATE",
           entity: "Item",
           entityId: id,
           details: `${kind} ${name} (${sku})${
-            priceChanges.length ? ` (price changed: ${priceChanges.join(", ")})` : ""
+            priceChanges.length ? ` (changed: ${priceChanges.join(", ")})` : ""
           }`,
         });
       } else {
@@ -202,6 +222,8 @@ export async function saveItemAction(
   }
   revalidatePath("/masters/items");
   revalidatePath("/pos");
+  revalidatePath("/inventory");
+  revalidatePath("/inventory/expiry");
   revalidatePath("/");
   redirect("/masters/items?saved=1");
 }

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
-import { formatBsReadable } from "@/lib/dates";
+import { formatAdDate, formatBsReadable } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -96,6 +96,16 @@ export default async function NewPurchaseReturnPage({
       },
     },
   });
+  const returnBatchIds = purchase
+    ? purchase.lines.map((l) => l.batchId).filter((id): id is string => Boolean(id))
+    : [];
+  const returnBatches = returnBatchIds.length
+    ? await prisma.itemBatch.findMany({
+        where: { id: { in: returnBatchIds } },
+        select: { id: true, batchNo: true, expiryDate: true, expiryBsDate: true, remainingQtyMilli: true },
+      })
+    : [];
+  const returnBatchById = new Map(returnBatches.map((b) => [b.id, b]));
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
@@ -138,6 +148,7 @@ export default async function NewPurchaseReturnPage({
               .flatMap((r) => r.lines)
               .filter((l) => l.purchaseLineId === line.id)
               .reduce((s, l) => s + l.qtyMilli, 0);
+            const batch = line.batchId ? returnBatchById.get(line.batchId) : undefined;
             return {
               id: line.id,
               itemName: line.itemName,
@@ -147,6 +158,14 @@ export default async function NewPurchaseReturnPage({
               unitCostPaisa: line.unitCostPaisa,
               lineTotalPaisa: line.lineTotalPaisa,
               stockQtyMilli: line.item.stockQtyMilli,
+              batchId: line.batchId,
+              batchNo: batch?.batchNo || line.batchNo,
+              batchExpiryLabel: batch?.expiryDate
+                ? batch.expiryBsDate
+                  ? `${formatBsReadable(batch.expiryBsDate)} BS`
+                  : formatAdDate(batch.expiryDate)
+                : null,
+              batchRemainingMilli: batch?.remainingQtyMilli ?? null,
             };
           })}
         />

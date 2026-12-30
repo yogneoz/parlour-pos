@@ -4,10 +4,12 @@ import { CreditCard, Receipt } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatDualDate, nepalToday } from "@/lib/dates";
+import { isExpiredOn } from "@/lib/expiry";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type {
   PosBank,
+  PosBatch,
   PosConsumable,
   PosConsumableDefault,
   PosCustomer,
@@ -20,6 +22,7 @@ export const metadata: Metadata = { title: "POS Billing" };
 
 export default async function PosPage() {
   const user = await requireUser();
+  const today = nepalToday();
 
   const [
     openTill,
@@ -31,66 +34,100 @@ export default async function PosPage() {
     staffRows,
     walletRows,
     company,
+    batchRows,
   ] = await Promise.all([
-      prisma.tillSession.findFirst({ where: { status: "OPEN" }, select: { sessionNo: true } }),
-      prisma.item.findMany({
-        where: { active: true, kind: { in: ["SERVICE", "RETAIL_PRODUCT"] } },
-        orderBy: [{ kind: "asc" }, { name: "asc" }],
-        select: {
-          id: true,
-          name: true,
-          kind: true,
-          unit: true,
-          salePricePaisa: true,
-          stockQtyMilli: true,
-          sku: true,
-          barcode: true,
-          category: { select: { id: true, name: true } },
-        },
-      }),
-      prisma.item.findMany({
-        where: { active: true, kind: "SALON_CONSUMABLE" },
-        orderBy: { name: "asc" },
-        select: {
-          id: true,
-          name: true,
-          sku: true,
-          barcode: true,
-          unit: true,
-          stockQtyMilli: true,
-        },
-      }),
-      prisma.serviceConsumable.findMany({
-        where: {
-          serviceItem: { active: true, kind: "SERVICE" },
-          consumableItem: { active: true, kind: "SALON_CONSUMABLE" },
-        },
-        orderBy: [{ createdAt: "asc" }],
-        select: { serviceItemId: true, consumableItemId: true, defaultQtyMilli: true },
-      }),
-      prisma.customer.findMany({
-        where: { active: true },
-        orderBy: { name: "asc" },
-        select: { id: true, name: true, phone: true, creditLimitPaisa: true, creditDays: true },
-      }),
-      prisma.bankAccount.findMany({
-        where: { active: true, account: { active: true } },
-        orderBy: { name: "asc" },
-        select: { id: true, name: true, bankName: true },
-      }),
-      prisma.staff.findMany({
-        where: { active: true },
-        orderBy: { name: "asc" },
-        select: { id: true, name: true, commissionRateBp: true },
-      }),
-      prisma.customerWallet.findMany({ select: { customerId: true, balancePaisa: true } }),
-      prisma.companyProfile.findUnique({
-        where: { id: 1 },
-        select: { vatEnabled: true, vatRatePercent: true },
-      }),
-    ]);
+    prisma.tillSession.findFirst({ where: { status: "OPEN" }, select: { sessionNo: true } }),
+    prisma.item.findMany({
+      where: { active: true, kind: { in: ["SERVICE", "RETAIL_PRODUCT"] } },
+      orderBy: [{ kind: "asc" }, { name: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        kind: true,
+        unit: true,
+        salePricePaisa: true,
+        stockQtyMilli: true,
+        sku: true,
+        barcode: true,
+        supplierItemCode: true,
+        skuHistory: { select: { sku: true }, orderBy: { changedAt: "desc" } },
+        category: { select: { id: true, name: true } },
+      },
+    }),
+    prisma.item.findMany({
+      where: { active: true, kind: "SALON_CONSUMABLE" },
+      orderBy: { name: "asc" },
+      select: {
+        id: true,
+        name: true,
+        sku: true,
+        barcode: true,
+        supplierItemCode: true,
+        skuHistory: { select: { sku: true }, orderBy: { changedAt: "desc" } },
+        unit: true,
+        stockQtyMilli: true,
+      },
+    }),
+    prisma.serviceConsumable.findMany({
+      where: {
+        serviceItem: { active: true, kind: "SERVICE" },
+        consumableItem: { active: true, kind: "SALON_CONSUMABLE" },
+      },
+      orderBy: [{ createdAt: "asc" }],
+      select: { serviceItemId: true, consumableItemId: true, defaultQtyMilli: true },
+    }),
+    prisma.customer.findMany({
+      where: { active: true },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, phone: true, creditLimitPaisa: true, creditDays: true },
+    }),
+    prisma.bankAccount.findMany({
+      where: { active: true, account: { active: true } },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, bankName: true },
+    }),
+    prisma.staff.findMany({
+      where: { active: true },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, commissionRateBp: true },
+    }),
+    prisma.customerWallet.findMany({ select: { customerId: true, balancePaisa: true } }),
+    prisma.companyProfile.findUnique({
+      where: { id: 1 },
+      select: { vatEnabled: true, vatRatePercent: true },
+    }),
+    prisma.itemBatch.findMany({
+      where: { remainingQtyMilli: { gt: 0 } },
+      orderBy: [{ createdAt: "asc" }],
+    }),
+  ]);
 
-  const consumables: PosConsumable[] = consumableRows;
+  const batchesByItem = new Map<string, PosBatch[]>();
+  for (const b of batchRows) {
+    const list = batchesByItem.get(b.itemId) ?? [];
+    list.push({
+      id: b.id,
+      batchNo: b.batchNo,
+      expiryDate: b.expiryDate ? b.expiryDate.toISOString() : null,
+      expiryBsDate: b.expiryBsDate,
+      remainingQtyMilli: b.remainingQtyMilli,
+      expired: isExpiredOn(b.expiryDate, today),
+    });
+    batchesByItem.set(b.itemId, list);
+  }
+
+  const consumables: PosConsumable[] = consumableRows.map((c) => ({
+    id: c.id,
+    name: c.name,
+    sku: c.sku,
+    oldSkus: c.skuHistory.map((h) => h.sku),
+    supplierItemCode: c.supplierItemCode,
+    barcode: c.barcode,
+    unit: c.unit,
+    stockQtyMilli: c.stockQtyMilli,
+    batches: batchesByItem.get(c.id) ?? [],
+  }));
+
   const linksByService = new Map<string, PosConsumableDefault[]>();
   for (const link of serviceLinkRows) {
     const list = linksByService.get(link.serviceItemId) ?? [];
@@ -107,10 +144,13 @@ export default async function PosPage() {
       salePricePaisa: i.salePricePaisa,
       stockQtyMilli: i.stockQtyMilli,
       sku: i.sku,
+      oldSkus: i.skuHistory.map((h) => h.sku),
+      supplierItemCode: i.supplierItemCode,
       barcode: i.barcode,
       categoryId: i.category?.id ?? null,
       categoryName: i.category?.name ?? null,
       consumables: kind === "SERVICE" ? (linksByService.get(i.id) ?? []) : [],
+      batches: kind === "RETAIL_PRODUCT" ? (batchesByItem.get(i.id) ?? []) : [],
     };
   });
   const walletByCustomer = new Map(walletRows.map((w) => [w.customerId, w.balancePaisa]));
@@ -131,7 +171,7 @@ export default async function PosPage() {
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold tracking-tight">POS Billing</h1>
           <p className="text-sm text-muted-foreground">
-            {formatDualDate(nepalToday())} · Services and retail products, with cash, bank/QR,
+            {formatDualDate(today)} · Services and retail products, with cash, bank/QR,
             credit, wallet or split payments.
             {vat.enabled ? ` Prices are before VAT (${vat.ratePercent}%).` : ""}
           </p>

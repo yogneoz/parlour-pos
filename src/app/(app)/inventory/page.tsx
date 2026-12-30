@@ -23,7 +23,7 @@ export default async function InventoryPage({
   await requireUser();
   const { item: itemParam, adjusted } = await searchParams;
 
-  const [items, adjustments] = await Promise.all([
+  const [items, adjustments, openBatches] = await Promise.all([
     prisma.item.findMany({
       where: { kind: { in: ["RETAIL_PRODUCT", "SALON_CONSUMABLE"] } },
       orderBy: [{ kind: "asc" }, { name: "asc" }],
@@ -45,7 +45,23 @@ export default async function InventoryPage({
       take: 10,
       include: { item: { select: { name: true, unit: true } }, createdBy: { select: { name: true } } },
     }),
+    prisma.itemBatch.findMany({
+      where: { remainingQtyMilli: { gt: 0 } },
+      orderBy: [{ expiryDate: "asc" }, { createdAt: "asc" }],
+      select: { id: true, itemId: true, batchNo: true, expiryDate: true, remainingQtyMilli: true },
+    }),
   ]);
+  const batchesByItem = new Map<string, Array<{ id: string; batchNo: string; expiryLabel: string; remainingQtyMilli: number }>>();
+  for (const b of openBatches) {
+    const list = batchesByItem.get(b.itemId) ?? [];
+    list.push({
+      id: b.id,
+      batchNo: b.batchNo,
+      expiryLabel: b.expiryDate ? b.expiryDate.toISOString().slice(0, 10) : "No expiry",
+      remainingQtyMilli: b.remainingQtyMilli,
+    });
+    batchesByItem.set(b.itemId, list);
+  }
 
   const rows = items.map((i) => {
     let valuePaisa = 0;
@@ -69,6 +85,7 @@ export default async function InventoryPage({
       stockQtyMilli: i.stockQtyMilli,
       stockValuePaisa: i.stockValuePaisa,
       avgCostPaisa: i.avgCostPaisa,
+      batches: batchesByItem.get(i.id) ?? [],
     }));
 
   return (
@@ -81,9 +98,17 @@ export default async function InventoryPage({
             <span className="font-semibold text-foreground">{formatNPR(totalValue)}</span>
           </p>
         </div>
-        <Button asChild variant="outline">
-          <Link href="/purchases/new">Record purchase</Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline">
+            <Link href="/inventory/labels">Print labels</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/inventory/expiry">Expiry &amp; batches</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/purchases/new">Record purchase</Link>
+          </Button>
+        </div>
       </div>
 
       {adjusted && (

@@ -359,8 +359,8 @@ async function main() {
           buildReport(tx, def.slug, period, { accountId: acc(CODES.CASH_TILL) }),
         ),
       );
-      check("all 14 reports build through the registry", REPORT_DEFS.length === 14 && allBuilt.length === 14 && allBuilt.every((d) => d.title.length > 0 && d.blocks.length > 0));
-      check("registry has day book, ledger, stock ledger, trial balance, trading, P&L, balance sheet, cash flow, aging, MIS, VAT, staff commission, payroll register, academy fees", ["day-book", "general-ledger", "stock-ledger", "trial-balance", "trading-account", "profit-loss", "balance-sheet", "cash-flow", "aging", "mis", "vat", "staff-commission", "payroll-register", "academy-fees"].every((s) => REPORT_DEFS.some((d) => d.slug === s)));
+      check("all 17 reports build through the registry", REPORT_DEFS.length === 17 && allBuilt.length === 17 && allBuilt.every((d) => d.title.length > 0 && d.blocks.length > 0));
+      check("registry has day book, ledger, stock ledger, trial balance, trading, P&L, balance sheet, cash flow, aging, MIS, VAT, staff commission, payroll register, academy fees, expiry worklist, batch trace, batch profit", ["day-book", "general-ledger", "stock-ledger", "trial-balance", "trading-account", "profit-loss", "balance-sheet", "cash-flow", "aging", "mis", "vat", "staff-commission", "payroll-register", "academy-fees", "expiry-worklist", "batch-trace", "batch-profit"].every((s) => REPORT_DEFS.some((d) => d.slug === s)));
       check("unknown report slug is rejected", await (async () => {
         try {
           await buildReport(tx, "nope", period);

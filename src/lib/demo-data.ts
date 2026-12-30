@@ -108,6 +108,7 @@ export async function clearPracticeData(
   await tx.paymentSettlement.deleteMany();
   await tx.vatReturn.deleteMany();
   await tx.itemPriceHistory.deleteMany();
+  await tx.itemSkuHistory.deleteMany();
   await tx.tillMovement.deleteMany();
   const tills = await tx.tillSession.deleteMany();
 

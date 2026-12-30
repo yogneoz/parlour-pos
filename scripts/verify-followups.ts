@@ -1003,8 +1003,8 @@ async function main() {
   check("LAN_HTTPS.md guide exists", existsSync("LAN_HTTPS.md"));
   check("scripts/https-proxy.mjs exists", existsSync("scripts/https-proxy.mjs"));
   check(
-    "report registry has 14 reports including stock ledger, vat, staff-commission, payroll and academy",
-    REPORT_DEFS.length === 14 &&
+    "report registry has 17 reports including stock ledger, vat, staff-commission, payroll, academy and batch reports",
+    REPORT_DEFS.length === 17 &&
       REPORT_DEFS.some((d) => d.slug === "stock-ledger") &&
       REPORT_DEFS.some((d) => d.slug === "vat") &&
       REPORT_DEFS.some((d) => d.slug === "staff-commission") &&

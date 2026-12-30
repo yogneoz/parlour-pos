@@ -11,6 +11,7 @@ import {
   Landmark,
   Percent,
   Receipt,
+  Search,
   Users,
   Scale,
   TrendingUp,
@@ -40,6 +41,9 @@ const REPORT_ICONS: Record<string, LucideIcon> = {
   "staff-commission": Users,
   "payroll-register": Users,
   "academy-fees": BookOpen,
+  "expiry-worklist": Clock,
+  "batch-trace": Search,
+  "batch-profit": TrendingUp,
 };
 
 export default async function ReportsPage() {
