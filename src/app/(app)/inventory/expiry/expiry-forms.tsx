@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { addBatchAction, writeOffBatchAction } from "./actions";
 import { Field, FormError } from "@/components/form-field";
+import { DateInputWithBs } from "@/components/bs-date-hint";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -59,7 +60,7 @@ export function AddBatchForm({
         <Input name="batchNo" maxLength={60} placeholder="e.g. B-104" />
       </Field>
       <Field label="Expiry date (optional)">
-        <Input name="expiryDate" type="date" />
+        <DateInputWithBs name="expiryDate" type="date" />
       </Field>
       <Field label="Quantity">
         <Input name="qty" inputMode="decimal" placeholder="0" required />

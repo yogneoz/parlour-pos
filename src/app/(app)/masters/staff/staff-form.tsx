@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { Save } from "lucide-react";
 import { saveStaffAction } from "./actions";
 import { Field, FormError } from "@/components/form-field";
+import { DateInputWithBs } from "@/components/bs-date-hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -63,12 +64,12 @@ export function StaffForm({ staff }: { staff: StaffFormValues }) {
             />
           </Field>
           <Field label="Salary effective from (AD date)" hint="Payroll uses the salary effective on the month end. A new date saves salary history.">
-            <Input type="date" name="salaryEffectiveFrom" defaultValue={staff.salaryEffectiveFrom} />
+            <DateInputWithBs type="date" name="salaryEffectiveFrom" defaultValue={staff.salaryEffectiveFrom} />
           </Field>
         </>
       )}
       <Field label="Join date (AD)" hint="New staff default to today when blank.">
-        <Input type="date" name="joinDate" defaultValue={staff.joinDate} />
+        <DateInputWithBs type="date" name="joinDate" defaultValue={staff.joinDate} />
       </Field>
       <Field label="Pay day" hint="Preferred day of the month (1 to 31). This is a reminder only.">
         <Input name="payDay" defaultValue={staff.payDay} inputMode="numeric" placeholder="1" />

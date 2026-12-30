@@ -5,6 +5,7 @@ import { saveVatReturnAction } from "./actions";
 import { Input } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Field, FormError } from "@/components/form-field";
+import { DateInputWithBs } from "@/components/bs-date-hint";
 import { useFormValues } from "@/lib/use-form-values";
 import type { ActionState } from "@/lib/forms";
 
@@ -31,7 +32,7 @@ export function VatReturnForm({
         label="Filed date (AD)"
         hint="Used when you mark the return as filed."
       >
-        <Input {...field("filedOn")} type="date" />
+        <DateInputWithBs {...field("filedOn")} type="date" />
       </Field>
       <Field
         label="IRD acknowledgement number"

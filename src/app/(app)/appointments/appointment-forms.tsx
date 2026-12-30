@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import { CalendarPlus } from "lucide-react";
 import { createAppointmentAction, setAppointmentStatusAction } from "./actions";
 import { Field, FormError } from "@/components/form-field";
+import { DateInputWithBs } from "@/components/bs-date-hint";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -22,7 +23,7 @@ export function AppointmentForm({
   return (
     <form action={formAction} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       <Field label="Date (AD)">
-        <Input name="date" type="date" defaultValue={date} required />
+        <DateInputWithBs name="date" type="date" defaultValue={date} required />
       </Field>
       <Field label="Start time" hint="24-hour, e.g. 10:30">
         <Input name="startTime" type="time" defaultValue="10:00" required />

@@ -3,6 +3,7 @@
 import { useActionState, useRef, useState } from "react";
 import { Plus, Scale, Trash2 } from "lucide-react";
 import { Field, FormError } from "@/components/form-field";
+import { BsDateHint } from "@/components/bs-date-hint";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -207,6 +208,7 @@ export function VoucherEntryForm({
             placeholder="2026-12-27"
             required
           />
+          <BsDateHint value={date} />
         </Field>
         <Field label="Narration" className="sm:col-span-2" hint="Required. Explain why this entry is posted.">
           <Input
