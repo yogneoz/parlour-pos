@@ -832,7 +832,9 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   server-side pagination: sales, purchases, returns (separate page params), journals, notes,
   vendor payments, reversals (keeps search), wallet activity, dues receipts, inventory
   adjustments, payroll payments, payroll advances/repayments, settlements and academy fee
-  receipts/adjustments. `public/sw.js` cache is v19.
+  receipts/adjustments. Pages past the last page redirect to the last page, and a purchase date
+  change refreshes shelf-life expiry suggestions on item lines. Added
+  `scripts/verify-pagination.ts` to `npm run check`. `public/sw.js` cache is v20.
 
 ## 15. Change Log
 
@@ -1097,3 +1099,8 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   sales, purchases, returns, journals, notes, vendor payments, reversals, wallet, dues,
   inventory adjustments, payroll payments, payroll advances/repayments, settlements and academy
   fees. No schema change. Bumped `public/sw.js` cache to v19; docs updated.
+- Pagination edge fix and shelf-life date refresh: pagination helpers now resolve pages past the
+  last page and redirect to the last page while keeping other query values; added
+  `scripts/verify-pagination.ts` to `npm run check` for out-of-range pages and page URLs.
+  Changing the purchase date now refreshes the shelf-life expiry suggestion on each selected
+  item line. Bumped `public/sw.js` cache to v20; docs updated.

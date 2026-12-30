@@ -1,25 +1,16 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { pageCount, pageOffset } from "@/lib/pagination";
+import {
+  pageCount,
+  pageOffset,
+  paginationHref,
+  resolvePagination,
+  type PaginationQuery,
+} from "@/lib/pagination";
 
-export type PaginationQuery = Record<string, string | undefined>;
-
-function hrefFor(
-  basePath: string,
-  searchParams: PaginationQuery,
-  page: number,
-  pageParam: string,
-): string {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(searchParams)) {
-    if (key === pageParam || value === undefined || value === "") continue;
-    params.set(key, value);
-  }
-  if (page > 1) params.set(pageParam, String(page));
-  const qs = params.toString();
-  return qs ? `${basePath}?${qs}` : basePath;
-}
+export type { PaginationQuery };
 
 function pageItems(current: number, total: number): Array<number | "ellipsis"> {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
@@ -55,9 +46,13 @@ export function Pagination({
   itemLabel?: string;
   className?: string;
 }) {
+  const resolved = resolvePagination(page, totalItems, pageSize);
+  if (resolved.redirectTo !== null) {
+    redirect(paginationHref(basePath, searchParams, resolved.redirectTo, pageParam));
+  }
   if (totalItems <= 0) return null;
   const totalPages = pageCount(totalItems, pageSize);
-  const current = Math.min(Math.max(1, page), totalPages);
+  const current = resolved.current;
   const start = pageOffset(current, pageSize) + 1;
   const end = Math.min(totalItems, current * pageSize);
   const pages = pageItems(current, totalPages);
@@ -78,7 +73,7 @@ export function Pagination({
         <nav aria-label="Pagination" className="flex flex-wrap items-center gap-1">
           {current > 1 ? (
             <Link
-              href={hrefFor(basePath, searchParams, current - 1, pageParam)}
+              href={paginationHref(basePath, searchParams, current - 1, pageParam)}
               className={linkClass}
               aria-label="Previous page"
             >
@@ -97,7 +92,7 @@ export function Pagination({
             ) : (
               <Link
                 key={p}
-                href={hrefFor(basePath, searchParams, p, pageParam)}
+                href={paginationHref(basePath, searchParams, p, pageParam)}
                 aria-current={p === current ? "page" : undefined}
                 className={cn(
                   linkClass,
@@ -110,7 +105,7 @@ export function Pagination({
           )}
           {current < totalPages ? (
             <Link
-              href={hrefFor(basePath, searchParams, current + 1, pageParam)}
+              href={paginationHref(basePath, searchParams, current + 1, pageParam)}
               className={linkClass}
               aria-label="Next page"
             >
