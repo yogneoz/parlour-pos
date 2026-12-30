@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useRef, useState } from "react";
-import { Plus, Search, Trash2 } from "lucide-react";
+import { Search, Trash2 } from "lucide-react";
 import { createPurchaseAction } from "./actions";
 import { Field, FormError } from "@/components/form-field";
 import { BsDateHint, DateInputWithBs } from "@/components/bs-date-hint";
@@ -127,10 +127,8 @@ export function PurchaseForm({
   const [scanQuery, setScanQuery] = useState("");
   const [scanOpen, setScanOpen] = useState(false);
   const scanInputRef = useRef<HTMLInputElement>(null);
-  const [lines, setLines] = useState<Line[]>([
-    { key: 1, itemId: "", qty: "1", unitCost: "", batchNo: "", expiry: "" },
-  ]);
-  const keyRef = useRef(2);
+  const [lines, setLines] = useState<Line[]>([]);
+  const keyRef = useRef(1);
 
   const itemById = new Map(items.map((i) => [i.id, i]));
   const selectedVendor = vendors.find((v) => v.id === vendorId) ?? null;
@@ -145,19 +143,6 @@ export function PurchaseForm({
     label: b.name,
     keywords: b.name,
   }));
-  const itemOptions: SearchableOption[] = items.map((i) => ({
-    value: i.id,
-    label: `${i.name}${i.sku ? ` · ${i.sku}` : ""}${i.supplierItemCode ? ` · ${i.supplierItemCode}` : ""} (${i.unit})`,
-    keywords: [
-      i.name,
-      i.sku ?? "",
-      i.barcode ?? "",
-      i.supplierItemCode ?? "",
-      ...i.skuHistory.map((h) => h.sku),
-      i.unit,
-    ].join(" "),
-  }));
-
   const updateLine = (key: number, patch: Partial<Line>) =>
     setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
@@ -187,36 +172,8 @@ export function PurchaseForm({
         : "",
   });
 
-  const onItemChange = (key: number, itemId: string) => {
-    const item = itemById.get(itemId);
-    setLines((prev) =>
-      prev.map((l) =>
-        l.key === key
-          ? {
-              ...l,
-              itemId,
-              unitCost:
-                item && !l.unitCost && item.purchasePricePaisa > 0
-                  ? paisaToInput(item.purchasePricePaisa)
-                  : l.unitCost,
-              expiry:
-                item?.shelfLifeDays && date.trim()
-                  ? (addDaysToIsoDate(date, item.shelfLifeDays) ?? l.expiry)
-                  : l.expiry,
-            }
-          : l,
-      ),
-    );
-  };
-
-  const addLine = () => {
-    setLines((prev) => [
-      ...prev,
-      { key: keyRef.current++, itemId: "", qty: "1", unitCost: "", batchNo: "", expiry: "" },
-    ]);
-  };
   const removeLine = (key: number) =>
-    setLines((prev) => (prev.length > 1 ? prev.filter((l) => l.key !== key) : prev));
+    setLines((prev) => prev.filter((l) => l.key !== key));
 
   const scanTerm = scanQuery.trim().toLowerCase();
   const scanMatches = scanTerm
@@ -241,10 +198,6 @@ export function PurchaseForm({
             ? { ...l, qty: formatQtyFromMilli(Math.max(1000, current + 1000)) }
             : l,
         );
-      }
-      if (prev.length === 1 && prev[0].itemId === "") {
-        const created = mountLine(item);
-        return [{ ...created, key: prev[0].key }];
       }
       return [...prev, mountLine(item)];
     });
@@ -276,6 +229,7 @@ export function PurchaseForm({
   const grandTotalPaisa = totalPaisa + vatPaisa;
 
   const canSubmit =
+    lines.length > 0 &&
     vendorId !== "" &&
     date.trim() !== "" &&
     !lineError &&
@@ -450,17 +404,22 @@ export function PurchaseForm({
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <p className="text-sm font-medium">Bill items ({lines.filter((l) => l.itemId).length})</p>
+            <p className="text-sm font-medium">Bill items ({lines.length})</p>
             <p className="text-xs text-muted-foreground">
-              Batch, expiry, shelf-life suggestion and supplier item code stay active on every line.
+              Remove a wrong item and scan or type it again. Batch, expiry, shelf-life
+              suggestion and supplier item code stay active on every line.
             </p>
           </div>
-          <Button type="button" variant="outline" size="sm" onClick={addLine}>
-            <Plus className="h-3.5 w-3.5" />
-            Add line
-          </Button>
         </div>
 
+        {lines.length === 0 ? (
+          <div className="rounded-lg border border-dashed px-4 py-8 text-center">
+            <p className="text-sm font-medium">No items in this bill yet.</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Scan a barcode or type a product name above to add an item.
+            </p>
+          </div>
+        ) : (
         <div className="overflow-x-auto rounded-lg border">
           <table className="w-full min-w-[980px] text-sm">
             <thead>
@@ -483,28 +442,8 @@ export function PurchaseForm({
                 return (
                   <tr key={l.key} className="border-t align-top">
                     <td className="px-2 py-2.5 text-xs text-muted-foreground">{index + 1}</td>
-                    <td className="px-2 py-2">
-                      <SearchableSelect
-                        value={l.itemId}
-                        onChange={(v) => onItemChange(l.key, v)}
-                        options={itemOptions}
-                        placeholder="Choose product..."
-                        searchPlaceholder="Search name, SKU, supplier code..."
-                        size="sm"
-                        required
-                        aria-label={`Product for line ${index + 1}`}
-                      />
-                      {item ? (
-                        <p className="mt-1 text-[10px] leading-snug text-muted-foreground">
-                          {item.supplierItemCode ? `Supplier code: ${item.supplierItemCode} · ` : ""}
-                          In stock {formatQtyFromMilli(item.stockQtyMilli)} {item.unit}
-                          {item.requireBatchExpiry
-                            ? " · Batch + expiry required"
-                            : item.shelfLifeDays
-                              ? ` · Shelf life ${item.shelfLifeDays} days`
-                              : ""}
-                        </p>
-                      ) : null}
+                    <td className="min-w-56 px-2 py-3 text-sm font-medium">
+                      {item?.name ?? "—"}
                     </td>
                     <td className="px-2 py-3 font-mono text-[11px] text-muted-foreground">
                       {item?.sku ?? "—"}
@@ -559,7 +498,6 @@ export function PurchaseForm({
                         variant="ghost"
                         size="icon"
                         onClick={() => removeLine(l.key)}
-                        disabled={lines.length === 1}
                         aria-label={`Remove line ${index + 1}`}
                       >
                         <Trash2 className="h-4 w-4" />
@@ -571,6 +509,7 @@ export function PurchaseForm({
             </tbody>
           </table>
         </div>
+        )}
         {lineError && <p className="text-sm text-destructive">{lineError}</p>}
       </div>
 

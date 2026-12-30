@@ -192,7 +192,8 @@ tills, vouchers and audit history.
   39 barcodes)
 - Purchase form upgrade, searchable pickers and register pagination: done (searchable supplier
   picker, barcode/SKU scan bar, compact items table with line totals and a larger 1000-character
-  remarks field; batch, expiry, shelf life and supplier item code stay active. Searchable
+  remarks field; batch, expiry, shelf life and supplier item code stay active. Purchase basket
+  rows show only the product name, and items are added only through the scan/type bar. Searchable
   dropdowns cover customers, students, products, staff, vendors, banks, accounts, categories,
   batches and month filters. Registers show server-side pages for sales, purchases, returns,
   journals, notes, vendor payments, reversals, wallet, dues, inventory adjustments, payroll
