@@ -836,7 +836,8 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   change refreshes shelf-life expiry suggestions on item lines. Added
   `scripts/verify-pagination.ts` to `npm run check`. Purchase basket rows show only the item
   name; items are added only through the scan/type bar, and a wrong item is removed and added
-  again. `public/sw.js` cache is v21.
+  again. Basket rows wrap into cards on screens below 1280px so the product name and remove
+  button stay visible without sideways scrolling. `public/sw.js` cache is v22.
 
 ## 15. Change Log
 
@@ -1110,3 +1111,7 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   Basket rows show only the product name. Items are added only by scanning or typing in the top
   bar. The remove button now also removes the last row so a wrong item can be removed and added
   again. Bumped `public/sw.js` cache to v21; docs updated.
+- Responsive purchase basket: replaced the wide scrolling table with a grid layout. Below 1280px
+  each item shows the product name and remove button at the top, with labelled fields below. From
+  1280px it shows a compact single-row table that fits the content width. Bumped `public/sw.js`
+  cache to v22; docs updated.
