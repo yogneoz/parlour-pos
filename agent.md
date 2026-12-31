@@ -111,7 +111,7 @@ src/lib/dues-service.ts     collectCustomerDue (Receipt voucher)
 src/lib/credit.ts           credit days, due date snapshot, overdue days
 src/lib/due-bills.ts        open bills with due dates and overdue days (FIFO settlement)
 src/lib/payments.ts         QR / wallet provider list, validation and labels
-src/lib/settlement-service.ts  recordSettlement: provider payout memo rows (SET-<year>-NNNN)
+src/lib/settlement-service.ts  listPendingQrCollections + recordSettlement: pending QR collections and posted payout vouchers (SET-<year>-NNNN)
 src/lib/vat-return-service.ts  BS-month VAT figures, previous-month credit carry, draft/file lock
 src/lib/purchases-service.ts  createPurchase (WAC), payVendor, adjustStock
 src/lib/manual-voucher-service.ts  postManualVoucher: balanced JOURNAL / expense PAYMENT / CREDIT_NOTE / DEBIT_NOTE vouchers with optional party
@@ -155,7 +155,7 @@ src/app/receipt/[id]/       printable receipt (80mm thermal or A4) outside the a
 src/app/(app)/dues/         customer outstanding dues + due collection + overdue bills
 src/app/(app)/account/      My Account: own PIN, password and passkeys
 src/app/(app)/masters/categories/  item categories
-src/app/(app)/settlements/  QR & wallet provider settlements (memo records)
+src/app/(app)/settlements/  QR & wallet settlements (pending collections + posted payout vouchers)
 src/app/(app)/vat-returns/  monthly VAT return tracker (admin)
 src/app/(app)/purchases/    purchase bills list + new purchase entry
 src/app/(app)/vendor-payments/  vendor payables + payment vouchers
@@ -201,7 +201,7 @@ scripts/verify-credit-debit-notes.ts  checks for credit/debit notes, optional pa
 scripts/verify-party-statements.ts  checks for customer/vendor statements, opening/closing balances and reversals (rolled back)
 scripts/verify-followups.ts  checks for the follow-up pack: returns, VAT, wallet, staff/commission, stocktake/batches, opening/CSV, year-end lock, discount approval, backup daily + second copy, reports (rolled back, backup files cleaned)
 scripts/verify-consumables.ts  checks for base-unit consumables, service links, POS usage, cost posting, partial/full returns, reversals (rolled back)
-scripts/verify-features.ts  checks for credit due dates, categories in MIS, QR fees/settlements, VAT returns, password hashing, passkey verification (rolled back)
+scripts/verify-features.ts  checks for credit due dates, categories in MIS, pending QR collections and settlement vouchers/fees, VAT returns, password hashing, passkey verification (rolled back)
 scripts/verify-payroll.ts  checks for staff salary basis and revisions, payroll posting/reversal, advances, commission per staff, payments and Payroll Register report (rolled back)
 scripts/verify-academy.ts  checks for courses, batches, student profiles, admissions, fee receipts, advances, waivers, refunds, reversal guards and Academy Fees report (rolled back)
 scripts/verify-bs-calendar.ts  checks for BS calendar seed, full BS 2000-2090 parity with the package, out-of-range messages, add/import/online parsing and audit (test years removed at the end)
@@ -701,10 +701,14 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   Services/Retail products fallback). Item price history (`ItemPriceHistory`, written when sale
   price or purchase cost changes, shown on the item edit page). QR provider, transaction id and
   fee on bank payments (`SalePayment.provider/providerTxnId/feePaisa`; bank debited net, fee to
-  6050); `/settlements` page records provider settlements (`PaymentSettlement`,
-  `SET-<year>-NNNN`, memo only); its Use button fills the form from a day group and reloads when
-  that row is already in the URL; Clear resets the controlled fields and a save redirect remounts
-  the empty form. `/vat-returns` admin page (`VatReturn`, BS month key, live figures, draft
+  6050); `/settlements` page shows pending QR collections from sales and due receipts paid into
+  `QR_SETTLEMENT` accounts, grouped by account, collection BS date and provider, and records
+  settlements (`PaymentSettlement`, `SET-<year>-NNNN`). Each settlement posts a balanced JOURNAL
+  voucher (Dr destination bank net, Dr 6050 Bank Charges for any new fee, Cr QR settlement
+  ledger), stores source/destination accounts and voucher link, and links the settled
+  `SalePayment` and `DueReceipt` rows (migration `qr_settlement_voucher`); its Use button fills
+  the form from a pending group and reloads when that row is already in the URL; Clear resets the
+  controlled fields and a save redirect remounts the empty form. `/vat-returns` admin page (`VatReturn`, BS month key, live figures, draft
   snapshot, filed lock with IRD acknowledgement number, credit carried forward from the previous
   BS month only, with an amber warning when that month has no saved return or is still a draft).
   Login supports PIN, password and passkey: `User.passwordHash` (bcrypt; raw spaces kept,
@@ -720,7 +724,7 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   hosts file and includes it in the certificate; the HTTPS address for passkeys is
   `https://parlour.local:3443`. Password tries on accounts without a password give a hint and
   do not count toward lockout. Settlements and VAT use the shared date helpers (`parseAdDate`,
-  `formatAdDate`, `nepalToday`). `scripts/verify-features.ts` (76 checks) is in `npm run check`.
+  `formatAdDate`, `nepalToday`).   `scripts/verify-features.ts` (95 checks) is in `npm run check`.
   Bumped `public/sw.js` cache to v9.
 - [x] **Payroll, academy and fee accounting (phases 1–3)** (done)
   Migration `payroll_academy` adds `Staff.payType/monthlySalaryPaisa/payDay/joinAdDate/joinBsDate/staffCode`,
@@ -1153,3 +1157,15 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   report header and is embedded as an image in PDF (PNG/JPEG support); CSV adds a `Logo: uploaded`
   marker. Extended `scripts/verify-company-setup.ts` for all reports and both exports. Bumped
   `public/sw.js` cache to v25; docs updated.
+- QR settlement gap fix: `/settlements` now shows pending QR collections from sales and due
+  receipts paid into `QR_SETTLEMENT` accounts, grouped by account, collection BS date and
+  provider (the sale fee already posted is shown; due receipts join the provider-chosen-at-
+  settlement group). `PaymentSettlement` now stores `sourceBankAccountId` and a unique
+  `voucherId`, and `SalePayment`/`DueReceipt` link to the settlement; migration
+  `qr_settlement_voucher`. `recordSettlement` validates the pending group, gross, fee (not less
+  than the fee already posted at sale) and an active CURRENT/SAVINGS destination bank, then
+  posts a balanced JOURNAL voucher (Dr bank net, Dr 6050 Bank Charges for any new fee, Cr QR
+  settlement ledger), links the settled rows and writes the audit row. Linked settlement
+  vouchers cannot be reversed directly. Extended `scripts/verify-features.ts` (95 checks) for
+  pending sale + due receipt groups, settlement voucher lines/fees/balance, links, QR ledger
+  zeroing, bank net and rejection cases. Bumped `public/sw.js` cache to v26; docs updated.

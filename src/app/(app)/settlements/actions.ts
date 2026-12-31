@@ -7,7 +7,7 @@ import { requireUser } from "@/lib/auth/current-user";
 import { parseAdDate } from "@/lib/dates";
 import { friendlyError } from "@/lib/errors";
 import { recordSettlement } from "@/lib/settlement-service";
-import { optionalField, paisaField, textField, type ActionState } from "@/lib/forms";
+import { optionalField, paisaField, requiredField, textField, type ActionState } from "@/lib/forms";
 
 export async function recordSettlementAction(
   _prev: ActionState,
@@ -15,9 +15,11 @@ export async function recordSettlementAction(
 ): Promise<ActionState> {
   const user = await requireUser();
   try {
-    const provider = textField(formData, "provider");
-    const bankAccountId = textField(formData, "bankAccountId");
-    if (!bankAccountId) throw new Error("Choose a bank account.");
+    const provider = requiredField(formData, "provider", "Provider", 30);
+    const sourceBankAccountId = requiredField(formData, "sourceBankAccountId", "QR settlement account");
+    const collectionBsDate = requiredField(formData, "collectionBsDate", "Pending collection");
+    const collectionProvider = optionalField(formData, "collectionProvider", 30);
+    const bankAccountId = requiredField(formData, "bankAccountId", "Bank account");
     const grossPaisa = paisaField(formData, "gross", "Gross amount", {
       required: true,
       nonNegative: false,
@@ -39,9 +41,12 @@ export async function recordSettlementAction(
       await recordSettlement(tx, {
         provider,
         adDate,
+        sourceBankAccountId,
+        collectionBsDate,
+        collectionProvider,
+        bankAccountId,
         grossPaisa,
         feePaisa,
-        bankAccountId,
         reference,
         note,
         userId: user.id,

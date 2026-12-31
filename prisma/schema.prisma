@@ -180,6 +180,7 @@ model Voucher {
   enrollment      Enrollment?
   feeReceipt      StudentFeeReceipt?
   feeAdjustment   FeeAdjustment?
+  paymentSettlement PaymentSettlement? @relation("SettlementVoucher")
 
   @@index([adDate])
   @@index([bsFiscalYear])
@@ -230,7 +231,8 @@ model BankAccount {
   vendorPayments VendorPayment[]
   salesReturns  SalesReturn[]
   walletTransactions WalletTransaction[]
-  paymentSettlements PaymentSettlement[]
+  paymentSettlements PaymentSettlement[] @relation("SettlementDestinationBank")
+  sourcePaymentSettlements PaymentSettlement[] @relation("SettlementSourceBank")
   staffAdvances        StaffAdvance[]
   staffAdvanceRepayments StaffAdvanceRepayment[]
   staffPayments        StaffPayment[]
@@ -504,11 +506,14 @@ model SalePayment {
   provider      String? // QR / wallet provider code for BANK payments (ESEWA, KHALTI, NEPALPAY, FONEPAY, BANK_QR, OTHER)
   providerTxnId String?
   feePaisa      Int      @default(0) // provider fee kept out of the bank credit (posted to 6050 Bank Charges)
+  settlementId  String? // QR settlement that moved this payment out of a QR clearing account
 
-  sale        Sale         @relation(fields: [saleId], references: [id])
-  bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id])
+  sale        Sale              @relation(fields: [saleId], references: [id])
+  bankAccount BankAccount?      @relation(fields: [bankAccountId], references: [id])
+  settlement  PaymentSettlement? @relation(fields: [settlementId], references: [id])
 
   @@index([saleId])
+  @@index([settlementId])
 }
 
 model DueReceipt {
@@ -523,15 +528,18 @@ model DueReceipt {
   bsDate        String
   bsFiscalYear  String
   note          String?
+  settlementId  String? // QR settlement that moved this receipt out of a QR clearing account
   createdById   String
   createdAt     DateTime @default(now())
 
-  customer    Customer     @relation(fields: [customerId], references: [id])
-  bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id])
-  voucher     Voucher      @relation(fields: [voucherId], references: [id])
-  createdBy   User         @relation(fields: [createdById], references: [id])
+  customer    Customer          @relation(fields: [customerId], references: [id])
+  bankAccount BankAccount?      @relation(fields: [bankAccountId], references: [id])
+  voucher     Voucher           @relation(fields: [voucherId], references: [id])
+  settlement  PaymentSettlement? @relation(fields: [settlementId], references: [id])
+  createdBy   User              @relation(fields: [createdById], references: [id])
 
   @@index([customerId])
+  @@index([settlementId])
   @@index([adDate])
   @@index([bsFiscalYear])
 }
@@ -1050,29 +1058,36 @@ model ItemPriceHistory {
   @@index([itemId, changedAt])
 }
 
-// A payout received from a QR / wallet provider into a bank account. Sales already
-// credit the bank ledger with the net amount (amount minus fee); this record only
-// notes that the provider paid the money out.
+// A provider payout that moves pending QR collections from a QR settlement clearing
+// account into an actual bank account. The voucher debits the destination bank net,
+// debits Bank Charges for any new fee, and credits the QR settlement ledger.
 model PaymentSettlement {
-  id            String   @id @default(cuid())
-  settlementNo  String   @unique
-  provider      String
-  adDate        DateTime
-  bsDate        String
-  bsFiscalYear  String
-  grossPaisa    Int
-  feePaisa      Int      @default(0)
-  netPaisa      Int
-  bankAccountId String
-  reference     String?
-  note          String?
-  createdById   String
-  createdAt     DateTime @default(now())
+  id                  String   @id @default(cuid())
+  settlementNo        String   @unique
+  provider            String
+  adDate              DateTime
+  bsDate              String
+  bsFiscalYear        String
+  grossPaisa          Int
+  feePaisa            Int      @default(0)
+  netPaisa            Int
+  sourceBankAccountId String // QR settlement clearing account the money moved from
+  bankAccountId       String // actual bank account the money moved to
+  voucherId           String?  @unique // posted settlement voucher
+  reference           String?
+  note                String?
+  createdById         String
+  createdAt           DateTime @default(now())
 
-  bankAccount BankAccount @relation(fields: [bankAccountId], references: [id])
-  createdBy   User        @relation(fields: [createdById], references: [id])
+  sourceBankAccount BankAccount    @relation("SettlementSourceBank", fields: [sourceBankAccountId], references: [id])
+  bankAccount       BankAccount    @relation("SettlementDestinationBank", fields: [bankAccountId], references: [id])
+  voucher           Voucher?       @relation("SettlementVoucher", fields: [voucherId], references: [id])
+  salePayments      SalePayment[]
+  dueReceipts       DueReceipt[]
+  createdBy         User           @relation(fields: [createdById], references: [id])
 
   @@index([provider, adDate])
+  @@index([sourceBankAccountId, adDate])
 }
 
 // Monthly VAT return tracker. periodKey is the BS month "YYYY-MM".

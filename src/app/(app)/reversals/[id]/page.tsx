@@ -40,6 +40,7 @@ export default async function VoucherDetailPage({
       sale: { select: { items: { select: { kind: true } } } },
       purchase: { select: { id: true } },
       stockAdjustment: { select: { qtyMilli: true } },
+      paymentSettlement: { select: { settlementNo: true } },
     },
   });
   if (!voucher) notFound();

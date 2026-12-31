@@ -44,6 +44,7 @@ export default async function ReversalsPage({
         tillSession: { select: { id: true } },
         openingTillSession: { select: { id: true } },
         handoverTillSession: { select: { id: true } },
+        paymentSettlement: { select: { id: true } },
       },
     }),
     prisma.voucher.count({ where }),
