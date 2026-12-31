@@ -39,7 +39,12 @@ import { createPurchase } from "../src/lib/purchases-service";
 import { createSale } from "../src/lib/sales-service";
 import { openTill } from "../src/lib/till-service";
 import { loadOpenBills } from "../src/lib/due-bills";
-import { recordSettlement } from "../src/lib/settlement-service";
+import { collectCustomerDue } from "../src/lib/dues-service";
+import {
+  listPendingQrCollections,
+  pendingGroupKey,
+  recordSettlement,
+} from "../src/lib/settlement-service";
 import {
   computeVatReturn,
   nextBsMonthKey,
@@ -371,7 +376,11 @@ async function main() {
       };
       // ---- Bank account ----
       let bank = await tx.bankAccount.findFirst({
-        where: { active: true, account: { active: true } },
+        where: {
+          active: true,
+          account: { active: true },
+          type: { in: ["CURRENT", "SAVINGS"] },
+        },
         include: { account: { select: { id: true } } },
       });
       if (!bank) {
@@ -402,6 +411,31 @@ async function main() {
       }
       const bankAccountId = bank.id;
       const bankLedgerId = bank.account.id;
+      const bankGroup = await tx.account.findFirstOrThrow({
+        where: { code: "1020", isGroup: true },
+      });
+      const qrLedger = await tx.account.create({
+        data: {
+          code: "1020-VERIFY-QR",
+          name: "Verify QR Clearing",
+          type: "ASSET",
+          classification: "CURRENT_ASSET",
+          normalBalance: "DEBIT",
+          parentId: bankGroup.id,
+          isBank: true,
+        },
+      });
+      const qrBank = await tx.bankAccount.create({
+        data: {
+          name: "Verify QR Clearing",
+          bankName: "Verify Provider",
+          accountNumber: "QR-001",
+          type: "QR_SETTLEMENT",
+          accountId: qrLedger.id,
+        },
+      });
+      const qrBankAccountId = qrBank.id;
+      const qrLedgerId = qrLedger.id;
 
       // ------------------------------------------------------------------
       section("Credit days on purchases and sales, due dates, open bills");
@@ -597,63 +631,283 @@ async function main() {
       // ------------------------------------------------------------------
       section("QR / wallet settlement records");
       // ------------------------------------------------------------------
-      const vouchersBeforeSettlement = await tx.voucher.count();
-      const settlement = await recordSettlement(tx, {
-        provider: "ESEWA",
-        grossPaisa: 150000,
-        feePaisa: 500,
-        bankAccountId,
-        reference: "STMT-VERIFY-1",
-        note: "verify",
+      const todayBs = adToBs(today);
+
+      // QR sale payment into a QR_SETTLEMENT account (fee posted at sale).
+      const qrSale = await createSale(tx, {
+        cashierId: admin.id,
+        customerId: customer0.id,
+        items: [{ itemId: cut.id, qtyMilli: 1000 }],
+        discountPaisa: 0,
+        payments: [
+          {
+            mode: "BANK",
+            amountPaisa: 113000,
+            bankAccountId: qrBankAccountId,
+            provider: "ESEWA",
+            providerTxnId: "TXN-VERIFY-QR",
+            feePaisa: 500,
+          },
+        ],
+      });
+      // Separate credit bill paid by a due receipt into the same QR_SETTLEMENT account.
+      // Keep the older customer0 bill open so the aging check below still sees it.
+      const qrCustomer = await tx.customer.create({
+        data: { name: "Verify QR Due Customer", phone: "9800000013", creditDays: 0 },
+      });
+      await createSale(tx, {
+        cashierId: admin.id,
+        customerId: qrCustomer.id,
+        items: [{ itemId: cut.id, qtyMilli: 1000 }],
+        discountPaisa: 0,
+        payments: [{ mode: "CREDIT", amountPaisa: 113000 }],
+      });
+      const dueCollection = await collectCustomerDue(tx, {
+        customerId: qrCustomer.id,
+        amountPaisa: 113000,
+        mode: "BANK",
+        bankAccountId: qrBankAccountId,
+        note: "verify QR due receipt",
         userId: admin.id,
       });
+      const vouchersBeforeSettlement = await tx.voucher.count();
+
+      const qrSaleGroupKey = pendingGroupKey(qrBankAccountId, todayBs, "ESEWA");
+      const qrReceiptGroupKey = pendingGroupKey(qrBankAccountId, todayBs, null);
+      const pendingBefore = await listPendingQrCollections(tx);
+      const saleGroup = pendingBefore.find((g) => g.key === qrSaleGroupKey);
+      const receiptGroup = pendingBefore.find((g) => g.key === qrReceiptGroupKey);
+      check(
+        "pending QR collections include sale payment into QR settlement account",
+        saleGroup?.salesCount === 1 &&
+          saleGroup.receiptsCount === 0 &&
+          saleGroup.grossPaisa === 113000 &&
+          saleGroup.postedFeePaisa === 500 &&
+          saleGroup.netPaisa === 112500,
+        JSON.stringify(saleGroup),
+      );
+      check(
+        "pending QR collections include due receipt into QR settlement account",
+        receiptGroup?.receiptsCount === 1 &&
+          receiptGroup.salesCount === 0 &&
+          receiptGroup.grossPaisa === 113000 &&
+          receiptGroup.postedFeePaisa === 0 &&
+          receiptGroup.netPaisa === 113000,
+        JSON.stringify(receiptGroup),
+      );
+      check(
+        "pending QR collections do not include payments into an actual bank account",
+        !pendingBefore.some((g) => g.sourceBankAccountId === bankAccountId),
+      );
+      check(
+        "QR sale payment and due receipt start unsettled",
+        qrSale.payments.every((p) => p.settlementId === null) &&
+          dueCollection.receipt.settlementId === null,
+      );
+
+      const baseInput = {
+        provider: "ESEWA",
+        adDate: today,
+        sourceBankAccountId: qrBankAccountId,
+        collectionBsDate: todayBs,
+        collectionProvider: "ESEWA",
+        bankAccountId,
+        grossPaisa: 113000,
+        feePaisa: 500,
+        userId: admin.id,
+      };
+      check(
+        "settlement rejects unknown provider",
+        await rejects(() => recordSettlement(tx, { ...baseInput, provider: "PAYPAL" }), "valid"),
+      );
+      check(
+        "settlement rejects destination that is not an actual bank account",
+        await rejects(
+          () => recordSettlement(tx, { ...baseInput, bankAccountId: qrBankAccountId }),
+          "actual bank",
+        ),
+      );
+      check(
+        "settlement rejects provider that does not match the pending sale group",
+        await rejects(() => recordSettlement(tx, { ...baseInput, provider: "FONEPAY" }), "match"),
+      );
+      check(
+        "settlement rejects gross that does not match pending collections",
+        await rejects(() => recordSettlement(tx, { ...baseInput, grossPaisa: 100000 }), "match"),
+      );
+      check(
+        "settlement rejects fee below fee already posted at sale",
+        await rejects(() => recordSettlement(tx, { ...baseInput, feePaisa: 400 }), "at least"),
+      );
+      check(
+        "settlement rejects fee >= gross",
+        await rejects(
+          () => recordSettlement(tx, { ...baseInput, feePaisa: 113000 }),
+          "less than",
+        ),
+      );
+
+      // Settle the sale group with no extra fee beyond the 500 already posted at sale.
+      const settlement = await recordSettlement(tx, baseInput);
       check(
         "settlement number format SET-YYYY-NNNN",
         /^SET-\d{4}-\d{4}$/.test(settlement.settlementNo),
         settlement.settlementNo,
       );
       check(
-        "settlement stores gross, fee and net 149500",
-        settlement.grossPaisa === 150000 &&
+        "sale settlement stores gross, fee, net, QR source and destination bank",
+        settlement.grossPaisa === 113000 &&
           settlement.feePaisa === 500 &&
-          settlement.netPaisa === 149500 &&
-          settlement.bsDate === adToBs(today),
+          settlement.netPaisa === 112500 &&
+          settlement.provider === "ESEWA" &&
+          settlement.sourceBankAccountId === qrBankAccountId &&
+          settlement.bankAccountId === bankAccountId &&
+          settlement.bsDate === todayBs &&
+          settlement.voucherId !== null,
+        JSON.stringify(settlement),
       );
       check(
-        "settlement writes no voucher (memo record only)",
-        (await tx.voucher.count()) === vouchersBeforeSettlement,
+        "sale settlement posts a balanced JOURNAL voucher moving QR money to actual bank",
+        settlement.voucher?.type === "JOURNAL" &&
+          /^JV-/.test(settlement.voucher.voucherNo) &&
+          (await tx.voucher.count()) === vouchersBeforeSettlement + 1,
+        JSON.stringify(settlement.voucher),
+      );
+      const saleSettlementLines = await tx.voucherLine.findMany({
+        where: { voucherId: settlement.voucherId! },
+        include: { account: { select: { code: true } } },
+      });
+      const saleSettlementDebit = saleSettlementLines.reduce((s, l) => s + l.debitPaisa, 0);
+      const saleSettlementCredit = saleSettlementLines.reduce((s, l) => s + l.creditPaisa, 0);
+      check(
+        "sale settlement voucher lines: Dr bank 112500, Cr QR 112500, no new fee line",
+        saleSettlementDebit === 112500 &&
+          saleSettlementCredit === 112500 &&
+          saleSettlementLines.length === 2 &&
+          saleSettlementLines.some((l) => l.accountId === bankLedgerId && l.debitPaisa === 112500) &&
+          saleSettlementLines.some((l) => l.accountId === qrLedgerId && l.creditPaisa === 112500) &&
+          !saleSettlementLines.some((l) => l.account.code === CODES.BANK_CHARGES),
+        JSON.stringify(saleSettlementLines),
       );
       check(
-        "settlement audit row written",
+        "sale settlement audit row written",
         (await tx.auditLog.count({
           where: { action: "SETTLEMENT_RECORD", entityId: settlement.id },
         })) === 1,
       );
+      const qrSalePayment = qrSale.payments.find((p) => p.mode === "BANK");
+      const linkedSalePayment = qrSalePayment
+        ? await tx.salePayment.findUniqueOrThrow({ where: { id: qrSalePayment.id } })
+        : null;
       check(
-        "settlement rejects unknown provider",
-        await rejects(() =>
-          recordSettlement(tx, {
-            provider: "PAYPAL",
-            grossPaisa: 1000,
-            feePaisa: 0,
-            bankAccountId,
-            userId: admin.id,
-          }),
+        "sale payment is linked to the settlement and its pending group clears",
+        linkedSalePayment?.settlementId === settlement.id &&
+          !(await listPendingQrCollections(tx)).some((g) => g.key === qrSaleGroupKey),
+      );
+
+      // Settle the due receipt group with a 300 provider fee recorded at settlement.
+      const receiptSettlement = await recordSettlement(tx, {
+        provider: "FONEPAY",
+        adDate: today,
+        sourceBankAccountId: qrBankAccountId,
+        collectionBsDate: todayBs,
+        collectionProvider: null,
+        bankAccountId,
+        grossPaisa: 113000,
+        feePaisa: 300,
+        reference: "STMT-VERIFY-2",
+        note: "verify receipt",
+        userId: admin.id,
+      });
+      check(
+        "next settlement gets the next number",
+        Number(receiptSettlement.settlementNo.slice(-4)) ===
+          Number(settlement.settlementNo.slice(-4)) + 1,
+        `${settlement.settlementNo} -> ${receiptSettlement.settlementNo}`,
+      );
+      check(
+        "receipt settlement stores gross 113000, fee 300, net 112700",
+        receiptSettlement.provider === "FONEPAY" &&
+          receiptSettlement.grossPaisa === 113000 &&
+          receiptSettlement.feePaisa === 300 &&
+          receiptSettlement.netPaisa === 112700 &&
+          receiptSettlement.sourceBankAccountId === qrBankAccountId &&
+          receiptSettlement.bankAccountId === bankAccountId &&
+          receiptSettlement.voucher?.type === "JOURNAL" &&
+          /^JV-/.test(receiptSettlement.voucher.voucherNo),
+        JSON.stringify(receiptSettlement),
+      );
+      const receiptSettlementLines = await tx.voucherLine.findMany({
+        where: { voucherId: receiptSettlement.voucherId! },
+        include: { account: { select: { code: true } } },
+      });
+      const receiptSettlementDebit = receiptSettlementLines.reduce((s, l) => s + l.debitPaisa, 0);
+      const receiptSettlementCredit = receiptSettlementLines.reduce((s, l) => s + l.creditPaisa, 0);
+      check(
+        "receipt settlement voucher: Dr bank 112700, Dr Bank Charges 300, Cr QR 113000",
+        receiptSettlementDebit === 113000 &&
+          receiptSettlementCredit === 113000 &&
+          receiptSettlementLines.length === 3 &&
+          receiptSettlementLines.some(
+            (l) => l.accountId === bankLedgerId && l.debitPaisa === 112700,
+          ) &&
+          receiptSettlementLines.some(
+            (l) =>
+              l.account.code === CODES.BANK_CHARGES && l.debitPaisa === 300 && l.creditPaisa === 0,
+          ) &&
+          receiptSettlementLines.some(
+            (l) => l.accountId === qrLedgerId && l.creditPaisa === 113000,
+          ),
+        JSON.stringify(receiptSettlementLines),
+      );
+      check(
+        "receipt settlement audit row written",
+        (await tx.auditLog.count({
+          where: { action: "SETTLEMENT_RECORD", entityId: receiptSettlement.id },
+        })) === 1,
+      );
+      const linkedReceipt = await tx.dueReceipt.findUniqueOrThrow({
+        where: { id: dueCollection.receipt.id },
+      });
+      check("due receipt is linked to the settlement", linkedReceipt.settlementId === receiptSettlement.id);
+      const qrLedgerLines = await tx.voucherLine.findMany({
+        where: {
+          accountId: qrLedgerId,
+          voucherId: {
+            in: [
+              qrSale.voucherId,
+              settlement.voucherId!,
+              dueCollection.voucher.id,
+              receiptSettlement.voucherId!,
+            ],
+          },
+        },
+      });
+      check(
+        "QR settlement ledger nets to zero after both payouts",
+        qrLedgerLines.reduce((s, l) => s + l.debitPaisa - l.creditPaisa, 0) === 0 &&
+          qrLedgerLines.length === 4,
+      );
+      const bankSettlementLines = await tx.voucherLine.findMany({
+        where: {
+          accountId: bankLedgerId,
+          voucherId: { in: [settlement.voucherId!, receiptSettlement.voucherId!] },
+        },
+      });
+      check(
+        "actual bank receives both settlement nets (112500 + 112700)",
+        bankSettlementLines.reduce((s, l) => s + l.debitPaisa - l.creditPaisa, 0) === 225200 &&
+          (await tx.voucher.count()) === vouchersBeforeSettlement + 2,
+      );
+      check(
+        "all test QR collections clear from pending after settlement",
+        !(await listPendingQrCollections(tx)).some(
+          (g) => g.sourceBankAccountId === qrBankAccountId,
         ),
       );
       check(
-        "settlement rejects fee >= gross",
-        await rejects(
-          () =>
-            recordSettlement(tx, {
-              provider: "KHALTI",
-              grossPaisa: 1000,
-              feePaisa: 1000,
-              bankAccountId,
-              userId: admin.id,
-            }),
-          "less than",
-        ),
+        "same pending group cannot be settled twice",
+        await rejects(() => recordSettlement(tx, baseInput), "no pending"),
       );
 
       // ------------------------------------------------------------------
@@ -666,7 +920,7 @@ async function main() {
       const skinRow = categoryRows?.find((r) => r[0] === "Verify Skin");
       check(
         "MIS sales by category has a row per item category",
-        hairRow?.[1] === formatNPR(200000) && skinRow?.[1] === formatNPR(200000),
+        hairRow?.[1] === formatNPR(400000) && skinRow?.[1] === formatNPR(200000),
         JSON.stringify(categoryRows),
       );
       const aging = await buildAging(tx, period);

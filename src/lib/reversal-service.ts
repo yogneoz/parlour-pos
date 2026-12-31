@@ -29,6 +29,7 @@ export function isReversibleVoucher(voucher: {
   tillSession?: unknown;
   openingTillSession?: unknown;
   handoverTillSession?: unknown;
+  paymentSettlement?: unknown;
 }): boolean {
   return (
     voucher.status === "POSTED" &&
@@ -37,7 +38,8 @@ export function isReversibleVoucher(voucher: {
     voucher.type !== "CLOSING" &&
     !voucher.tillSession &&
     !voucher.openingTillSession &&
-    !voucher.handoverTillSession
+    !voucher.handoverTillSession &&
+    !voucher.paymentSettlement
   );
 }
 
@@ -68,6 +70,7 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
       stocktake: { include: { lines: true } },
       walletTransaction: true,
       enrollment: { select: { invoiceNo: true } },
+      paymentSettlement: { select: { settlementNo: true } },
     },
   });
   if (!original) throw new Error("Voucher not found.");
@@ -84,6 +87,11 @@ export async function reversePostedVoucher(tx: Tx, input: ReversePostedVoucherIn
   if (original.enrollment) {
     throw new Error(
       "Academy admission invoices cannot be reversed directly. Use a fee waiver, refund or advance adjustment instead.",
+    );
+  }
+  if (original.paymentSettlement) {
+    throw new Error(
+      "QR settlement vouchers cannot be reversed directly. Post a journal correction instead.",
     );
   }
   // Fail before any stock or wallet side effects when the year is locked.

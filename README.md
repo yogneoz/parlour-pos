@@ -136,8 +136,10 @@ tills, vouchers and audit history.
   - Item price history: sale price and purchase cost changes are saved and shown on the item
     edit page
   - QR / wallet fees and settlements: bank payments can carry a provider, transaction id and
-    fee (bank debited net, fee to Bank Charges); `/settlements` records provider payouts as
-    memo entries and fills the form from a day group
+    fee (bank debited net, fee to Bank Charges); `/settlements` shows pending QR collections
+    from sales and due receipts paid into QR settlement accounts, and each recorded payout
+    posts a JOURNAL voucher that moves the money to an actual bank account and records any
+    new provider fee
   - Monthly VAT returns: `/vat-returns` (admin) shows live BS-month figures, saves a draft
     snapshot, locks a filed return with its IRD acknowledgement number, and carries credit
     forward from the previous BS month only with a warning when that month is missing or draft
