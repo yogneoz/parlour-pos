@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { isHttpsRequest } from "@/lib/auth/secure-request";
 import { prisma } from "@/lib/db";
 import {
   PASSKEY_COOKIE,
@@ -17,9 +18,10 @@ export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
 
+  const secure = isHttpsRequest(request);
   const fail = (error: string, status = 400) => {
     const res = NextResponse.json({ error }, { status });
-    res.cookies.set(PASSKEY_COOKIE, "", passkeyCookieOptions(0));
+    res.cookies.set(PASSKEY_COOKIE, "", passkeyCookieOptions(0, secure));
     return res;
   };
 
@@ -77,7 +79,7 @@ export async function POST(request: Request) {
     });
 
     const res = NextResponse.json({ ok: true, label });
-    res.cookies.set(PASSKEY_COOKIE, "", passkeyCookieOptions(0));
+    res.cookies.set(PASSKEY_COOKIE, "", passkeyCookieOptions(0, secure));
     return res;
   } catch (err) {
     return fail(err instanceof Error ? err.message : "Passkey setup failed.");

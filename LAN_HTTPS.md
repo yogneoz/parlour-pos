@@ -12,6 +12,13 @@ Phone / tablet  --https://parlour.local:3443-->  https-proxy.mjs  --http://127.0
 The proxy and the app run on the same shop PC. Only the proxy port (default 3443) needs to
 be open in Windows Firewall. The app itself stays local and offline.
 
+**Use local-only mode when you do not need LAN HTTP access.** `npm run dev:local` and
+`npm run start:local` bind the app to `127.0.0.1` only. The default `npm run dev` and
+`npm run start` bind to all interfaces for LAN use. The app sets the cookie `Secure` flag
+automatically when `X-Forwarded-Proto: https` is present (the HTTPS proxy sends it) or the
+request URL is HTTPS; plain HTTP on localhost or LAN keeps cookies non-secure so sign-in
+still works.
+
 **Passkeys need a shop name, not an IP address.** Browsers reject an IP address as a
 passkey site. PIN and password work on the IP address. To use passkeys, give the shop PC a
 network name (for example `parlour.local`) and open the app at
@@ -24,6 +31,7 @@ In Git Bash on the shop PC:
 ```bash
 npm run build
 npm run start        # serves http://127.0.0.1:3000 (also on the LAN, but use the proxy)
+# or: npm run start:local   (127.0.0.1 only, no LAN access)
 ```
 
 Keep this window open.

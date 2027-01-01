@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/current-user";
+import { refreshOwnSessionCookie } from "@/lib/auth/session-server";
 import { prisma } from "@/lib/db";
 import { friendlyError } from "@/lib/errors";
 import { requiredField, textField, type ActionState } from "@/lib/forms";
@@ -27,6 +28,7 @@ export async function changeOwnPinAction(
         confirmPin: textField(formData, "confirmPin"),
       }),
     );
+    await refreshOwnSessionCookie(user.id);
   } catch (err) {
     return { error: friendlyError(err, "Could not change your PIN.") };
   }

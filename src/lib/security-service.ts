@@ -251,7 +251,13 @@ export async function setUserActive(
   if (target.active === input.active) {
     throw new Error(`This user is already ${input.active ? "active" : "disabled"}.`);
   }
-  await tx.user.update({ where: { id: target.id }, data: { active: input.active } });
+  await tx.user.update({
+    where: { id: target.id },
+    data: {
+      active: input.active,
+      ...(input.active ? {} : { sessionVersion: { increment: 1 } }),
+    },
+  });
   await audit(tx, {
     userId: input.actorId,
     action: input.active ? "USER_ENABLE" : "USER_DISABLE",
@@ -289,7 +295,10 @@ export async function changeOwnPin(
     throw new Error("New PIN must be different from the current PIN.");
   }
 
-  await tx.user.update({ where: { id: user.id }, data: { pinHash: await hashPin(newPin) } });
+  await tx.user.update({
+    where: { id: user.id },
+    data: { pinHash: await hashPin(newPin), sessionVersion: { increment: 1 } },
+  });
   await audit(tx, {
     userId: user.id,
     action: "USER_PIN_CHANGE",
@@ -331,7 +340,10 @@ export async function setOwnPassword(
 
   await tx.user.update({
     where: { id: user.id },
-    data: { passwordHash: await hashPassword(input.newPassword) },
+    data: {
+      passwordHash: await hashPassword(input.newPassword),
+      sessionVersion: { increment: 1 },
+    },
   });
   await audit(tx, {
     userId: user.id,
@@ -361,7 +373,10 @@ export async function resetUserPin(
     throw new Error("New PIN and Confirm PIN do not match.");
   }
 
-  await tx.user.update({ where: { id: target.id }, data: { pinHash: await hashPin(pin) } });
+  await tx.user.update({
+    where: { id: target.id },
+    data: { pinHash: await hashPin(pin), sessionVersion: { increment: 1 } },
+  });
   await audit(tx, {
     userId: input.actorId,
     action: "USER_PIN_RESET",

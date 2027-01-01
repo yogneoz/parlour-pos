@@ -4,7 +4,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
-import { prisma } from "@/lib/db";
+import { configureSqliteConnection, prisma } from "@/lib/db";
+import { runUnderMaintenance } from "@/lib/maintenance";
 import { adToBs, nepalToday } from "@/lib/dates";
 
 export const BACKUP_DIR = path.join(process.cwd(), "backups");
@@ -374,18 +375,30 @@ export async function createDailyBackup(
   }
 }
 
+const globalForBackup = globalThis as unknown as {
+  dailyBackupPromise?: Promise<void> | null;
+};
+
 /** Run one daily backup when today's daily backup has not run yet. Never throws. */
 export async function ensureDailyBackup(userId?: string | null): Promise<void> {
-  try {
-    const config = await getBackupConfig();
-    if (!config.dailyEnabled) return;
-    const todayBs = adToBs(nepalToday());
-    if (config.lastDailyDateBs === todayBs && config.lastDailyStatus === "OK") return;
-    // A failed run earlier today is retried on the next page load.
-    await createDailyBackup(userId);
-  } catch {
-    // Failure is saved in BackupConfig and shown on the dashboard and settings.
-  }
+  // Concurrent page loads share one run so two daily backups are not written together.
+  if (globalForBackup.dailyBackupPromise) return globalForBackup.dailyBackupPromise;
+  const run = (async () => {
+    try {
+      const config = await getBackupConfig();
+      if (!config.dailyEnabled) return;
+      const todayBs = adToBs(nepalToday());
+      if (config.lastDailyDateBs === todayBs && config.lastDailyStatus === "OK") return;
+      // A failed run earlier today is retried on the next page load.
+      await createDailyBackup(userId);
+    } catch {
+      // Failure is saved in BackupConfig and shown on the dashboard and settings.
+    } finally {
+      globalForBackup.dailyBackupPromise = null;
+    }
+  })();
+  globalForBackup.dailyBackupPromise = run;
+  return run;
 }
 
 /** Warning lines for the dashboard and settings. Empty when everything is healthy. */
@@ -589,6 +602,12 @@ export function saveUploadedBackup(data: Uint8Array): string {
 export async function restoreBackup(
   filePath: string,
 ): Promise<{ restoredFrom: string; safetyBackup: string }> {
+  return runUnderMaintenance(() => restoreBackupExclusive(filePath));
+}
+
+async function restoreBackupExclusive(
+  filePath: string,
+): Promise<{ restoredFrom: string; safetyBackup: string }> {
   const check = await validateBackup(filePath);
   if (!check.ok) throw new Error(check.error);
 
@@ -610,9 +629,7 @@ export async function restoreBackup(
   try {
     await removeSidecars(sidecars);
     fs.copyFileSync(filePath, dbFile);
-    await prisma.$queryRawUnsafe("PRAGMA journal_mode = WAL;");
-    await prisma.$queryRawUnsafe("PRAGMA busy_timeout = 5000;");
-    await prisma.$queryRawUnsafe("PRAGMA synchronous = NORMAL;");
+    await configureSqliteConnection(prisma);
     const admin = await prisma.user.findFirst({
       where: { role: "ADMIN", active: true },
       select: { id: true },
@@ -631,8 +648,7 @@ export async function restoreBackup(
       await prisma.$disconnect();
       await removeSidecars(sidecars);
       fs.copyFileSync(safetyPath, dbFile);
-      await prisma.$queryRawUnsafe("PRAGMA journal_mode = WAL;");
-      await prisma.$queryRawUnsafe("PRAGMA busy_timeout = 5000;");
+      await configureSqliteConnection(prisma);
     } catch {
       // Keep the original restore error; the safety copy path is returned in the message below.
     }

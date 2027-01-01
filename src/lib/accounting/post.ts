@@ -38,17 +38,20 @@ export async function nextVoucherNo(tx: Tx, type: string, fiscalYear: string): P
   const prefix = VOUCHER_PREFIX[type] ?? "VCH";
   const year = fiscalYear.slice(0, 4);
   const head = `${prefix}-${year}-`;
-  const existing = await tx.voucher.findMany({
-    where: { type, bsFiscalYear: fiscalYear },
-    select: { voucherNo: true },
-  });
-  let max = 0;
-  for (const v of existing) {
-    if (!v.voucherNo.startsWith(head)) continue;
-    const n = Number(v.voucherNo.slice(head.length));
-    if (Number.isInteger(n) && n > max) max = n;
-  }
-  return `${head}${String(max + 1).padStart(4, "0")}`;
+  const start = head.length + 1; // SQLite substr is 1-indexed
+  const rows = await tx.$queryRaw<Array<{ maxNo: number | bigint | null }>>`
+    SELECT MAX(CAST(substr("voucherNo", ${start}) AS INTEGER)) AS maxNo
+    FROM "Voucher"
+    WHERE "type" = ${type}
+      AND "bsFiscalYear" = ${fiscalYear}
+      AND "voucherNo" LIKE ${`${head}%`}
+      AND length(substr("voucherNo", ${start})) > 0
+      AND substr("voucherNo", ${start}) NOT GLOB '*[^0-9]*'
+  `;
+  const rawMax = rows[0]?.maxNo ?? 0;
+  const max = Number(rawMax);
+  const next = Number.isSafeInteger(max) && max >= 0 ? max + 1 : 1;
+  return `${head}${String(next).padStart(4, "0")}`;
 }
 
 /**

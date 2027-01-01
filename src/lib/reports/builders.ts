@@ -2711,12 +2711,56 @@ async function buildReportBody(
   }
 }
 
+export const REPORT_MAX_ROWS = 10_000;
+export const REPORT_TOO_MANY_MESSAGE =
+  "This report has more than 10,000 rows. Narrow the date range or filters and try again.";
+
+/** Throw a clear error when a report result would use too much memory. */
+export function assertReportRowLimit<T>(rows: T[]): T[] {
+  if (rows.length > REPORT_MAX_ROWS) throw new Error(REPORT_TOO_MANY_MESSAGE);
+  return rows;
+}
+
+/** Cap every unbounded findMany in report builders and fail clearly past the limit. */
+function boundedReportDb(db: Tx): Tx {
+  const wrapModel = (model: object) =>
+    new Proxy(model, {
+      get(target, prop) {
+        const member = Reflect.get(target, prop, target);
+        if (prop === "findMany" && typeof member === "function") {
+          return async (args: { take?: number; [key: string]: unknown } = {}) => {
+            const requestedTake = typeof args.take === "number" ? args.take : null;
+            const take =
+              requestedTake !== null && requestedTake <= REPORT_MAX_ROWS
+                ? requestedTake
+                : REPORT_MAX_ROWS + 1;
+            const rows = (await member.call(target, { ...args, take })) as unknown[];
+            if (rows.length > REPORT_MAX_ROWS) throw new Error(REPORT_TOO_MANY_MESSAGE);
+            return rows;
+          };
+        }
+        return typeof member === "function" ? member.bind(target) : member;
+      },
+    });
+
+  return new Proxy(db, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target);
+      if (typeof value === "function") return value.bind(target);
+      if (value && typeof value === "object" && typeof (value as { findMany?: unknown }).findMany === "function") {
+        return wrapModel(value);
+      }
+      return value;
+    },
+  }) as Tx;
+}
+
 export async function buildReport(
   db: Tx,
   slug: string,
   period: ReportPeriod,
   opts: { accountId?: string | null } = {},
 ): Promise<ReportDocument> {
-  const doc = await buildReportBody(db, slug, period, opts);
+  const doc = await buildReportBody(boundedReportDb(db), slug, period, opts);
   return { ...doc, company: await loadReportCompany(db) };
 }

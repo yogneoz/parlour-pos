@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { isHttpsRequest } from "@/lib/auth/secure-request";
+import { getLoginBlock } from "@/lib/auth/throttle";
 import {
   PASSKEY_CHALLENGE_TTL_MS,
   PASSKEY_COOKIE,
@@ -41,6 +43,16 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+
+  const block = await getLoginBlock(prisma, user.id);
+  if (block.blocked) {
+    const unit = block.minutesLeft === 1 ? "minute" : "minutes";
+    return NextResponse.json(
+      { error: `Too many wrong sign-in attempts. Try again in ${block.minutesLeft} ${unit}.` },
+      { status: 429 },
+    );
+  }
+
   if (user.passkeys.length === 0) {
     return NextResponse.json(
       {
@@ -71,7 +83,7 @@ export async function POST(request: Request) {
       userId: user.id,
       exp: Date.now() + PASSKEY_CHALLENGE_TTL_MS,
     }),
-    passkeyCookieOptions(),
+    passkeyCookieOptions(undefined, isHttpsRequest(request)),
   );
   return res;
 }

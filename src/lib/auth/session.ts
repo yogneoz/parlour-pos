@@ -3,6 +3,7 @@
 
 export const SESSION_COOKIE = "parlour_session";
 export const SESSION_TTL_SECONDS = 12 * 60 * 60; // 12 hours
+export const SESSION_IDLE_SECONDS = 15 * 60; // 15 minutes without activity
 
 export type UserRole = "ADMIN" | "CASHIER";
 
@@ -11,8 +12,10 @@ export type SessionPayload = {
   username: string;
   name: string;
   role: UserRole;
+  sv?: number; // user.sessionVersion at sign-in
   iat: number;
   exp: number;
+  seen?: number; // last activity time in seconds
 };
 
 const encoder = new TextEncoder();
@@ -56,8 +59,14 @@ async function sign(data: string): Promise<Uint8Array> {
   return new Uint8Array(sig);
 }
 
+async function encodePayload(payload: SessionPayload): Promise<string> {
+  const body = toBase64Url(encoder.encode(JSON.stringify(payload)));
+  const sig = toBase64Url(await sign(body));
+  return `${body}.${sig}`;
+}
+
 export async function createSessionToken(
-  user: { id: string; username: string; name: string; role: string },
+  user: { id: string; username: string; name: string; role: string; sessionVersion?: number },
   now: number = Date.now(),
 ): Promise<string> {
   const iat = Math.floor(now / 1000);
@@ -66,12 +75,30 @@ export async function createSessionToken(
     username: user.username,
     name: user.name,
     role: user.role === "ADMIN" ? "ADMIN" : "CASHIER",
+    sv: user.sessionVersion ?? 0,
     iat,
     exp: iat + SESSION_TTL_SECONDS,
+    seen: iat,
   };
-  const body = toBase64Url(encoder.encode(JSON.stringify(payload)));
-  const sig = toBase64Url(await sign(body));
-  return `${body}.${sig}`;
+  return encodePayload(payload);
+}
+
+/** New token with the same absolute expiry and sign-in version, refreshing the idle time. */
+export async function refreshSessionToken(
+  payload: SessionPayload,
+  now: number = Date.now(),
+): Promise<string> {
+  const seen = Math.floor(now / 1000);
+  return encodePayload({
+    sub: payload.sub,
+    username: payload.username,
+    name: payload.name,
+    role: payload.role,
+    sv: payload.sv ?? 0,
+    iat: payload.iat,
+    exp: payload.exp,
+    seen,
+  });
 }
 
 export async function verifySessionToken(
@@ -92,10 +119,23 @@ export async function verifySessionToken(
     );
     if (!ok) return null;
     const payload = JSON.parse(decoder.decode(fromBase64Url(body))) as SessionPayload;
-    if (!payload?.sub || !payload?.exp) return null;
+    if (!payload?.sub || !payload?.exp || !payload?.iat) return null;
     if (payload.exp * 1000 <= now) return null;
+    // Older tokens without `seen` treat the sign-in time as the last activity.
+    const seen = typeof payload.seen === "number" ? payload.seen : payload.iat;
+    if (now - seen * 1000 > SESSION_IDLE_SECONDS * 1000) return null;
     return payload;
   } catch {
     return null;
   }
+}
+
+export function sessionCookieOptions(maxAgeSeconds: number, secure: boolean) {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure,
+    path: "/",
+    maxAge: maxAgeSeconds,
+  };
 }

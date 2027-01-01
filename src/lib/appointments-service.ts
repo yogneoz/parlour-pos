@@ -14,6 +14,7 @@ export const APPOINTMENT_STATUS_LABELS: Record<string, string> = {
 };
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const APPOINTMENT_NOTES_MAX = 300;
 
 function timeToMinutes(time: string): number {
   const [h, m] = time.split(":").map(Number);
@@ -34,6 +35,10 @@ export type AppointmentInput = {
 
 export async function createAppointment(tx: Tx, input: AppointmentInput) {
   const startTime = input.startTime.trim();
+  const notes = input.notes?.trim() || null;
+  if (notes && notes.length > APPOINTMENT_NOTES_MAX) {
+    throw new Error(`Notes must be at most ${APPOINTMENT_NOTES_MAX} characters.`);
+  }
   if (!TIME_RE.test(startTime)) throw new Error("Enter the start time as HH:MM.");
   const durationMinutes = input.durationMinutes ?? 30;
   if (!Number.isInteger(durationMinutes) || durationMinutes < 5 || durationMinutes > 720) {
@@ -101,7 +106,7 @@ export async function createAppointment(tx: Tx, input: AppointmentInput) {
       startTime,
       durationMinutes,
       status: "BOOKED",
-      notes: input.notes?.trim() || null,
+      notes,
       createdById: input.userId,
     },
     include: { staff: true, customer: true },

@@ -5,7 +5,9 @@ import {
   SESSION_COOKIE,
   SESSION_TTL_SECONDS,
   createSessionToken,
+  sessionCookieOptions,
 } from "@/lib/auth/session";
+import { isHttpsRequest } from "@/lib/auth/secure-request";
 import { getLoginBlock } from "@/lib/auth/throttle";
 import {
   PASSKEY_COOKIE,
@@ -24,9 +26,10 @@ function safeNext(raw: unknown): string {
 
 // Step 2 of passkey sign-in: verify the signed challenge, then set the session cookie.
 export async function POST(request: Request) {
+  const secure = isHttpsRequest(request);
   const fail = (error: string, status = 400) => {
     const res = NextResponse.json({ error }, { status });
-    res.cookies.set(PASSKEY_COOKIE, "", passkeyCookieOptions(0));
+    res.cookies.set(PASSKEY_COOKIE, "", passkeyCookieOptions(0, secure));
     return res;
   };
 
@@ -45,7 +48,14 @@ export async function POST(request: Request) {
 
   const user = await prisma.user.findUnique({
     where: { id: pending.userId },
-    select: { id: true, username: true, name: true, role: true, active: true },
+    select: {
+      id: true,
+      username: true,
+      name: true,
+      role: true,
+      active: true,
+      sessionVersion: true,
+    },
   });
   if (!user || !user.active) return fail("This user is disabled.", 403);
 
@@ -109,14 +119,8 @@ export async function POST(request: Request) {
 
     const token = await createSessionToken(user);
     const res = NextResponse.json({ ok: true, next: safeNext(body.next) });
-    res.cookies.set(SESSION_COOKIE, token, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: false,
-      path: "/",
-      maxAge: SESSION_TTL_SECONDS,
-    });
-    res.cookies.set(PASSKEY_COOKIE, "", passkeyCookieOptions(0));
+    res.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(SESSION_TTL_SECONDS, secure));
+    res.cookies.set(PASSKEY_COOKIE, "", passkeyCookieOptions(0, secure));
     return res;
   } catch (err) {
     const message = err instanceof Error ? err.message : "Passkey sign-in failed.";
