@@ -19,11 +19,14 @@ export const PASSKEY_COOKIE = "parlour_passkey";
 export const PASSKEY_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 
 /** Cookie options for the passkey challenge cookie. Defaults to the challenge lifetime; 0 clears it. */
-export function passkeyCookieOptions(maxAgeSeconds: number = PASSKEY_CHALLENGE_TTL_MS / 1000) {
+export function passkeyCookieOptions(
+  maxAgeSeconds: number = PASSKEY_CHALLENGE_TTL_MS / 1000,
+  secure: boolean = false,
+) {
   return {
     httpOnly: true,
     sameSite: "lax" as const,
-    secure: false, // LAN HTTP only; the HTTPS proxy serves this same app.
+    secure, // HTTPS behind the local proxy, plain HTTP on localhost / LAN.
     path: "/",
     maxAge: maxAgeSeconds,
   };

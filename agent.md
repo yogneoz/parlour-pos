@@ -862,6 +862,21 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   Extended `scripts/verify-company-setup.ts` to check all 17 reports, party statements and both
   export formats. `public/sw.js` cache is v25; docs updated.
 
+- [x] **Audit hardening follow-ups (D1–D9)** (done)
+  Restore now takes an exclusive maintenance lock, blocks new requests and Prisma work with
+  503, drains in-flight database operations, and runs inside a bypass so backup swap is safe.
+  Session tokens have a 15-minute idle window with sliding cookie refresh and a `sessionVersion`
+  claim bumped on own PIN/password change, admin PIN reset and user disable; own security
+  actions refresh the current cookie. Auth and passkey cookies set `Secure` only behind HTTPS
+  (`X-Forwarded-Proto`), with localhost-only `dev:local` / `start:local` scripts documented in
+  `LAN_HTTPS.md`. Bank type/deactivation guards protect QR settlement history and pending
+  collections, passkey login options now respect the login throttle, return/appointment note
+  limits are enforced in services and actions, and `src/app/error.tsx` gives a retry screen.
+  Daily backup runs are single-flight. Added AuditLog/Voucher indexes and a faster raw-SQL
+  `nextVoucherNo` (5-digit suffixes supported), capped report builder `findMany` queries at
+  10,000 rows with a clear error, and added `scripts/verify-hardening.ts` to `npm run check`.
+  Migration `20261231150000_session_and_query_indexes`; `public/sw.js` cache v38; docs updated.
+
 ## 15. Change Log
 
 - Phase 1: created project, Prisma schema (User, CompanyProfile, Account, Voucher, VoucherLine,
@@ -1169,3 +1184,15 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   vouchers cannot be reversed directly. Extended `scripts/verify-features.ts` (95 checks) for
   pending sale + due receipt groups, settlement voucher lines/fees/balance, links, QR ledger
   zeroing, bank net and rejection cases. Bumped `public/sw.js` cache to v26; docs updated.
+- Audit hardening follow-ups (D1–D9): restore takes an exclusive maintenance lock, returns 503
+  for blocked requests/API routes, drains active Prisma operations and runs the swap inside a
+  maintenance bypass. Sessions add a 15-minute idle limit with sliding cookie refresh and a
+  `sessionVersion` claim revoked on PIN/password change, PIN reset and disable; own security
+  actions refresh the current cookie. Auth and passkey cookies set `Secure` only behind HTTPS,
+  and localhost-only `dev:local`/`start:local` scripts are documented. QR bank type and
+  deactivation guards, passkey options login throttle, return/appointment note limits and a
+  root error screen were added. Daily backups are single-flight. Migration
+  `20261231150000_session_and_query_indexes` adds AuditLog/Voucher indexes and User.sessionVersion;
+  `nextVoucherNo` uses raw SQL with 5-digit support and report queries are capped at 10,000 rows
+  with a clear error. Added `scripts/verify-hardening.ts` (44 checks) to `npm run check`.
+  Bumped `public/sw.js` cache to v38; docs updated.

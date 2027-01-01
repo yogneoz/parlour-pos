@@ -1,10 +1,9 @@
 "use server";
 
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { verifyPassword, verifyPin } from "@/lib/auth/password";
-import { SESSION_COOKIE, SESSION_TTL_SECONDS, createSessionToken } from "@/lib/auth/session";
+import { setSessionCookieForUser } from "@/lib/auth/session-server";
 import { getLoginBlock } from "@/lib/auth/throttle";
 
 export type LoginState = { error?: string };
@@ -14,16 +13,9 @@ async function setSessionAndAudit(user: {
   username: string;
   name: string;
   role: string;
+  sessionVersion: number;
 }, details: string) {
-  const token = await createSessionToken(user);
-  const store = await cookies();
-  store.set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: false, // LAN HTTP only. No internet exposure.
-    path: "/",
-    maxAge: SESSION_TTL_SECONDS,
-  });
+  await setSessionCookieForUser(user);
   await prisma.auditLog.create({
     data: { userId: user.id, action: "LOGIN", entity: "User", entityId: user.id, details },
   });

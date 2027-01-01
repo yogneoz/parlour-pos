@@ -16,6 +16,17 @@ import { consumeBatchExact, consumeBatchesFifo, restoreSaleBatches } from "@/lib
 
 export const SALES_RETURN_CONDITIONS = ["RESTOCK", "HOLD", "WRITE_OFF"] as const;
 export type SalesReturnCondition = (typeof SALES_RETURN_CONDITIONS)[number];
+export const RETURN_NOTE_MAX = 300;
+export const CLAIM_REASON_MAX = 200;
+
+function optionalReturnText(value: string | null | undefined, label: string, maxLength: number) {
+  const text = (value ?? "").trim();
+  if (!text) return null;
+  if (text.length > maxLength) {
+    throw new Error(`${label} must be at most ${maxLength} characters.`);
+  }
+  return text;
+}
 
 // ---------------------------------------------------------------------------
 // Sales return
@@ -36,6 +47,7 @@ export type SalesReturnInput = {
 export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
   const { saleId, refundMode, bankAccountId = null, userId } = input;
   const condition: SalesReturnCondition = input.condition ?? "RESTOCK";
+  const note = optionalReturnText(input.note, "Return note", RETURN_NOTE_MAX);
   const dual = dualDate(input.adDate ?? nepalToday());
 
   if (!(SALES_RETURN_CONDITIONS as readonly string[]).includes(condition)) {
@@ -385,7 +397,7 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
       refundMode,
       bankAccountId: bank?.id ?? null,
       voucherId: voucher.id,
-      note: input.note?.trim() || null,
+      note,
       createdById: userId,
       lines: {
         create: drafts.map((d) => ({
@@ -503,7 +515,8 @@ export type PurchaseReturnInput = {
 
 export async function createPurchaseReturn(tx: Tx, input: PurchaseReturnInput) {
   const { purchaseId, userId } = input;
-  const claimReason = input.claimReason?.trim() || null;
+  const note = optionalReturnText(input.note, "Return note", RETURN_NOTE_MAX);
+  const claimReason = optionalReturnText(input.claimReason, "Claim reason", CLAIM_REASON_MAX);
   const dual = dualDate(input.adDate ?? nepalToday());
 
   if (!Array.isArray(input.lines) || input.lines.length === 0) {
@@ -695,7 +708,7 @@ export async function createPurchaseReturn(tx: Tx, input: PurchaseReturnInput) {
       vatPaisa: vatDelta,
       totalPaisa,
       voucherId: voucher.id,
-      note: input.note?.trim() || null,
+      note,
       claimReason,
       createdById: userId,
       lines: {

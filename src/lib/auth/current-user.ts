@@ -22,9 +22,18 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
 
   const user = await prisma.user.findUnique({
     where: { id: payload.sub },
-    select: { id: true, username: true, name: true, role: true, active: true },
+    select: {
+      id: true,
+      username: true,
+      name: true,
+      role: true,
+      active: true,
+      sessionVersion: true,
+    },
   });
   if (!user || !user.active) return null;
+  // PIN/password changes and disabling a user increase sessionVersion and revoke old sessions.
+  if ((payload.sv ?? 0) !== user.sessionVersion) return null;
 
   return {
     id: user.id,

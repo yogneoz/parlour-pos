@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth/current-user";
+import { refreshOwnSessionCookie } from "@/lib/auth/session-server";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/accounting/post";
 import { friendlyError } from "@/lib/errors";
@@ -23,6 +24,7 @@ export async function changeMyPinAction(
         confirmPin: textField(formData, "confirmPin"),
       }),
     );
+    await refreshOwnSessionCookie(user.id);
   } catch (err) {
     return { error: friendlyError(err, "Could not change your PIN.") };
   }
@@ -45,6 +47,7 @@ export async function setMyPasswordAction(
         confirmPassword: String(formData.get("confirmPassword") ?? ""),
       }),
     );
+    await refreshOwnSessionCookie(user.id);
   } catch (err) {
     return { error: friendlyError(err, "Could not save your password.") };
   }

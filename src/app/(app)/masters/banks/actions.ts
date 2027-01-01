@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { audit } from "@/lib/accounting/post";
+import { assertBankAccountChangeAllowed } from "@/lib/bank-account-guards";
 import { CODES } from "@/lib/coa";
 import { isBankType } from "@/lib/banks";
 import { friendlyError } from "@/lib/errors";
@@ -38,6 +39,13 @@ export async function saveBankAction(
       if (id) {
         const existing = await tx.bankAccount.findUnique({ where: { id } });
         if (!existing) throw new Error("Bank account not found.");
+        await assertBankAccountChangeAllowed(tx, {
+          id,
+          existingType: existing.type,
+          nextType: type,
+          existingActive: existing.active,
+          nextActive: active,
+        });
         await tx.bankAccount.update({
           where: { id },
           data: { name, bankName, accountNumber, branch, type, active, notes },

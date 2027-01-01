@@ -1,10 +1,11 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth/current-user";
-import { SESSION_COOKIE } from "@/lib/auth/session";
+import { SESSION_COOKIE, sessionCookieOptions } from "@/lib/auth/session";
+import { isHttpsHeaders } from "@/lib/auth/secure-request";
 
 export async function logoutAction(): Promise<void> {
   const user = await getCurrentUser();
@@ -14,6 +15,6 @@ export async function logoutAction(): Promise<void> {
     });
   }
   const store = await cookies();
-  store.delete(SESSION_COOKIE);
+  store.set(SESSION_COOKIE, "", sessionCookieOptions(0, isHttpsHeaders(await headers())));
   redirect("/login");
 }

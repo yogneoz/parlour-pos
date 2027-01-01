@@ -476,6 +476,8 @@ async function main() {
     check("restored database is usable and still has the seed data", (await prisma.account.count()) >= 28 && (await prisma.user.count()) >= 2);
     check("restore writes an audit entry", (await prisma.auditLog.count({ where: { action: "BACKUP_RESTORE" } })) >= 1);
     check("WAL mode is back on after restore", (await prisma.$queryRawUnsafe<Array<{ journal_mode: string }>>("PRAGMA journal_mode;"))[0]?.journal_mode?.toLowerCase() === "wal");
+    const fkAfterRestore = await prisma.$queryRawUnsafe<Array<{ foreign_keys: number | bigint }>>("PRAGMA foreign_keys;");
+    check("foreign keys are on after restore", Number(fkAfterRestore[0]?.foreign_keys ?? 0) === 1);
   } finally {
     for (const name of createdNames) {
       const p = path.join(BACKUP_DIR, name);

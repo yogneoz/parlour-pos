@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { isHttpsRequest } from "@/lib/auth/secure-request";
 import { prisma } from "@/lib/db";
 import {
   PASSKEY_CHALLENGE_TTL_MS,
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
       userId: user.id,
       exp: Date.now() + PASSKEY_CHALLENGE_TTL_MS,
     }),
-    passkeyCookieOptions(),
+    passkeyCookieOptions(undefined, isHttpsRequest(request)),
   );
   return res;
 }

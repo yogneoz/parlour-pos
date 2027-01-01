@@ -23,6 +23,7 @@ model User {
   pinHash   String
   passwordHash String? // optional bcrypt password hash for password sign-in
   active    Boolean  @default(true)
+  sessionVersion Int @default(0) // increased on PIN/password change or disable to revoke sessions
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -92,6 +93,10 @@ model AuditLog {
   createdAt DateTime @default(now())
 
   user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId, action, createdAt])
+  @@index([createdAt])
+  @@index([action, entityId, createdAt])
 }
 
 // ---------------------------------------------------------------------------
@@ -185,6 +190,7 @@ model Voucher {
   @@index([adDate])
   @@index([bsFiscalYear])
   @@index([type])
+  @@index([type, bsFiscalYear, voucherNo])
 }
 
 model VoucherLine {
