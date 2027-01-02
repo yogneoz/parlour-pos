@@ -55,10 +55,10 @@ export default async function StaffStatementPage({ params }: { params: Promise<{
   const payLabel = STAFF_PAY_TYPE_LABELS[staff.payType as StaffPayType] ?? staff.payType;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="mx-auto w-full max-w-7xl space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold tracking-tight">Staff Statement — {staff.name}</h1>
+          <h1 className="text-xl font-bold tracking-tight">Staff Statement — {staff.name}</h1>
           <p className="text-sm text-muted-foreground">
             {staff.staffCode ?? "—"} · {payLabel} · commission {(staff.commissionRateBp / 100).toFixed(2)}%
             {staff.payType !== "COMMISSION" ? ` · salary ${formatNPR(staff.monthlySalaryPaisa)}` : ""}
@@ -116,19 +116,19 @@ export default async function StaffStatementPage({ params }: { params: Promise<{
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="px-4 py-2 font-medium">Date (BS)</th>
-                    <th className="px-4 py-2 font-medium">Voucher</th>
-                    <th className="px-4 py-2 font-medium">Account</th>
-                    <th className="px-4 py-2 font-medium">Description</th>
-                    <th className="px-4 py-2 text-right font-medium">Debit</th>
-                    <th className="px-4 py-2 text-right font-medium">Credit</th>
+                    <th className="px-3 py-1.5 font-medium">Date (BS)</th>
+                    <th className="px-3 py-1.5 font-medium">Voucher</th>
+                    <th className="px-3 py-1.5 font-medium">Account</th>
+                    <th className="px-3 py-1.5 font-medium">Description</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Debit</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Credit</th>
                   </tr>
                 </thead>
                 <tbody>
                   {lines.map((l) => (
                     <tr key={l.id} className="border-t last:border-b-0">
-                      <td className="px-4 py-2 text-xs">{formatBsReadable(l.voucher.bsDate)}</td>
-                      <td className="px-4 py-2 text-xs">
+                      <td className="px-3 py-1.5 text-xs">{formatBsReadable(l.voucher.bsDate)}</td>
+                      <td className="px-3 py-1.5 text-xs">
                         <Link href={`/reversals/${l.voucher.id}`} className="font-mono underline-offset-2 hover:underline">
                           {l.voucher.voucherNo}
                         </Link>
@@ -139,16 +139,16 @@ export default async function StaffStatementPage({ params }: { params: Promise<{
                           <span className="ml-1 text-[11px] text-muted-foreground">(reversal)</span>
                         )}
                       </td>
-                      <td className="px-4 py-2 text-xs">
+                      <td className="px-3 py-1.5 text-xs">
                         <span className="font-mono">{l.account.code}</span> {l.account.name}
                       </td>
-                      <td className="px-4 py-2 text-xs text-muted-foreground">
+                      <td className="px-3 py-1.5 text-xs text-muted-foreground">
                         {l.narration || l.voucher.narration || "—"}
                       </td>
-                      <td className="px-4 py-2 text-right font-mono text-xs">
+                      <td className="px-3 py-1.5 text-right font-mono text-xs">
                         {l.debitPaisa > 0 ? formatNPR(l.debitPaisa) : "—"}
                       </td>
-                      <td className="px-4 py-2 text-right font-mono text-xs">
+                      <td className="px-3 py-1.5 text-right font-mono text-xs">
                         {l.creditPaisa > 0 ? formatNPR(l.creditPaisa) : "—"}
                       </td>
                     </tr>

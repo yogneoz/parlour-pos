@@ -62,7 +62,7 @@ export function Pagination({
   return (
     <div
       className={cn(
-        "flex flex-col gap-2 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between",
+        "flex flex-col gap-2 border-t px-3 py-2 sm:flex-row sm:items-center sm:justify-between",
         className,
       )}
     >

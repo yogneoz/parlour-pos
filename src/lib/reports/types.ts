@@ -3,7 +3,7 @@
 
 export type ColumnAlign = "left" | "right";
 
-export type ReportColumn = { label: string; align?: ColumnAlign };
+export type ReportColumn = { label: string; align?: ColumnAlign; nowrap?: boolean };
 
 export type ReportLineRow = {
   label: string;

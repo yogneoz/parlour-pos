@@ -319,7 +319,7 @@ export function PurchaseForm({
         )}
       </div>
 
-      <div className="rounded-xl border border-primary/20 bg-primary/5 p-3">
+      <div className="rounded-lg border border-primary/20 bg-primary/5 p-3">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-sm font-medium">Scan barcode or search item</p>

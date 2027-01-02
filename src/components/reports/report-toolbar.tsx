@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft, Download, FileDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { RefreshButton } from "@/components/refresh-button";
 import type { ReportPeriod } from "@/lib/reports/period";
 import { PeriodFilter, type FilterAccount } from "./period-filter";
 import { PrintButton } from "./print-button";
@@ -11,30 +12,37 @@ export function ReportToolbar({
   period,
   accounts,
   accountId,
+  defaultFiscalYear,
+  fiscalYears,
 }: {
   slug: string;
   period: ReportPeriod;
   accounts?: FilterAccount[];
   accountId?: string | null;
+  defaultFiscalYear: string;
+  fiscalYears: string[];
 }) {
   const exportHref = (format: "csv" | "pdf") => {
     const q = new URLSearchParams();
     q.set("format", format);
-    if (period.query.fy) q.set("fy", period.query.fy);
-    if (period.query.from) q.set("from", period.query.from);
-    if (period.query.to) q.set("to", period.query.to);
+    for (const [key, value] of Object.entries(period.query)) {
+      if (value) q.set(key, value);
+    }
     if (accountId) q.set("accountId", accountId);
     return `/api/reports/${slug}/export?${q.toString()}`;
   };
 
   return (
-    <div className="no-print space-y-3 rounded-xl border bg-card p-4 shadow-sm">
-      <PeriodFilter slug={slug} period={period} accounts={accounts} accountId={accountId} />
-      <p className="text-xs text-muted-foreground">
-        Pick a fiscal year or All time. For a custom period, choose &quot;Custom range&quot; and
-        both AD dates.
-      </p>
-      <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+    <div className="no-print space-y-2 rounded-lg border bg-card p-3 shadow-sm">
+      <PeriodFilter
+        slug={slug}
+        period={period}
+        accounts={accounts}
+        accountId={accountId}
+        defaultFiscalYear={defaultFiscalYear}
+        fiscalYears={fiscalYears}
+      />
+      <div className="flex flex-wrap items-center gap-2 border-t pt-2">
         <Button asChild size="sm" variant="outline">
           <a href={exportHref("csv")}>
             <Download className="h-4 w-4" /> CSV
@@ -46,7 +54,8 @@ export function ReportToolbar({
           </a>
         </Button>
         <PrintButton />
-        <span className="text-xs text-muted-foreground">
+        <RefreshButton size="sm" variant="outline" mode="submit" formId="report-period-form" />
+        <span className="text-[11px] text-muted-foreground">
           Exports use this period{accountId ? " and account" : ""}.
         </span>
         <Button asChild size="sm" variant="ghost" className="ml-auto">

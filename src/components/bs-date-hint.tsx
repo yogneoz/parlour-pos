@@ -38,7 +38,7 @@ export function BsDateHint({
   return (
     <span
       className={cn(
-        "block text-xs leading-relaxed",
+        "block text-[11px] leading-snug",
         hint.error ? "text-destructive" : "text-muted-foreground",
         className,
       )}
@@ -75,7 +75,7 @@ export function DateInputWithBs({
   const current = controlled ? String(value ?? "") : uncontrolled;
   const hint = <BsDateHint value={current} className={hintClassName} />;
   return (
-    <span className="flex w-full flex-col gap-1">
+    <span className="flex w-full flex-col gap-0.5">
       {hintPosition === "above" ? hint : null}
       <Input
         {...props}

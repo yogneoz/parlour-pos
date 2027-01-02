@@ -11,7 +11,8 @@ try {
   // .env may already be loaded.
 }
 
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { prisma, ensureWal } from "../src/lib/db";
 import {
@@ -43,12 +44,7 @@ import {
   REPORT_TOO_MANY_MESSAGE,
   assertReportRowLimit,
 } from "../src/lib/reports/builders";
-import {
-  BACKUP_DIR,
-  ensureDailyBackup,
-  getBackupConfig,
-  listBackups,
-} from "../src/lib/backup-service";
+import { ensureDailyBackup, getBackupConfig } from "../src/lib/backup-service";
 import { POST as passkeyLoginOptions } from "../src/app/api/auth/passkey/login/options/route";
 
 let passed = 0;
@@ -290,6 +286,45 @@ async function main() {
     "Voucher has type/fiscal-year/number index",
     voucherNames.has("Voucher_type_bsFiscalYear_voucherNo_idx"),
   );
+  const allIndexRows = await prisma.$queryRawUnsafe<Array<{ name: string }>>(
+    "SELECT name FROM sqlite_master WHERE type = 'index'",
+  );
+  const allIndexNames = new Set(allIndexRows.map((row) => row.name));
+  const expectedIndexes = [
+    "Voucher_adDate_createdAt_idx",
+    "Voucher_bsFiscalYear_adDate_idx",
+    "Sale_adDate_createdAt_idx",
+    "DueReceipt_adDate_createdAt_idx",
+    "Purchase_adDate_createdAt_idx",
+    "VendorPayment_adDate_createdAt_idx",
+    "SalesReturn_adDate_createdAt_idx",
+    "PurchaseReturn_adDate_createdAt_idx",
+    "WalletTransaction_adDate_createdAt_idx",
+    "StockAdjustment_adDate_createdAt_idx",
+    "Stocktake_adDate_createdAt_idx",
+    "PayrollRun_adDate_createdAt_idx",
+    "StaffAdvance_adDate_createdAt_idx",
+    "StaffAdvanceRepayment_adDate_createdAt_idx",
+    "StaffPayment_adDate_createdAt_idx",
+    "StudentFeeReceipt_adDate_createdAt_idx",
+    "FeeAdjustment_adDate_createdAt_idx",
+    "PaymentSettlement_adDate_idx",
+    "PaymentSettlement_bankAccountId_idx",
+    "SalePayment_bankAccountId_settlementId_idx",
+    "DueReceipt_bankAccountId_settlementId_idx",
+  ];
+  const missingIndexes = expectedIndexes.filter((name) => !allIndexNames.has(name));
+  check(
+    "new register and bank lookup indexes exist",
+    missingIndexes.length === 0,
+    missingIndexes.join(", "),
+  );
+  check(
+    "redundant single-column indexes are removed",
+    !allIndexNames.has("Voucher_type_idx") &&
+      !allIndexNames.has("BsDayRecord_bsFiscalYear_idx") &&
+      !allIndexNames.has("BsMonth_bsFiscalYear_idx"),
+  );
   let nextNo = "";
   try {
     await prisma.$transaction(async (tx) => {
@@ -517,7 +552,8 @@ async function main() {
   const auditIdsBefore = new Set(
     (await prisma.auditLog.findMany({ select: { id: true } })).map((a) => a.id),
   );
-  const backupsBefore = new Set(listBackups().map((b) => b.name));
+  // Keep the test backup away from the real ./backups folder.
+  const backupTestDir = mkdtempSync(path.join(tmpdir(), "parlour-hardening-backup-"));
   try {
     await prisma.backupConfig.upsert({
       where: { id: 1 },
@@ -538,18 +574,17 @@ async function main() {
       },
     });
     await Promise.all([
-      ensureDailyBackup(admin.id),
-      ensureDailyBackup(admin.id),
-      ensureDailyBackup(admin.id),
+      ensureDailyBackup(admin.id, { dir: backupTestDir }),
+      ensureDailyBackup(admin.id, { dir: backupTestDir }),
+      ensureDailyBackup(admin.id, { dir: backupTestDir }),
     ]);
-    const newNames = listBackups()
-      .map((b) => b.name)
-      .filter((name) => !backupsBefore.has(name));
-    const dailyNames = newNames.filter((name) => name.startsWith("daily-"));
+    const dailyNames = readdirSync(backupTestDir).filter(
+      (name) => name.startsWith("daily-") && name.endsWith(".db"),
+    );
     check(
       "concurrent ensureDailyBackup writes one daily file",
       dailyNames.length === 1,
-      newNames.join(", "),
+      dailyNames.join(", "),
     );
     const cfg = await getBackupConfig();
     check(
@@ -557,15 +592,7 @@ async function main() {
       cfg.lastDailyStatus === "OK" && cfg.lastDailyDateBs.length === 10,
     );
   } finally {
-    for (const b of listBackups()) {
-      if (!backupsBefore.has(b.name)) {
-        try {
-          rmSync(path.join(BACKUP_DIR, b.name), { force: true });
-        } catch {
-          // ignore cleanup failure
-        }
-      }
-    }
+    rmSync(backupTestDir, { recursive: true, force: true });
     const newAuditIds = (await prisma.auditLog.findMany({ select: { id: true } }))
       .map((a) => a.id)
       .filter((id) => !auditIdsBefore.has(id));
@@ -591,11 +618,7 @@ async function main() {
       await prisma.backupConfig.deleteMany({ where: { id: 1 } });
     }
   }
-  check(
-    "daily backup single-flight test cleaned up",
-    JSON.stringify(listBackups().map((b) => b.name).sort()) ===
-      JSON.stringify([...backupsBefore].sort()),
-  );
+  check("daily backup single-flight test cleaned up", !existsSync(backupTestDir));
 
   await prisma.$disconnect();
   console.log(`\n${passed} checks passed, ${failures.length} failed.`);

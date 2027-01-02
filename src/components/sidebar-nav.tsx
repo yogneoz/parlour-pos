@@ -74,7 +74,7 @@ const GROUPS: NavGroup[] = [
     links: [
       { href: "/pos", label: "POS Billing", icon: Receipt, section: "Counter" },
       { href: "/sales", label: "Sales & Receipts", icon: FileText, section: "Counter" },
-      { href: "/returns", label: "Returns", icon: RotateCcw, section: "Counter" },
+      { href: "/returns", label: "Sales Return", icon: RotateCcw, section: "Counter" },
       { href: "/dues", label: "Dues Collection", icon: HandCoins, section: "Counter" },
       { href: "/wallet", label: "Customer Wallet", icon: Wallet, section: "Customers" },
       { href: "/appointments", label: "Appointments", icon: CalendarClock, section: "Customers" },
@@ -87,6 +87,7 @@ const GROUPS: NavGroup[] = [
     icon: ShoppingBag,
     links: [
       { href: "/purchases", label: "Purchase Entry", icon: ShoppingBag, section: "Buying" },
+      { href: "/returns/purchases", label: "Purchase Return", icon: Undo2, section: "Buying" },
       { href: "/vendor-payments", label: "Vendor Payments", icon: Wallet, section: "Buying" },
       { href: "/statements/vendors", label: "Vendor Statement", icon: ScrollText, section: "Buying" },
       { href: "/inventory", label: "Stock & Inventory", icon: ClipboardList, section: "Stock" },

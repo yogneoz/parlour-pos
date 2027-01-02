@@ -200,10 +200,10 @@ export function VoucherEntryForm({
   ];
 
   return (
-    <form action={formAction} className="space-y-5">
+    <form action={formAction} className="space-y-3">
       <input type="hidden" name="lines" value={payload} />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Voucher type" hint={kindHint}>
           <Select
             name="kind"
@@ -217,7 +217,7 @@ export function VoucherEntryForm({
             ))}
           </Select>
         </Field>
-        <Field label="Voucher date (AD)" hint="Format YYYY-MM-DD">
+        <Field label="Voucher date (AD)">
           <Input
             name="date"
             value={date}
@@ -227,7 +227,17 @@ export function VoucherEntryForm({
           />
           <BsDateHint value={date} />
         </Field>
-        <Field label="Narration" className="sm:col-span-2" hint="Required. Explain why this entry is posted.">
+        <Field label="Party (optional)" className="sm:col-span-2" hint="Customer links to 1100 lines. Vendor links to 2000 lines.">
+          <SearchableSelect
+            name="party"
+            value={party}
+            onChange={setParty}
+            options={partyOptions}
+            placeholder="No party"
+            searchPlaceholder="Search customer or vendor..."
+          />
+        </Field>
+        <Field label="Narration" className="sm:col-span-2 lg:col-span-4">
           <Input
             name="narration"
             value={narration}
@@ -239,27 +249,13 @@ export function VoucherEntryForm({
         </Field>
       </div>
 
-      <Field
-        label="Party (optional)"
-        hint="Link a customer to Accounts Receivable (1100) lines, or a vendor to Accounts Payable (2000) lines."
-      >
-        <SearchableSelect
-          name="party"
-          value={party}
-          onChange={setParty}
-          options={partyOptions}
-          placeholder="No party"
-          searchPlaceholder="Search customer or vendor..."
-        />
-      </Field>
-
-      <div className="space-y-3">
+      <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-sm font-medium">Debit and credit lines</p>
-            <p className="text-xs text-muted-foreground">
-              Every line takes one account and either a debit or a credit. At least two lines are
-              needed and total debits must equal total credits.
+            <p className="text-xs font-semibold">Debit and credit lines</p>
+            <p className="text-[11px] leading-snug text-muted-foreground">
+              One account per line, with a debit or a credit. Total debits must equal total
+              credits.
             </p>
           </div>
           <Button type="button" variant="outline" size="sm" onClick={addLine}>
@@ -269,19 +265,19 @@ export function VoucherEntryForm({
         </div>
 
         {lines.map((l, index) => (
-          <Card key={l.key}>
-            <CardContent className="grid gap-3 p-3 sm:grid-cols-12 sm:items-end">
-              <Field label={`Line ${index + 1}: account`} className="sm:col-span-6">
+          <Card key={l.key} className="shadow-none">
+            <CardContent className="grid grid-cols-3 items-end gap-2 p-2.5 sm:grid-cols-12 sm:gap-3">
+              <Field label={`Line ${index + 1}: account`} className="col-span-3 sm:col-span-6">
                 <SearchableSelect
                   value={l.accountId}
                   onChange={(id) => updateLine(l.key, { accountId: id })}
                   options={accountOptions}
-                  placeholder="Choose ledger account — search code or name"
+                  placeholder="Choose account"
                   searchPlaceholder="Search account code or name..."
                   aria-label={`Account for line ${index + 1}`}
                 />
               </Field>
-              <Field label="Debit (Rs.)" className="sm:col-span-2">
+              <Field label="Debit (Rs.)" className="col-span-1 sm:col-span-2">
                 <Input
                   value={l.debit}
                   onChange={(e) => updateAmount(l.key, "debit", e.target.value)}
@@ -290,7 +286,7 @@ export function VoucherEntryForm({
                   aria-label={`Debit for line ${index + 1}`}
                 />
               </Field>
-              <Field label="Credit (Rs.)" className="sm:col-span-2">
+              <Field label="Credit (Rs.)" className="col-span-1 sm:col-span-2">
                 <Input
                   value={l.credit}
                   onChange={(e) => updateAmount(l.key, "credit", e.target.value)}
@@ -299,11 +295,12 @@ export function VoucherEntryForm({
                   aria-label={`Credit for line ${index + 1}`}
                 />
               </Field>
-              <div className="sm:col-span-2 sm:text-right">
+              <div className="col-span-1 flex justify-end sm:col-span-1">
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
+                  className="h-8 w-8"
                   onClick={() => removeLine(l.key)}
                   disabled={lines.length <= 2}
                   aria-label={`Remove line ${index + 1}`}
@@ -316,9 +313,9 @@ export function VoucherEntryForm({
         ))}
       </div>
 
-      <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+      <div className="flex flex-col gap-2 rounded-lg border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             <span>
               <span className="text-xs uppercase tracking-wide text-muted-foreground">Debit </span>
               <span className="font-mono font-semibold">{formatNPR(totalDebit)}</span>
@@ -339,14 +336,14 @@ export function VoucherEntryForm({
               </Badge>
             )}
           </div>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-[11px] leading-snug text-muted-foreground">
             {currentKind.summary} Cash in Till is not available here: use Till → Cash in / cash out
             for drawer cash.
           </p>
-          {lineError && <p className="text-xs text-destructive">{lineError}</p>}
+          {lineError && <p className="text-[11px] text-destructive">{lineError}</p>}
         </div>
         <SubmitButton
-          className="h-11 sm:min-w-52"
+          className="w-full sm:w-auto sm:min-w-44"
           disabled={!canSubmit}
           pendingText="Posting voucher..."
         >

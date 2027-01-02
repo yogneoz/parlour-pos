@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import type { Prisma } from "@prisma/client";
+import Link from "next/link";
 import {
   AlertTriangle,
   ArrowDownCircle,
@@ -25,7 +27,17 @@ import {
   type MovementType,
 } from "@/lib/till";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { QuickActionDialog } from "@/components/ui/quick-action-dialog";
+import { RegisterFilterCard } from "@/components/register-filter-card";
+import {
+  REGISTER_SEARCH_MAX,
+  filterText,
+  registerDateRange,
+  type FilterParam,
+} from "@/lib/register-filters";
+import { parseRegisterDateFilter } from "@/lib/register-date-server";
 import { CloseTillForm, MovementForm, OpenTillForm } from "./till-forms";
 
 export const metadata: Metadata = { title: "Till & Day" };
@@ -56,10 +68,37 @@ function differenceText(diff: number): string {
 export default async function TillPage({
   searchParams,
 }: {
-  searchParams: Promise<{ opened?: string; closed?: string; movement?: string; autoBackup?: string }>;
+  searchParams: Promise<{
+    opened?: string;
+    closed?: string;
+    movement?: string;
+    autoBackup?: string;
+    action?: string;
+    q?: FilterParam;
+    fromBs?: FilterParam;
+    toBs?: FilterParam;
+    bsMonth?: FilterParam;
+    bsQuarter?: FilterParam;
+    dateAll?: FilterParam;
+  }>;
 }) {
   await requireUser();
-  const { opened, closed, movement, autoBackup } = await searchParams;
+  const params = await searchParams;
+  const { opened, closed, movement, autoBackup, action } = params;
+  const q = filterText(params.q);
+  const dateFilter = await parseRegisterDateFilter(params, { defaultRange: "fytd" });
+  const closedWhere: Prisma.TillSessionWhereInput = { status: "CLOSED" };
+  if (q) {
+    closedWhere.OR = [
+      { sessionNo: { contains: q } },
+      { closedBy: { is: { name: { contains: q } } } },
+      { openedBy: { is: { name: { contains: q } } } },
+      { closeNote: { contains: q } },
+    ];
+  }
+  const adRange = registerDateRange(dateFilter);
+  if (adRange) closedWhere.adDate = adRange;
+  const activeFilterCount = (q ? 1 : 0) + dateFilter.activeCount;
   const autoBackupName =
     autoBackup && /^auto-close-[A-Za-z0-9-]+\.db$/.test(autoBackup) ? autoBackup : null;
   const autoBackupFailed = autoBackup === "fail";
@@ -93,9 +132,9 @@ export default async function TillPage({
     : null;
 
   const recentClosed = await prisma.tillSession.findMany({
-    where: { status: "CLOSED" },
+    where: closedWhere,
     orderBy: { closedAt: "desc" },
-    take: 8,
+    take: 50,
     include: {
       openedBy: { select: { name: true } },
       closedBy: { select: { name: true } },
@@ -127,13 +166,35 @@ export default async function TillPage({
     "";
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold tracking-tight">Till &amp; Day</h1>
-        <p className="text-sm text-muted-foreground">
-          Open the day with an opening cash float, record cash in/out, then close and reconcile.
-          Today: {formatDualDate(nepalToday())}
-        </p>
+    <div className="mx-auto w-full max-w-[1600px] space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-xl font-bold tracking-tight">Till &amp; Day</h1>
+          <p className="text-sm text-muted-foreground">
+            Open the day with an opening cash float, record cash in/out, then close and reconcile.
+            Today: {formatDualDate(nepalToday())}
+          </p>
+        </div>
+        {openSession ? (
+          <div className="flex flex-wrap gap-2">
+            <Button asChild>
+              <Link href="/till?action=movement" scroll={false}>
+                <ArrowDownCircle className="h-4 w-4" /> Cash in / cash out
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href="/till?action=close" scroll={false}>
+                <Lock className="h-4 w-4" /> Close till
+              </Link>
+            </Button>
+          </div>
+        ) : (
+          <Button asChild>
+            <Link href="/till?action=open" scroll={false}>
+              <Wallet className="h-4 w-4" /> Open till
+            </Link>
+          </Button>
+        )}
       </div>
 
       {opened && (
@@ -200,7 +261,7 @@ export default async function TillPage({
         <>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Card>
-              <CardContent className="p-5">
+              <CardContent className="p-4">
                 <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Current till</p>
                 <p className="mt-2 flex items-center gap-2 text-lg font-bold leading-tight">
                   {openSession.sessionNo}
@@ -212,7 +273,7 @@ export default async function TillPage({
               </CardContent>
             </Card>
             <Card>
-              <CardContent className="p-5">
+              <CardContent className="p-4">
                 <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Opening float</p>
                 <p className="mt-2 text-lg font-bold leading-tight">{formatNPR(openSession.openingFloatPaisa)}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -224,7 +285,7 @@ export default async function TillPage({
               </CardContent>
             </Card>
             <Card className="border-primary/30 bg-accent/40">
-              <CardContent className="p-5">
+              <CardContent className="p-4">
                 <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Expected cash in drawer</p>
                 <p className="mt-2 text-lg font-bold leading-tight text-primary">{formatNPR(expected)}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -233,7 +294,7 @@ export default async function TillPage({
               </CardContent>
             </Card>
             <Card>
-              <CardContent className="p-5">
+              <CardContent className="p-4">
                 <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Business day</p>
                 <p className="mt-2 text-sm font-bold leading-tight">{formatBsReadable(openSession.bsDate)} BS</p>
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -264,12 +325,12 @@ export default async function TillPage({
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                        <th className="px-4 py-2 font-medium">Time</th>
-                        <th className="px-4 py-2 font-medium">Type</th>
-                        <th className="px-4 py-2 font-medium">Against account</th>
-                        <th className="hidden px-4 py-2 font-medium md:table-cell">Note</th>
-                        <th className="px-4 py-2 font-medium">Voucher</th>
-                        <th className="px-4 py-2 text-right font-medium">Amount</th>
+                        <th className="px-3 py-1.5 font-medium">Time</th>
+                        <th className="px-3 py-1.5 font-medium">Type</th>
+                        <th className="px-3 py-1.5 font-medium">Against account</th>
+                        <th className="hidden px-3 py-1.5 font-medium md:table-cell">Note</th>
+                        <th className="px-3 py-1.5 font-medium">Voucher</th>
+                        <th className="px-3 py-1.5 text-right font-medium">Amount</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -277,23 +338,23 @@ export default async function TillPage({
                         const sign = MOVEMENT_SIGN[m.type as MovementType] ?? -1;
                         return (
                           <tr key={m.id} className="border-t last:border-b-0">
-                            <td className="whitespace-nowrap px-4 py-2 text-xs text-muted-foreground">
+                            <td className="whitespace-nowrap px-3 py-1.5 text-xs text-muted-foreground">
                               {nepalTime(m.createdAt)}
                               <span className="block text-[11px]">by {m.createdBy.name}</span>
                             </td>
-                            <td className="px-4 py-2">{movementBadge(m.type)}</td>
-                            <td className="px-4 py-2 text-xs">
+                            <td className="px-3 py-1.5">{movementBadge(m.type)}</td>
+                            <td className="px-3 py-1.5 text-xs">
                               <span className="font-mono">{m.account.code}</span> {m.account.name}
                             </td>
-                            <td className="hidden px-4 py-2 text-xs text-muted-foreground md:table-cell">
+                            <td className="hidden px-3 py-1.5 text-xs text-muted-foreground md:table-cell">
                               {m.note || "—"}
                             </td>
-                            <td className="px-4 py-2 font-mono text-xs">{m.voucher?.voucherNo ?? "—"}</td>
+                            <td className="px-3 py-1.5 font-mono text-xs">{m.voucher?.voucherNo ?? "—"}</td>
                             <td
                               className={
                                 sign > 0
-                                  ? "px-4 py-2 text-right font-mono text-xs font-semibold text-success"
-                                  : "px-4 py-2 text-right font-mono text-xs font-semibold text-destructive"
+                                  ? "px-3 py-1.5 text-right font-mono text-xs font-semibold text-success"
+                                  : "px-3 py-1.5 text-right font-mono text-xs font-semibold text-destructive"
                               }
                             >
                               {sign > 0 ? "+" : "−"}
@@ -309,66 +370,40 @@ export default async function TillPage({
             </CardContent>
           </Card>
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Cash in / cash out</CardTitle>
-                <CardDescription>Mid-day cash drop to bank or petty cash expense against this till.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <MovementForm sessionId={openSession.id} accounts={accounts} />
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Close till &amp; reconcile</CardTitle>
-                <CardDescription>
-                  Count the drawer, record over/short, hand over the counted cash to a chosen
-                  account, and lock the day. An automatic backup is saved when the till closes.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <CloseTillForm
-                  sessionId={openSession.id}
-                  expectedPaisa={expected}
-                  accounts={accounts}
-                  defaultAccountId={defaultAccountId}
-                />
-              </CardContent>
-            </Card>
-          </div>
         </>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-5">
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle className="text-base">Open till</CardTitle>
-              <CardDescription>
-                No till is open. Enter the opening cash float to start the day. POS billing stays
-                locked until a till is open.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <OpenTillForm accounts={accounts} defaultAccountId={defaultAccountId} />
-            </CardContent>
-          </Card>
-
-          <Card className="lg:col-span-3 border-dashed">
-            <CardContent className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center text-sm text-muted-foreground">
-              <Lock className="h-8 w-8 text-muted-foreground/50" />
-              <p className="font-medium text-foreground">Till closed</p>
-              <p className="max-w-sm text-xs leading-relaxed">
-                Open the till to record cash movements. Closing a till posts any cash over/short to
-                6060 Cash Over/Short and locks the day.
-              </p>
-              <p className="mt-1 flex items-center gap-1 text-xs">
-                <CalendarDays className="h-3.5 w-3.5" /> Business date: {formatDualDate(nepalToday())}
-              </p>
-            </CardContent>
-          </Card>
-        </div>
+        <Card className="border-dashed">
+          <CardContent className="flex flex-col items-center justify-center gap-2 p-8 text-center text-sm text-muted-foreground">
+            <Lock className="h-8 w-8 text-muted-foreground/50" />
+            <p className="font-medium text-foreground">Till closed</p>
+            <p className="max-w-sm text-xs leading-relaxed">
+              Open the till to record cash movements. Closing a till posts any cash over/short to
+              6060 Cash Over/Short and locks the day.
+            </p>
+            <p className="mt-1 flex items-center gap-1 text-xs">
+              <CalendarDays className="h-3.5 w-3.5" /> Business date: {formatDualDate(nepalToday())}
+            </p>
+          </CardContent>
+        </Card>
       )}
+
+      <RegisterFilterCard
+        action="/till"
+        dateFilter={dateFilter}
+        activeFilterCount={activeFilterCount}
+        resultCount={recentClosed.length}
+        resultLabel="closed tills"
+        fields={[
+          {
+            kind: "text",
+            name: "q",
+            label: "Search",
+            value: q,
+            placeholder: "Till no., cashier or note",
+            maxLength: REGISTER_SEARCH_MAX,
+          },
+        ]}
+      />
 
       <Card>
         <CardHeader className="pb-3">
@@ -382,21 +417,32 @@ export default async function TillPage({
           {recentClosed.length === 0 ? (
             <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-sm text-muted-foreground">
               <AlertTriangle className="h-8 w-8 text-muted-foreground/50" />
-              No closed tills yet.
+              {activeFilterCount > 0 ? (
+                <>
+                  No closed tills match these filters.{" "}
+                  <Link href="/till" className="font-medium text-primary hover:underline">
+                    Clear filters
+                  </Link>
+                </>
+              ) : dateFilter.isDefault ? (
+                "No closed tills in the current fiscal year. Change the BS date range, month or quarter."
+              ) : (
+                "No closed tills yet."
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="px-4 py-2 font-medium">Till</th>
-                    <th className="px-4 py-2 font-medium">Business day</th>
-                    <th className="px-4 py-2 font-medium">Closed by</th>
-                    <th className="px-4 py-2 text-right font-medium">Opening</th>
-                    <th className="px-4 py-2 text-right font-medium">Expected</th>
-                    <th className="px-4 py-2 text-right font-medium">Actual</th>
-                    <th className="px-4 py-2 text-right font-medium">Over / (Short)</th>
-                    <th className="hidden px-4 py-2 font-medium md:table-cell">Voucher</th>
+                    <th className="px-3 py-1.5 font-medium">Till</th>
+                    <th className="px-3 py-1.5 font-medium">Business day</th>
+                    <th className="px-3 py-1.5 font-medium">Closed by</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Opening</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Expected</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Actual</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Over / (Short)</th>
+                    <th className="hidden px-3 py-1.5 font-medium md:table-cell">Voucher</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -404,14 +450,14 @@ export default async function TillPage({
                     const diff = s.differencePaisa ?? 0;
                     return (
                       <tr key={s.id} className="border-t last:border-b-0">
-                        <td className="whitespace-nowrap px-4 py-2 font-mono text-xs">{s.sessionNo}</td>
-                        <td className="whitespace-nowrap px-4 py-2 text-xs">
+                        <td className="whitespace-nowrap px-3 py-1.5 font-mono text-xs">{s.sessionNo}</td>
+                        <td className="whitespace-nowrap px-3 py-1.5 text-xs">
                           {formatBsReadable(s.bsDate)}
                           <span className="block text-[11px] text-muted-foreground">
                             {formatAdReadable(s.adDate)}
                           </span>
                         </td>
-                        <td className="px-4 py-2 text-xs">
+                        <td className="px-3 py-1.5 text-xs">
                           {s.closedBy?.name ?? "—"}
                           {s.closedAt && (
                             <span className="block text-[11px] text-muted-foreground">
@@ -419,27 +465,27 @@ export default async function TillPage({
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-2 text-right font-mono text-xs">
+                        <td className="px-3 py-1.5 text-right font-mono text-xs">
                           {formatNPR(s.openingFloatPaisa)}
                         </td>
-                        <td className="px-4 py-2 text-right font-mono text-xs">
+                        <td className="px-3 py-1.5 text-right font-mono text-xs">
                           {formatNPR(s.expectedCashPaisa ?? 0)}
                         </td>
-                        <td className="px-4 py-2 text-right font-mono text-xs">
+                        <td className="px-3 py-1.5 text-right font-mono text-xs">
                           {formatNPR(s.actualCashPaisa ?? 0)}
                         </td>
                         <td
                           className={
                             diff === 0
-                              ? "px-4 py-2 text-right font-mono text-xs text-muted-foreground"
+                              ? "px-3 py-1.5 text-right font-mono text-xs text-muted-foreground"
                               : diff > 0
-                                ? "px-4 py-2 text-right font-mono text-xs font-semibold text-success"
-                                : "px-4 py-2 text-right font-mono text-xs font-semibold text-destructive"
+                                ? "px-3 py-1.5 text-right font-mono text-xs font-semibold text-success"
+                                : "px-3 py-1.5 text-right font-mono text-xs font-semibold text-destructive"
                           }
                         >
                           {diff === 0 ? "—" : diff > 0 ? formatNPR(diff) : `(${formatNPR(-diff)})`}
                         </td>
-                        <td className="hidden px-4 py-2 font-mono text-xs md:table-cell">
+                        <td className="hidden px-3 py-1.5 font-mono text-xs md:table-cell">
                           {s.closeVoucher?.voucherNo ?? "—"}
                         </td>
                       </tr>
@@ -451,6 +497,39 @@ export default async function TillPage({
           )}
         </CardContent>
       </Card>
+
+      {openSession && action === "movement" && (
+        <QuickActionDialog
+          title="Cash in / cash out"
+          description="Mid-day cash drop to bank or petty cash expense against this till."
+          closeHref="/till"
+        >
+          <MovementForm sessionId={openSession.id} accounts={accounts} />
+        </QuickActionDialog>
+      )}
+      {openSession && action === "close" && (
+        <QuickActionDialog
+          title="Close till & reconcile"
+          description="Count the drawer, record over/short, hand over the counted cash to a chosen account, and lock the day. An automatic backup is saved when the till closes."
+          closeHref="/till"
+        >
+          <CloseTillForm
+            sessionId={openSession.id}
+            expectedPaisa={expected}
+            accounts={accounts}
+            defaultAccountId={defaultAccountId}
+          />
+        </QuickActionDialog>
+      )}
+      {!openSession && action === "open" && (
+        <QuickActionDialog
+          title="Open till"
+          description="Enter the opening cash float to start the day. POS billing stays locked until a till is open."
+          closeHref="/till"
+        >
+          <OpenTillForm accounts={accounts} defaultAccountId={defaultAccountId} />
+        </QuickActionDialog>
+      )}
     </div>
   );
 }

@@ -15,10 +15,16 @@ export const metadata: Metadata = { title: "Setup & Opening Balances" };
 export default async function SetupPage({
   searchParams,
 }: {
-  searchParams: Promise<{ saved?: string; kind?: string; created?: string; skipped?: string }>;
+  searchParams: Promise<{
+    saved?: string;
+    kind?: string;
+    created?: string;
+    skipped?: string;
+    action?: string;
+  }>;
 }) {
   await requireAdmin();
-  const { saved, kind, created, skipped } = await searchParams;
+  const { saved, kind, created, skipped, action } = await searchParams;
 
   const [customers, vendors, items, openingVouchers, counts] = await Promise.all([
     prisma.customer.findMany({
@@ -46,16 +52,36 @@ export default async function SetupPage({
   ]);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="mx-auto w-full max-w-7xl space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold tracking-tight">Setup &amp; Opening Balances</h1>
+          <h1 className="text-xl font-bold tracking-tight">Setup &amp; Opening Balances</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
             Import master lists from CSV and load opening dues, payables and stock once so
             statements, aging, credit limits and stock value start correct.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button asChild>
+            <Link href="/settings/setup?action=opening" scroll={false}>
+              Opening balances
+            </Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/settings/setup?action=import&kind=customers" scroll={false}>
+              <FileUp className="h-4 w-4" /> Import customers
+            </Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/settings/setup?action=import&kind=vendors" scroll={false}>
+              <FileUp className="h-4 w-4" /> Import vendors
+            </Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/settings/setup?action=import&kind=items" scroll={false}>
+              <FileUp className="h-4 w-4" /> Import items
+            </Link>
+          </Button>
           <Button asChild variant="outline" size="sm">
             <Link href="/settings/year-end">Year-end close</Link>
           </Button>
@@ -99,36 +125,36 @@ export default async function SetupPage({
         </Card>
       </div>
 
-      <OpeningBalancesForm customers={customers} vendors={vendors} items={items} />
-
-      <div className="flex items-center gap-2">
-        <FileUp className="h-5 w-5 text-primary" />
-        <h2 className="text-lg font-semibold">CSV import</h2>
-        <Badge variant="secondary">Excel / Google Sheets: save as CSV</Badge>
-      </div>
-      <div className="grid gap-4 lg:grid-cols-3">
-        <CsvImportForm
-          kind="customers"
-          title="Customers"
-          description="Name and phone are required. Credit limit is in rupees."
-          columns="name,phone,address,creditlimit,notes"
-          sample="Sita Rai,9800000000,Kathmandu,5000,Regular"
-        />
-        <CsvImportForm
-          kind="vendors"
-          title="Vendors"
-          description="Name is required. Contact person and phone are optional."
-          columns="name,contactperson,phone,address,notes"
-          sample="Himalaya Beauty Supply,Ramesh,9811111111,Kathmandu,"
-        />
-        <CsvImportForm
-          kind="items"
-          title="Items & services"
-          description="Kind: Service, Retail Product or Salon Consumable. Prices in rupees. Blank SKU is generated (SRV-, PRD- or CON-)."
-          columns="kind,name,unit,saleprice,purchaseprice,sku,barcode,reorderlevel,notes"
-          sample="Retail Product,Facial Cleanser,pcs,850,600,FC-01,,5,"
-        />
-      </div>
+      <OpeningBalancesForm
+        customers={customers}
+        vendors={vendors}
+        items={items}
+        open={action === "opening"}
+      />
+      <CsvImportForm
+        kind="customers"
+        title="Customers"
+        description="Name and phone are required. Credit limit is in rupees."
+        columns="name,phone,address,creditlimit,notes"
+        sample="Sita Rai,9800000000,Kathmandu,5000,Regular"
+        open={action === "import" && kind === "customers"}
+      />
+      <CsvImportForm
+        kind="vendors"
+        title="Vendors"
+        description="Name is required. Contact person and phone are optional."
+        columns="name,contactperson,phone,address,notes"
+        sample="Himalaya Beauty Supply,Ramesh,9811111111,Kathmandu,"
+        open={action === "import" && kind === "vendors"}
+      />
+      <CsvImportForm
+        kind="items"
+        title="Items & services"
+        description="Kind: Service, Retail Product or Salon Consumable. Prices in rupees. Blank SKU is generated (SRV-, PRD- or CON-)."
+        columns="kind,name,unit,saleprice,purchaseprice,sku,barcode,reorderlevel,notes"
+        sample="Retail Product,Facial Cleanser,pcs,850,600,FC-01,,5,"
+        open={action === "import" && kind === "items"}
+      />
 
       <Card>
         <CardHeader className="pb-3">
@@ -151,21 +177,21 @@ export default async function SetupPage({
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="px-4 py-2 font-medium">Voucher</th>
-                    <th className="px-4 py-2 font-medium">Date</th>
-                    <th className="px-4 py-2 font-medium">Narration</th>
-                    <th className="px-4 py-2 text-right font-medium">Total</th>
+                    <th className="px-3 py-1.5 font-medium">Voucher</th>
+                    <th className="px-3 py-1.5 font-medium">Date</th>
+                    <th className="px-3 py-1.5 font-medium">Narration</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Total</th>
                   </tr>
                 </thead>
                 <tbody>
                   {openingVouchers.map((v) => (
                     <tr key={v.id} className="border-t last:border-b-0">
-                      <td className="px-4 py-2 font-mono text-xs font-semibold">{v.voucherNo}</td>
-                      <td className="whitespace-nowrap px-4 py-2 text-xs">
+                      <td className="px-3 py-1.5 font-mono text-xs font-semibold">{v.voucherNo}</td>
+                      <td className="whitespace-nowrap px-3 py-1.5 text-xs">
                         {formatBsReadable(v.bsDate)} BS
                       </td>
-                      <td className="px-4 py-2 text-xs">{v.narration ?? "—"}</td>
-                      <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(v.totalPaisa)}</td>
+                      <td className="px-3 py-1.5 text-xs">{v.narration ?? "—"}</td>
+                      <td className="px-3 py-1.5 text-right font-mono text-xs">{formatNPR(v.totalPaisa)}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -27,7 +27,7 @@ export function CompanyMark({
         role="img"
         aria-label={`${name} logo`}
         className={cn(
-          "inline-flex h-10 w-10 shrink-0 rounded-xl border bg-white bg-contain bg-center bg-no-repeat shadow-sm",
+          "inline-flex h-10 w-10 shrink-0 rounded-lg border bg-white bg-contain bg-center bg-no-repeat shadow-sm",
           className,
         )}
         style={{ backgroundImage: `url("${customLogo}")` }}
@@ -39,7 +39,7 @@ export function CompanyMark({
     <span
       aria-hidden="true"
       className={cn(
-        "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-md shadow-rose-900/20",
+        "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-md shadow-rose-900/20",
         className,
       )}
     >

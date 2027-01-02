@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AlertTriangle, ArrowLeft } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { friendlyError } from "@/lib/errors";
+import { fiscalYearRangeMap, getSelectedFiscalYear, listFiscalYears } from "@/lib/fiscal-year";
 import { paramValue, resolvePeriod } from "@/lib/reports/period";
 import {
   buildCustomerStatement,
@@ -72,11 +73,22 @@ export async function PartyStatementView({
 }) {
   const copy = COPY[kind];
   const sp = await searchParams;
-  const period = resolvePeriod({
-    fy: paramValue(sp.fy),
-    from: paramValue(sp.from),
-    to: paramValue(sp.to),
-  });
+  const [defaultFiscalYear, fiscalYearRows] = await Promise.all([
+    getSelectedFiscalYear(),
+    listFiscalYears(),
+  ]);
+  const period = resolvePeriod(
+    {
+      fy: paramValue(sp.fy),
+      from: paramValue(sp.from),
+      to: paramValue(sp.to),
+      bsMonth: paramValue(sp.bsMonth),
+      bsQuarter: paramValue(sp.bsQuarter),
+      fromBs: paramValue(sp.fromBs),
+      toBs: paramValue(sp.toBs),
+    },
+    { defaultFiscalYear, fiscalYearRanges: fiscalYearRangeMap(fiscalYearRows) },
+  );
 
   const parties: Array<{ id: string; name: string; active: boolean }> =
     kind === "CUSTOMER"
@@ -112,10 +124,10 @@ export async function PartyStatementView({
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4">
+    <div className="mx-auto w-full max-w-7xl space-y-3">
       <div className="no-print flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold tracking-tight">{copy.title}</h1>
+        <div className="flex flex-col gap-0.5">
+          <h1 className="text-xl font-bold tracking-tight">{copy.title}</h1>
           <p className="text-sm text-muted-foreground">{copy.description}</p>
         </div>
         <Button asChild variant="ghost" size="sm">
@@ -127,7 +139,7 @@ export async function PartyStatementView({
 
       {parties.length === 0 ? (
         <Card>
-          <CardContent className="flex flex-col items-center gap-3 px-6 py-12 text-center text-sm">
+          <CardContent className="flex flex-col items-center gap-3 px-4 py-8 text-center text-sm">
             <p className="font-medium">{copy.emptyTitle}</p>
             <p className="text-muted-foreground">{copy.emptyText}</p>
             <Button asChild size="sm">
@@ -137,7 +149,7 @@ export async function PartyStatementView({
         </Card>
       ) : (
         <>
-          <div className="no-print space-y-3 rounded-xl border bg-card p-4 shadow-sm">
+          <div className="no-print rounded-lg border bg-card p-3 shadow-sm">
             <PeriodFilter
               basePath={copy.basePath}
               period={period}
@@ -145,16 +157,14 @@ export async function PartyStatementView({
               partyParam={copy.partyParam}
               partyLabel={copy.partyLabel}
               partyId={partyId}
+              defaultFiscalYear={defaultFiscalYear}
+              fiscalYears={fiscalYearRows.map((row) => row.name)}
             />
-            <p className="text-xs text-muted-foreground">
-              Pick a fiscal year or All time. For a custom period, choose &quot;Custom range&quot;
-              and both AD dates. Opening balance is the sub-ledger balance before the period.
-            </p>
           </div>
 
           {error || !doc ? (
             <Card>
-              <CardContent className="flex items-start gap-3 p-6 text-sm">
+              <CardContent className="flex items-start gap-3 p-4 text-sm">
                 <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
                 <div>
                   <p className="font-medium">This statement could not be built.</p>

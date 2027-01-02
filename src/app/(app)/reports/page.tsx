@@ -50,16 +50,16 @@ export default async function ReportsPage() {
   await requireUser();
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto w-full max-w-[1600px] space-y-4">
       <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold tracking-tight">Reports</h1>
+        <h1 className="text-xl font-bold tracking-tight">Reports</h1>
         <p className="text-sm text-muted-foreground">
           NFRS for SMEs / NAS style reports built from posted vouchers. Every report exports to
           CSV and PDF and prints on A4.
         </p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {REPORT_DEFS.map((def) => {
           const Icon = REPORT_ICONS[def.slug] ?? FileBarChart;
           return (
@@ -85,7 +85,7 @@ export default async function ReportsPage() {
       </div>
 
       <Card className="border-dashed">
-        <CardContent className="flex flex-col items-start justify-between gap-3 p-5 sm:flex-row sm:items-center">
+        <CardContent className="flex flex-col items-start justify-between gap-3 p-4 sm:flex-row sm:items-center">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
               <Database className="h-5 w-5" />

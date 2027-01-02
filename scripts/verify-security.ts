@@ -11,8 +11,10 @@ try {
   // .env may already be loaded.
 }
 
+import { readFileSync } from "node:fs";
 import { prisma, ensureWal } from "../src/lib/db";
 import { isValidPin, verifyPin } from "../src/lib/auth/password";
+import { safeNextPath } from "../src/lib/auth/safe-next";
 import {
   getLoginBlock,
   LOGIN_FAILURE_WINDOW_MS,
@@ -63,6 +65,45 @@ async function main() {
   check("3 digits rejected", !isValidPin("123"));
   check("9 digits rejected", !isValidPin("123456789"));
   check("letters rejected", !isValidPin("12ab"));
+
+  section("Safe post-login redirect path (pure)");
+  check("keeps an in-app path and query", safeNextPath("/pos?x=1") === "/pos?x=1");
+  check("rejects an external URL", safeNextPath("https://evil.example") === "/");
+  check("rejects a protocol-relative URL", safeNextPath("//evil.example") === "/");
+  check("rejects a backslash redirect trick", safeNextPath("/\\evil.example") === "/");
+  check("rejects control characters", safeNextPath("/pos\nSet-Cookie: x=1") === "/");
+  check(
+    "falls back for a missing or non-string value",
+    safeNextPath(undefined) === "/" && safeNextPath(42) === "/",
+  );
+
+  section("Admin-only settlement action and WAL entry guard (source guards)");
+  const settlementsAction = readFileSync(
+    new URL("../src/app/(app)/settlements/actions.ts", import.meta.url),
+    "utf8",
+  );
+  const recordSettlementBody = settlementsAction.slice(
+    settlementsAction.indexOf("export async function recordSettlementAction"),
+  );
+  check(
+    "recordSettlementAction requires an admin session",
+    recordSettlementBody.includes("await requireAdmin()") &&
+      !recordSettlementBody.includes("requireUser"),
+  );
+  const currentUserSource = readFileSync(
+    new URL("../src/lib/auth/current-user.ts", import.meta.url),
+    "utf8",
+  );
+  const getCurrentUserBody = currentUserSource.slice(
+    currentUserSource.indexOf("export async function getCurrentUser"),
+    currentUserSource.indexOf("export async function requireUser"),
+  );
+  check(
+    "getCurrentUser enables WAL and busy_timeout before reading the database",
+    getCurrentUserBody.includes("await ensureWal()") &&
+      getCurrentUserBody.indexOf("await ensureWal()") <
+        getCurrentUserBody.indexOf("ensureBsCalendarLoaded"),
+  );
 
   section("Wrong-PIN throttle (pure)");
   const now = new Date();

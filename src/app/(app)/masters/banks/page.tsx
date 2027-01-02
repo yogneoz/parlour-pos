@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { CheckCircle2, Landmark, Pencil, Plus } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
@@ -7,20 +8,64 @@ import { BANK_TYPE_LABELS, type BankType } from "@/lib/banks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { QuickActionDialog } from "@/components/ui/quick-action-dialog";
+import { RegisterFilterCard } from "@/components/register-filter-card";
+import {
+  REGISTER_SEARCH_MAX,
+  filterOption,
+  filterText,
+  type FilterParam,
+} from "@/lib/register-filters";
 import { BankForm } from "./bank-form";
 
 export const metadata: Metadata = { title: "Bank Accounts" };
 
+const ACTIVE_OPTIONS = [
+  { value: "", label: "All accounts" },
+  { value: "ACTIVE", label: "Active" },
+  { value: "INACTIVE", label: "Inactive" },
+];
+
 export default async function BanksPage({
   searchParams,
 }: {
-  searchParams: Promise<{ edit?: string; saved?: string }>;
+  searchParams: Promise<{
+    edit?: string;
+    saved?: string;
+    q?: FilterParam;
+    active?: FilterParam;
+  }>;
 }) {
   const user = await requireUser();
   const isAdmin = user.role === "ADMIN";
-  const { edit, saved } = await searchParams;
+  const params = await searchParams;
+  const { edit, saved } = params;
+  const q = filterText(params.q);
+  const active = filterOption(params.active, ["ACTIVE", "INACTIVE"] as const);
+  const where: Prisma.BankAccountWhereInput = {};
+  if (q) {
+    where.OR = [
+      { name: { contains: q } },
+      { bankName: { contains: q } },
+      { accountNumber: { contains: q } },
+      { branch: { contains: q } },
+      { notes: { contains: q } },
+    ];
+  }
+  if (active) where.active = active === "ACTIVE";
+  const activeFilterCount = [q, active].filter(Boolean).length;
+  const filterQuery: Record<string, string | undefined> = {
+    q: q || undefined,
+    active: active || undefined,
+  };
+  const listQuery = new URLSearchParams();
+  for (const [key, value] of Object.entries(filterQuery)) {
+    if (value) listQuery.set(key, value);
+  }
+  const closeHref = listQuery.size > 0 ? `/masters/banks?${listQuery.toString()}` : "/masters/banks";
 
   const banks = await prisma.bankAccount.findMany({
+    where,
     orderBy: { createdAt: "asc" },
     include: { account: { select: { code: true, active: true } } },
   });
@@ -31,18 +76,18 @@ export default async function BanksPage({
   const showForm = editingNew || Boolean(editing);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto w-full max-w-7xl space-y-4">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold tracking-tight">Bank Accounts</h1>
+          <h1 className="text-xl font-bold tracking-tight">Bank Accounts</h1>
           <p className="text-sm text-muted-foreground">
             Current, savings, QR settlement and wallet accounts. Each one gets its own ledger account
             under 1020 Bank Accounts.
           </p>
         </div>
-        {isAdmin && !showForm && (
+        {isAdmin && (
           <Button asChild>
-            <Link href="/masters/banks?edit=new">
+            <Link href="/masters/banks?edit=new" scroll={false}>
               <Plus className="h-4 w-4" />
               Add bank account
             </Link>
@@ -64,34 +109,54 @@ export default async function BanksPage({
       )}
 
       {showForm && isAdmin && (
-        <Card id="form">
-          <CardHeader>
-            <CardTitle>{editing ? `Edit ${editing.name}` : "New bank account"}</CardTitle>
-            <CardDescription>
-              The display name is used on receipts, vouchers and reports.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <BankForm
-              bank={
-                editing
-                  ? {
-                      id: editing.id,
-                      name: editing.name,
-                      bankName: editing.bankName,
-                      accountNumber: editing.accountNumber,
-                      branch: editing.branch,
-                      type: editing.type,
-                      active: editing.active,
-                      notes: editing.notes,
-                      ledgerCode: editing.account.code,
-                    }
-                  : null
-              }
-            />
-          </CardContent>
-        </Card>
+        <QuickActionDialog
+          title={editing ? `Edit ${editing.name}` : "Add bank account"}
+          description="The display name is used on receipts, vouchers and reports."
+          closeHref={closeHref}
+        >
+          <BankForm
+            bank={
+              editing
+                ? {
+                    id: editing.id,
+                    name: editing.name,
+                    bankName: editing.bankName,
+                    accountNumber: editing.accountNumber,
+                    branch: editing.branch,
+                    type: editing.type,
+                    active: editing.active,
+                    notes: editing.notes,
+                    ledgerCode: editing.account.code,
+                  }
+                : null
+            }
+          />
+        </QuickActionDialog>
       )}
+
+      <RegisterFilterCard
+        action="/masters/banks"
+        activeFilterCount={activeFilterCount}
+        resultCount={banks.length}
+        resultLabel="bank accounts"
+        fields={[
+          {
+            kind: "text",
+            name: "q",
+            label: "Search",
+            value: q,
+            placeholder: "Name, bank, account no. or branch",
+            maxLength: REGISTER_SEARCH_MAX,
+          },
+          {
+            kind: "select",
+            name: "active",
+            label: "Status",
+            value: active,
+            options: ACTIVE_OPTIONS,
+          },
+        ]}
+      />
 
       <Card>
         <CardHeader className="pb-3">
@@ -105,46 +170,55 @@ export default async function BanksPage({
           {banks.length === 0 ? (
             <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-sm text-muted-foreground">
               <Landmark className="h-8 w-8 text-muted-foreground/50" />
-              No bank accounts yet. Add Nabil, NIC Asia, Global IME, eSewa/Fonepay settlement accounts here.
+              {activeFilterCount > 0 ? (
+                <>
+                  No bank accounts match these filters.{" "}
+                  <Link href="/masters/banks" className="font-medium text-primary hover:underline">
+                    Clear filters
+                  </Link>
+                </>
+              ) : (
+                "No bank accounts yet. Add Nabil, NIC Asia, Global IME, eSewa/Fonepay settlement accounts here."
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="px-4 py-2 font-medium">Ledger</th>
-                    <th className="px-4 py-2 font-medium">Name</th>
-                    <th className="px-4 py-2 font-medium">Type</th>
-                    <th className="hidden px-4 py-2 font-medium md:table-cell">Account number</th>
-                    <th className="hidden px-4 py-2 font-medium md:table-cell">Branch</th>
-                    <th className="px-4 py-2 font-medium">Status</th>
-                    {isAdmin && <th className="px-4 py-2 text-right font-medium">Action</th>}
+                    <th className="px-3 py-1.5 font-medium">Ledger</th>
+                    <th className="px-3 py-1.5 font-medium">Name</th>
+                    <th className="px-3 py-1.5 font-medium">Type</th>
+                    <th className="hidden px-3 py-1.5 font-medium md:table-cell">Account number</th>
+                    <th className="hidden px-3 py-1.5 font-medium md:table-cell">Branch</th>
+                    <th className="px-3 py-1.5 font-medium">Status</th>
+                    {isAdmin && <th className="px-3 py-1.5 text-right font-medium">Action</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {banks.map((b) => (
                     <tr key={b.id} className="border-t last:border-b-0">
-                      <td className="whitespace-nowrap px-4 py-2 font-mono text-xs">{b.account.code}</td>
-                      <td className="px-4 py-2">
+                      <td className="whitespace-nowrap px-3 py-1.5 font-mono text-xs">{b.account.code}</td>
+                      <td className="px-3 py-1.5">
                         <span className="font-medium">{b.name}</span>
                         <span className="block text-xs text-muted-foreground">{b.bankName}</span>
                       </td>
-                      <td className="px-4 py-2 text-xs">
+                      <td className="px-3 py-1.5 text-xs">
                         {BANK_TYPE_LABELS[b.type as BankType] ?? b.type}
                       </td>
-                      <td className="hidden px-4 py-2 font-mono text-xs md:table-cell">{b.accountNumber}</td>
-                      <td className="hidden px-4 py-2 text-xs text-muted-foreground md:table-cell">
+                      <td className="hidden px-3 py-1.5 font-mono text-xs md:table-cell">{b.accountNumber}</td>
+                      <td className="hidden px-3 py-1.5 text-xs text-muted-foreground md:table-cell">
                         {b.branch || "—"}
                       </td>
-                      <td className="px-4 py-2">
+                      <td className="px-3 py-1.5">
                         <Badge variant={b.active ? "success" : "muted"}>
                           {b.active ? "Active" : "Inactive"}
                         </Badge>
                       </td>
                       {isAdmin && (
-                        <td className="px-4 py-2 text-right">
+                        <td className="px-3 py-1.5 text-right">
                           <Button asChild variant="ghost" size="sm">
-                            <Link href={`/masters/banks?edit=${b.id}#form`}>
+                            <Link href={`/masters/banks?edit=${b.id}`} scroll={false}>
                               <Pencil className="h-3.5 w-3.5" />
                               Edit
                             </Link>

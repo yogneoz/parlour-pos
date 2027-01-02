@@ -23,8 +23,6 @@ import { requireUser } from "@/lib/auth/current-user";
 import { prisma, ensureWal } from "@/lib/db";
 import {
   adToBs,
-  adToFiscalYear,
-  fiscalYearRange,
   formatAdReadable,
   formatBsReadable,
   formatDualDate,
@@ -73,8 +71,11 @@ export default async function DashboardPage({
   const bsMonth = bsToday.slice(0, 7);
   const tomorrow = new Date(today.getTime() + DAY_MS);
   const sevenStart = new Date(today.getTime() - 6 * DAY_MS);
-  const fyLabel = adToFiscalYear(today);
-  const fy = fiscalYearRange(fyLabel);
+  const currentFiscalYear = await prisma.fiscalYear.findFirst({
+    where: { startAdDate: { lte: today }, endAdDate: { gte: today } },
+    orderBy: { startAdDate: "asc" },
+    select: { name: true, startBsDate: true, endBsDate: true },
+  });
 
   const [
     company,
@@ -358,18 +359,40 @@ export default async function DashboardPage({
   ];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto w-full max-w-[1600px] space-y-4">
       <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold tracking-tight">Owner Dashboard</h1>
+        <h1 className="text-xl font-bold tracking-tight">Owner Dashboard</h1>
         <p className="text-sm text-muted-foreground">
-          {formatDualDate(today)} · Fiscal Year {fy.fiscalYear} · {formatBsReadable(fy.startBs)} –{" "}
-          {formatBsReadable(fy.endBs)} BS
+          {formatDualDate(today)}
+          {currentFiscalYear
+            ? ` · Fiscal Year ${currentFiscalYear.name} · ${formatBsReadable(currentFiscalYear.startBsDate)} – ${formatBsReadable(currentFiscalYear.endBsDate)} BS`
+            : " · No fiscal year set for today"}
         </p>
       </div>
 
       {denied && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           Only an Admin can open that page.
+        </div>
+      )}
+
+      {!currentFiscalYear && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div>
+              <p className="font-medium">No fiscal year is set for today.</p>
+              <p className="text-xs">
+                Create a fiscal year in Settings → Fiscal years before billing, posting vouchers
+                or loading demo data.
+              </p>
+            </div>
+          </div>
+          {user.role === "ADMIN" && (
+            <Button asChild size="sm">
+              <Link href="/settings/fiscal-years">Create fiscal year</Link>
+            </Button>
+          )}
         </div>
       )}
 
@@ -457,7 +480,7 @@ export default async function DashboardPage({
           const Icon = card.icon;
           return (
             <Card key={card.title}>
-              <CardContent className="p-5">
+              <CardContent className="p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -477,7 +500,7 @@ export default async function DashboardPage({
       </div>
 
       <Card className={backupNeedsAttention ? "border-amber-300 bg-amber-50/40" : undefined}>
-        <CardContent className="flex flex-col gap-4 p-5 xl:flex-row xl:items-center xl:justify-between">
+        <CardContent className="flex flex-col gap-4 p-4 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex items-start gap-3">
             <div
               className={cn(
@@ -724,7 +747,7 @@ export default async function DashboardPage({
                 { href: "/inventory", label: "Inventory", icon: ClipboardList },
                 { href: "/inventory/stocktake", label: "Stocktake", icon: ClipboardList },
                 { href: "/till", label: "Till & Day", icon: CreditCard },
-                { href: "/returns", label: "Returns", icon: Package },
+                { href: "/returns", label: "Sales Return", icon: Package },
                 { href: "/reports", label: "Reports", icon: FileBarChart },
                 { href: "/settings", label: "Backup", icon: Settings },
               ].map((a) => (

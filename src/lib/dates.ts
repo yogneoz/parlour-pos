@@ -12,6 +12,7 @@
 import {
   calendarAdToBs,
   calendarBsToAd,
+  getBsCalendarSnapshot,
   isBsDateInCalendar,
 } from "@/lib/bs-calendar";
 
@@ -246,6 +247,106 @@ export function isDualDatePairValid(
   } catch {
     return false;
   }
+}
+
+/** Fiscal quarter of a BS date: Q1 Shrawan-Asoj, Q2 Kartik-Poush, Q3 Magh-Chaitra, Q4 Baisakh-Asar. */
+export function bsQuarterKey(p: BsParts): { key: string; fiscalYear: string; quarter: number } {
+  const startYear = fiscalYearStartYear(p);
+  const quarter = p.month >= 4 ? Math.floor((p.month - 4) / 3) + 1 : 4;
+  return {
+    key: `${startYear}-Q${quarter}`,
+    fiscalYear: fiscalYearLabel(startYear),
+    quarter,
+  };
+}
+
+export const BS_QUARTER_MONTHS: ReadonlyArray<{
+  quarter: number;
+  label: string;
+  months: ReadonlyArray<{ yearOffset: number; month: number }>;
+}> = [
+  {
+    quarter: 1,
+    label: "Shrawan–Asoj",
+    months: [
+      { yearOffset: 0, month: 4 },
+      { yearOffset: 0, month: 5 },
+      { yearOffset: 0, month: 6 },
+    ],
+  },
+  {
+    quarter: 2,
+    label: "Kartik–Poush",
+    months: [
+      { yearOffset: 0, month: 7 },
+      { yearOffset: 0, month: 8 },
+      { yearOffset: 0, month: 9 },
+    ],
+  },
+  {
+    quarter: 3,
+    label: "Magh–Chaitra",
+    months: [
+      { yearOffset: 0, month: 10 },
+      { yearOffset: 0, month: 11 },
+      { yearOffset: 0, month: 12 },
+    ],
+  },
+  {
+    quarter: 4,
+    label: "Baisakh–Asar",
+    months: [
+      { yearOffset: 1, month: 1 },
+      { yearOffset: 1, month: 2 },
+      { yearOffset: 1, month: 3 },
+    ],
+  },
+];
+
+export type BsRange = { startBs: string; endBs: string; startAd: Date; endAd: Date };
+
+/** AD / BS start and end for one BS month key like "2083-09". */
+export function bsMonthRange(monthKey: string): BsRange | null {
+  const m = /^(\d{4})-(\d{2})$/.exec(monthKey.trim());
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  if (month < 1 || month > 12) return null;
+  const entry = getBsCalendarSnapshot().byYear.get(year);
+  if (!entry) return null;
+  const days = entry.months[month - 1];
+  const startBs = formatBsParts({ year, month, day: 1 });
+  const endBs = formatBsParts({ year, month, day: days });
+  try {
+    return { startBs, endBs, startAd: bsToAd(startBs), endAd: bsToAd(endBs) };
+  } catch {
+    return null;
+  }
+}
+
+/** AD / BS start and end for one fiscal quarter key like "2083-Q2" (FY start year). */
+export function bsQuarterRange(quarterKey: string): BsRange | null {
+  const m = /^(\d{4})-Q([1-4])$/.exec(quarterKey.trim().toUpperCase());
+  if (!m) return null;
+  const startYear = Number(m[1]);
+  const quarter = Number(m[2]);
+  const info = BS_QUARTER_MONTHS.find((q) => q.quarter === quarter);
+  if (!info) return null;
+  const first = info.months[0];
+  const last = info.months[info.months.length - 1];
+  const firstRange = bsMonthRange(
+    `${startYear + first.yearOffset}-${String(first.month).padStart(2, "0")}`,
+  );
+  const lastRange = bsMonthRange(
+    `${startYear + last.yearOffset}-${String(last.month).padStart(2, "0")}`,
+  );
+  if (!firstRange || !lastRange) return null;
+  return {
+    startBs: firstRange.startBs,
+    endBs: lastRange.endBs,
+    startAd: firstRange.startAd,
+    endAd: lastRange.endAd,
+  };
 }
 
 /** Readable BS date, e.g. "11 Poush 2083". */

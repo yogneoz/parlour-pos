@@ -12,7 +12,7 @@ try {
   // .env may already be loaded.
 }
 
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { prisma, ensureWal } from "../src/lib/db";
@@ -26,6 +26,7 @@ import {
 } from "../src/lib/money";
 import {
   adToFiscalYear,
+  bsToAd,
   fiscalYearRange,
   nepalToday,
   recentFiscalYears,
@@ -33,6 +34,7 @@ import {
 import { accountIdByCode, postVoucher, type Tx } from "../src/lib/accounting/post";
 import { partyBalancePaisa } from "../src/lib/accounting/parties";
 import { resolvePeriod } from "../src/lib/reports/period";
+import { buildVendorStatement } from "../src/lib/reports/party-statements";
 import {
   REPORT_DEFS,
   buildStaffCommission,
@@ -50,6 +52,7 @@ import { postOpeningBalances } from "../src/lib/opening-service";
 import { parseCsv, parseCsvTable } from "../src/lib/csv";
 import { importCustomersCsv, importItemsCsv, importVendorsCsv } from "../src/lib/setup-service";
 import { closeFiscalYear } from "../src/lib/accounting/fiscal-year";
+import { createFiscalYear } from "../src/lib/fiscal-year-service";
 import { reversePostedVoucher } from "../src/lib/reversal-service";
 import {
   BACKUP_DIR,
@@ -460,6 +463,30 @@ async function main() {
           partyId: vendor.id,
         })) === 66670,
       );
+      const prMove = await tx.stockMovement.findFirstOrThrow({
+        where: { voucherId: pret.voucherId, itemId: product.id, type: "PURCHASE_RETURN" },
+      });
+      check(
+        "purchase return deducts stock and records a PURCHASE_RETURN movement",
+        prMove.category === "DELIVERED" &&
+          prMove.qtyMilli === -1000 &&
+          prMove.valuePaisa === -7000,
+        `${prMove.category}/${prMove.qtyMilli}/${prMove.valuePaisa}`,
+      );
+      const vendorStatement = await buildVendorStatement(tx, period, { vendorId: vendor.id });
+      const vendorTable = vendorStatement.blocks.find((b) => b.kind === "table");
+      const vendorRows = vendorTable?.kind === "table" ? vendorTable.rows : [];
+      const vendorClosing =
+        vendorTable?.kind === "table" ? vendorTable.footer?.[0]?.[6] : undefined;
+      const returnRow = vendorRows.find((r) => r[1] === pret.returnNo);
+      check(
+        "purchase return logs a PRN debit in the vendor statement and lowers payable",
+        vendorStatement.title === "Vendor Statement" &&
+          returnRow?.[2] === "Purchase Return" &&
+          returnRow?.[4] === formatNPR(7910) &&
+          vendorClosing === formatNPR(66670),
+        JSON.stringify({ returnRow, vendorClosing }),
+      );
       check(
         "purchase over-return is rejected",
         await rejects(
@@ -756,8 +783,30 @@ async function main() {
       const prevFy = recentFiscalYears(2)[1];
       const prevRange = fiscalYearRange(prevFy);
       const prevDate = new Date(prevRange.startAd.getTime() + 10 * DAY);
+      await createFiscalYear(tx, {
+        name: prevFy,
+        startBsDate: prevRange.startBs,
+        endBsDate: prevRange.endBs,
+        userId: admin.id,
+      });
       const pettyId = await accountIdByCode(tx, CODES.PETTY_CASH);
       const otherIncomeId = await accountIdByCode(tx, CODES.OTHER_INCOME);
+      check(
+        "voucher dated outside every fiscal year is rejected",
+        await rejects(
+          () =>
+            postVoucher(tx, {
+              type: "JOURNAL",
+              adDate: bsToAd("2050-01-01"),
+              createdById: admin.id,
+              lines: [
+                { accountId: pettyId, debitPaisa: 100, creditPaisa: 0 },
+                { accountId: otherIncomeId, debitPaisa: 0, creditPaisa: 100 },
+              ],
+            }),
+          "No fiscal year",
+        ),
+      );
       const prevVoucher = await postVoucher(tx, {
         type: "JOURNAL",
         adDate: prevDate,
@@ -768,7 +817,10 @@ async function main() {
           { accountId: otherIncomeId, debitPaisa: 0, creditPaisa: 10000 },
         ],
       });
-      check("previous-year voucher posts before closing", prevVoucher.bsFiscalYear === prevFy);
+      check(
+        "previous-year voucher posts before closing and links to its fiscal year",
+        prevVoucher.bsFiscalYear === prevFy && Boolean(prevVoucher.fiscalYearId),
+      );
       const close = await closeFiscalYear(tx, { fiscalYear: prevFy, userId: admin.id });
       const closeVoucher = close.voucher;
       check(
@@ -895,6 +947,15 @@ async function main() {
   const auditIdsBefore = (await prisma.auditLog.findMany({ select: { id: true } })).map((a) => a.id);
   const backupsNowBefore = new Set(listBackups().map((b) => b.name));
   const tmp = mkdtempSync(path.join(tmpdir(), "parlour-followup-"));
+  // Daily backup rotation keeps only the newest 10 files. Preserve existing daily files
+  // so the test can restore any file that rotation removes during this run.
+  const preservedDailyDir = path.join(tmp, "preserved-daily");
+  mkdirSync(preservedDailyDir, { recursive: true });
+  for (const b of listBackups()) {
+    if (b.name.startsWith("daily-")) {
+      copyFileSync(path.join(BACKUP_DIR, b.name), path.join(preservedDailyDir, b.name));
+    }
+  }
   let dailyBackupName = "";
   try {
     check(
@@ -964,6 +1025,10 @@ async function main() {
           // ignore cleanup failure
         }
       }
+    }
+    for (const name of readdirSync(preservedDailyDir)) {
+      const dest = path.join(BACKUP_DIR, name);
+      if (!existsSync(dest)) copyFileSync(path.join(preservedDailyDir, name), dest);
     }
     rmSync(tmp, { recursive: true, force: true });
     const newAuditIds = (await prisma.auditLog.findMany({ select: { id: true } }))

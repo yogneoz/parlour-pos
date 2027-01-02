@@ -8,7 +8,10 @@ import { configureSqliteConnection, prisma } from "@/lib/db";
 import { runUnderMaintenance } from "@/lib/maintenance";
 import { adToBs, nepalToday } from "@/lib/dates";
 
-export const BACKUP_DIR = path.join(process.cwd(), "backups");
+// Tests can point backups at a temporary folder. Normal runs use ./backups.
+export const BACKUP_DIR = process.env.PARLOUR_BACKUP_DIR
+  ? path.resolve(process.env.PARLOUR_BACKUP_DIR)
+  : path.join(process.cwd(), "backups");
 
 /** File-name prefix for the automatic backups made when a till is closed. */
 export const AUTO_BACKUP_PREFIX = "auto-close";
@@ -380,7 +383,10 @@ const globalForBackup = globalThis as unknown as {
 };
 
 /** Run one daily backup when today's daily backup has not run yet. Never throws. */
-export async function ensureDailyBackup(userId?: string | null): Promise<void> {
+export async function ensureDailyBackup(
+  userId?: string | null,
+  options: { dir?: string } = {},
+): Promise<void> {
   // Concurrent page loads share one run so two daily backups are not written together.
   if (globalForBackup.dailyBackupPromise) return globalForBackup.dailyBackupPromise;
   const run = (async () => {
@@ -390,7 +396,7 @@ export async function ensureDailyBackup(userId?: string | null): Promise<void> {
       const todayBs = adToBs(nepalToday());
       if (config.lastDailyDateBs === todayBs && config.lastDailyStatus === "OK") return;
       // A failed run earlier today is retried on the next page load.
-      await createDailyBackup(userId);
+      await createDailyBackup(userId, options);
     } catch {
       // Failure is saved in BackupConfig and shown on the dashboard and settings.
     } finally {

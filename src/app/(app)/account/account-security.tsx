@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fingerprint, KeyRound, LockKeyhole, Plus, Trash2 } from "lucide-react";
 import { Field, FormError } from "@/components/form-field";
@@ -9,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
+import { QuickActionDialog } from "@/components/ui/quick-action-dialog";
 import type { ActionState } from "@/lib/forms";
 import {
   passkeySupport,
@@ -30,132 +32,109 @@ export type PasskeyRow = {
   transports: string;
 };
 
-export function PinCard() {
+export function PinForm() {
   const [state, formAction] = useActionState<ActionState, FormData>(changeMyPinAction, {});
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <KeyRound className="h-4 w-4 text-primary" /> Change my PIN
-        </CardTitle>
-        <CardDescription>
-          PIN is 4 to 8 digits and must be different from the current one.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form action={formAction} className="space-y-4">
-          <Field label="Current PIN">
-            <Input
-              name="currentPin"
-              type="password"
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={8}
-              required
-              placeholder="Your current PIN"
-            />
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="New PIN">
-              <Input
-                name="newPin"
-                type="password"
-                inputMode="numeric"
-                autoComplete="new-password"
-                maxLength={8}
-                required
-                placeholder="4 to 8 digits"
-              />
-            </Field>
-            <Field label="Confirm new PIN">
-              <Input
-                name="confirmPin"
-                type="password"
-                inputMode="numeric"
-                autoComplete="new-password"
-                maxLength={8}
-                required
-                placeholder="Repeat new PIN"
-              />
-            </Field>
-          </div>
-          <FormError error={state.error} />
-          <SubmitButton pendingText="Changing PIN...">
-            <KeyRound className="h-4 w-4" /> Change my PIN
-          </SubmitButton>
-        </form>
-      </CardContent>
-    </Card>
+    <form action={formAction} className="space-y-4">
+      <Field label="Current PIN">
+        <Input
+          name="currentPin"
+          type="password"
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={8}
+          required
+          placeholder="Your current PIN"
+        />
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="New PIN">
+          <Input
+            name="newPin"
+            type="password"
+            inputMode="numeric"
+            autoComplete="new-password"
+            maxLength={8}
+            required
+            placeholder="4 to 8 digits"
+          />
+        </Field>
+        <Field label="Confirm new PIN">
+          <Input
+            name="confirmPin"
+            type="password"
+            inputMode="numeric"
+            autoComplete="new-password"
+            maxLength={8}
+            required
+            placeholder="Repeat new PIN"
+          />
+        </Field>
+      </div>
+      <FormError error={state.error} />
+      <SubmitButton pendingText="Changing PIN...">
+        <KeyRound className="h-4 w-4" /> Change my PIN
+      </SubmitButton>
+    </form>
   );
 }
 
-export function PasswordCard({ hasPassword }: { hasPassword: boolean }) {
+export function PasswordForm({ hasPassword }: { hasPassword: boolean }) {
   const [state, formAction] = useActionState<ActionState, FormData>(setMyPasswordAction, {});
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center justify-between gap-2">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <LockKeyhole className="h-4 w-4 text-primary" />{" "}
-            {hasPassword ? "Change my password" : "Set a password"}
-          </CardTitle>
-          <Badge variant={hasPassword ? "success" : "muted"}>
-            {hasPassword ? "Password set" : "No password yet"}
-          </Badge>
-        </div>
-        <CardDescription>
-          A password (8 to 72 characters) lets you sign in without the PIN keypad. Your current PIN
-          confirms the change.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form action={formAction} className="space-y-4">
-          <Field label="Current PIN">
-            <Input
-              name="currentPin"
-              type="password"
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={8}
-              required
-              placeholder="Your current PIN"
-            />
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="New password">
-              <Input
-                name="newPassword"
-                type="password"
-                autoComplete="new-password"
-                maxLength={72}
-                required
-                placeholder="8 or more characters"
-              />
-            </Field>
-            <Field label="Confirm password">
-              <Input
-                name="confirmPassword"
-                type="password"
-                autoComplete="new-password"
-                maxLength={72}
-                required
-                placeholder="Repeat password"
-              />
-            </Field>
-          </div>
-          <FormError error={state.error} />
-          <SubmitButton pendingText="Saving password...">
-            <LockKeyhole className="h-4 w-4" /> {hasPassword ? "Change password" : "Set password"}
-          </SubmitButton>
-        </form>
-      </CardContent>
-    </Card>
+    <form action={formAction} className="space-y-4">
+      <Field label="Current PIN">
+        <Input
+          name="currentPin"
+          type="password"
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={8}
+          required
+          placeholder="Your current PIN"
+        />
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="New password">
+          <Input
+            name="newPassword"
+            type="password"
+            autoComplete="new-password"
+            maxLength={72}
+            required
+            placeholder="8 or more characters"
+          />
+        </Field>
+        <Field label="Confirm password">
+          <Input
+            name="confirmPassword"
+            type="password"
+            autoComplete="new-password"
+            maxLength={72}
+            required
+            placeholder="Repeat password"
+          />
+        </Field>
+      </div>
+      <FormError error={state.error} />
+      <SubmitButton pendingText="Saving password...">
+        <LockKeyhole className="h-4 w-4" /> {hasPassword ? "Change password" : "Set password"}
+      </SubmitButton>
+    </form>
   );
 }
 
 const passkeySubscribe = () => () => {};
 
-export function PasskeysCard({ passkeys }: { passkeys: PasskeyRow[] }) {
+export function PasskeysCard({
+  passkeys,
+  addOpen = false,
+  closeHref = "/account",
+}: {
+  passkeys: PasskeyRow[];
+  addOpen?: boolean;
+  closeHref?: string;
+}) {
   const router = useRouter();
   // The browser value loads after hydration; the server renders the neutral state.
   const support = useSyncExternalStore<PasskeySupport>(
@@ -205,27 +184,42 @@ export function PasskeysCard({ passkeys }: { passkeys: PasskeyRow[] }) {
         {supportMessage && (
           <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">{supportMessage}</p>
         )}
-        <div className="flex flex-wrap items-end gap-2">
-          <Field label="Passkey name (optional)" className="min-w-48 flex-1">
-            <Input
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              maxLength={40}
-              placeholder="e.g. Shop PC / Sita's phone"
-              aria-label="Passkey name"
-            />
-          </Field>
-          <Button
-            type="button"
-            onClick={addPasskey}
-            disabled={busy || !supported}
+        <Button asChild>
+          <Link href="/account?action=passkey" scroll={false}>
+            <Plus className="h-4 w-4" /> Add passkey
+          </Link>
+        </Button>
+
+        {addOpen && (
+          <QuickActionDialog
+            title="Add passkey"
+            description="Name this passkey so you can recognise the device later."
+            closeHref={closeHref}
           >
-            <Plus className="h-4 w-4" />
-            {busy ? "Waiting for your device..." : "Add passkey"}
-          </Button>
-        </div>
-        {error && <p className="text-sm text-destructive">{error}</p>}
-        {done && <p className="text-sm font-medium text-success">{done}</p>}
+            <div className="space-y-4">
+              {supportMessage && (
+                <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  {supportMessage}
+                </p>
+              )}
+              <Field label="Passkey name (optional)">
+                <Input
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  maxLength={40}
+                  placeholder="e.g. Shop PC / Sita's phone"
+                  aria-label="Passkey name"
+                />
+              </Field>
+              <Button type="button" onClick={addPasskey} disabled={busy || !supported}>
+                <Plus className="h-4 w-4" />
+                {busy ? "Waiting for your device..." : "Add passkey"}
+              </Button>
+              {error && <p className="text-sm text-destructive">{error}</p>}
+              {done && <p className="text-sm font-medium text-success">{done}</p>}
+            </div>
+          </QuickActionDialog>
+        )}
 
         {passkeys.length === 0 ? (
           <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">

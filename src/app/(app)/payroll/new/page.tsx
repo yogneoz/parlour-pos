@@ -57,10 +57,10 @@ export default async function NewPayrollPage({
   const years = [current.year - 1, current.year, current.year + 1];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto w-full max-w-7xl space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold tracking-tight">New payroll run</h1>
+          <h1 className="text-xl font-bold tracking-tight">New payroll run</h1>
           <p className="text-sm text-muted-foreground">
             {period.periodLabel} · {formatBsReadable(period.startBs)} to {formatBsReadable(period.endBs)}
           </p>

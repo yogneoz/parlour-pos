@@ -6,16 +6,18 @@ import { prisma } from "@/lib/db";
 import { adToBs, formatAdDate, formatAdReadable, formatBsReadable, nepalToday } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
 import { companyBillingType } from "@/lib/tax";
+import { getSelectedFiscalYear } from "@/lib/fiscal-year";
+import { bsMonthOptionsForFiscalYear } from "@/lib/register-filters";
 import {
   bsMonthLabel,
   computeVatReturn,
   isBsMonthKey,
-  previousBsMonthKey,
   type VatFigures,
 } from "@/lib/vat-return-service";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { QuickActionDialog } from "@/components/ui/quick-action-dialog";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { VatReturnForm } from "./vat-return-form";
 
@@ -46,10 +48,12 @@ function FigureRow({
 export default async function VatReturnsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string; saved?: string; filed?: string }>;
+  searchParams: Promise<{ month?: string; saved?: string; filed?: string; action?: string }>;
 }) {
   await requireAdmin();
   const params = await searchParams;
+  const action = params.action;
+  const selectedFiscalYear = await getSelectedFiscalYear();
   const company = await prisma.companyProfile.findUnique({
     where: { id: 1 },
     select: { billingType: true, vatEnabled: true },
@@ -57,9 +61,9 @@ export default async function VatReturnsPage({
 
   if (companyBillingType(company) !== "VAT") {
     return (
-      <div className="mx-auto max-w-3xl space-y-6">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold tracking-tight">Monthly VAT Returns</h1>
+      <div className="mx-auto max-w-3xl space-y-4">
+        <div className="flex flex-col gap-0.5">
+          <h1 className="text-xl font-bold tracking-tight">Monthly VAT Returns</h1>
           <p className="text-sm text-muted-foreground">
             VAT return tracker by BS month for VAT-registered businesses.
           </p>
@@ -91,8 +95,14 @@ export default async function VatReturnsPage({
 
   const today = nepalToday();
   const currentKey = adToBs(today).slice(0, 7);
+  const fiscalYearMonths = bsMonthOptionsForFiscalYear(selectedFiscalYear);
+  const fiscalMonthKeys = fiscalYearMonths.map((option) => option.value);
+  const defaultMonthKey = fiscalMonthKeys.includes(currentKey)
+    ? currentKey
+    : (fiscalMonthKeys[fiscalMonthKeys.length - 1] ?? currentKey);
   const requested = params.month ?? "";
-  const monthKey = isBsMonthKey(requested) ? requested : isBsMonthKey(currentKey) ? currentKey : "";
+  const monthKey =
+    requested && fiscalMonthKeys.includes(requested) ? requested : defaultMonthKey;
 
   let figures: VatFigures | null = null;
   let figureError: string | null = null;
@@ -113,16 +123,7 @@ export default async function VatReturnsPage({
     prisma.vatReturn.findMany({ orderBy: { periodKey: "desc" }, take: 24 }),
   ]);
 
-  const monthOptions: string[] = [];
-  if (isBsMonthKey(currentKey)) {
-    let cursor = currentKey;
-    for (let i = 0; i < 24; i += 1) {
-      monthOptions.push(cursor);
-      cursor = previousBsMonthKey(cursor);
-    }
-  }
-  if (isBsMonthKey(monthKey) && !monthOptions.includes(monthKey)) monthOptions.push(monthKey);
-  monthOptions.sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+  const monthOptions = [...fiscalYearMonths].reverse();
 
   const locked = savedReturn?.status === "FILED";
   const snapshotDiffers =
@@ -135,19 +136,25 @@ export default async function VatReturnsPage({
         savedReturn.creditCarriedForwardPaisa !== figures.creditCarriedForwardPaisa
       : false;
   const monthLabel = isBsMonthKey(monthKey) ? bsMonthLabel(monthKey) : monthKey;
+  const closeHref = params.month
+    ? `/vat-returns?month=${encodeURIComponent(monthKey)}`
+    : "/vat-returns";
+  const returnHref = `${closeHref}${closeHref.includes("?") ? "&" : "?"}action=return`;
+  const canOpenReturn = locked || Boolean(figures);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto w-full max-w-7xl space-y-4">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold tracking-tight">Monthly VAT Returns</h1>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h1 className="text-xl font-bold tracking-tight">Monthly VAT Returns</h1>
           <p className="text-sm text-muted-foreground">
             VAT return tracker by BS month. Figures come from posted sales, sales returns, purchases
             and purchase returns (reversed vouchers excluded). Credit carries forward to the next
             BS month.
           </p>
         </div>
-        <form method="get" action="/vat-returns" className="flex items-end gap-2">
+        <div className="flex shrink-0 flex-wrap items-end gap-2">
+          <form method="get" action="/vat-returns" className="flex items-end gap-2">
           <label htmlFor="vat-month" className="sr-only">
             BS month
           </label>
@@ -155,20 +162,33 @@ export default async function VatReturnsPage({
             id="vat-month"
             name="month"
             defaultValue={isBsMonthKey(monthKey) ? monthKey : ""}
-            options={monthOptions.map((key) => ({
-              value: key,
-              label: `${bsMonthLabel(key)} (${key})`,
-              keywords: `${key} ${bsMonthLabel(key)}`,
+            options={monthOptions.map((option) => ({
+              value: option.value,
+              label: option.label,
+              keywords: `${option.value} ${bsMonthLabel(option.value)}`,
             }))}
-            placeholder="Choose BS month"
+            placeholder={`Choose BS month (FY ${selectedFiscalYear})`}
             searchPlaceholder="Search BS month..."
             size="md"
-            className="w-64"
+            className="w-64 max-w-full"
           />
           <Button type="submit" variant="outline">
             Show month
           </Button>
-        </form>
+          </form>
+          {canOpenReturn ? (
+            <Button asChild>
+              <Link href={returnHref} scroll={false}>
+                <FileCheck2 className="h-4 w-4" />{" "}
+                {locked ? "Filed return" : savedReturn ? "Edit draft" : "Save VAT return"}
+              </Link>
+            </Button>
+          ) : (
+            <Button type="button" disabled title="Fix the VAT figures for this month first.">
+              <FileCheck2 className="h-4 w-4" /> Save VAT return
+            </Button>
+          )}
+        </div>
       </div>
 
       {params.filed && (
@@ -182,7 +202,7 @@ export default async function VatReturnsPage({
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6">
         <Card>
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between gap-2">
@@ -256,61 +276,6 @@ export default async function VatReturnsPage({
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">
-              {locked ? "Filed return" : savedReturn ? "Edit draft" : "Save this month"}
-            </CardTitle>
-            <CardDescription>
-              {locked
-                ? "Filed returns cannot be changed. The month is locked for audit."
-                : "Save a draft, or add the IRD acknowledgement number and mark as filed."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {locked && savedReturn ? (
-              <div className="space-y-3 text-sm">
-                <div className="flex items-center gap-2 font-medium text-green-800">
-                  <FileCheck2 className="h-4 w-4" /> Filed return — locked
-                </div>
-                <div className="grid gap-1 text-xs text-muted-foreground">
-                  <span>
-                    Filed date:{" "}
-                    {savedReturn.filedOnAd
-                      ? `${formatAdReadable(savedReturn.filedOnAd)} (${formatBsReadable(savedReturn.filedOnBsDate || adToBs(savedReturn.filedOnAd))} BS)`
-                      : "—"}
-                  </span>
-                  <span>Acknowledgement no.: {savedReturn.acknowledgementNo || "—"}</span>
-                  {savedReturn.note ? <span>Note: {savedReturn.note}</span> : null}
-                </div>
-                <div className="rounded-md border bg-muted/40 p-3">
-                  <FigureRow label="Output VAT" value={formatNPR(savedReturn.outputVatPaisa)} />
-                  <FigureRow label="Input VAT" value={formatNPR(savedReturn.inputVatPaisa)} />
-                  <FigureRow
-                    label="Credit brought forward"
-                    value={formatNPR(savedReturn.creditBroughtForwardPaisa)}
-                  />
-                  <FigureRow label="Net VAT payable" value={formatNPR(savedReturn.netPayablePaisa)} bold />
-                  <FigureRow
-                    label="Credit carried forward"
-                    value={formatNPR(savedReturn.creditCarriedForwardPaisa)}
-                    bold
-                  />
-                </div>
-              </div>
-            ) : (
-              <VatReturnForm
-                key={monthKey}
-                periodKey={monthKey}
-                defaultFiledOn={formatAdDate(savedReturn?.filedOnAd ?? today)}
-                initial={{
-                  acknowledgementNo: savedReturn?.acknowledgementNo ?? "",
-                  note: savedReturn?.note ?? "",
-                }}
-              />
-            )}
-          </CardContent>
-        </Card>
       </div>
 
       <Card>
@@ -334,20 +299,20 @@ export default async function VatReturnsPage({
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="px-4 py-2 font-medium">BS month</th>
-                    <th className="hidden px-4 py-2 font-medium sm:table-cell">FY</th>
-                    <th className="px-4 py-2 font-medium">Status</th>
-                    <th className="px-4 py-2 text-right font-medium">Output VAT</th>
-                    <th className="hidden px-4 py-2 text-right font-medium md:table-cell">Input VAT</th>
-                    <th className="px-4 py-2 text-right font-medium">Net payable</th>
-                    <th className="hidden px-4 py-2 text-right font-medium md:table-cell">Credit c/f</th>
-                    <th className="hidden px-4 py-2 font-medium lg:table-cell">Ack no.</th>
+                    <th className="px-3 py-1.5 font-medium">BS month</th>
+                    <th className="hidden px-3 py-1.5 font-medium sm:table-cell">FY</th>
+                    <th className="px-3 py-1.5 font-medium">Status</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Output VAT</th>
+                    <th className="hidden px-3 py-1.5 text-right font-medium md:table-cell">Input VAT</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Net payable</th>
+                    <th className="hidden px-3 py-1.5 text-right font-medium md:table-cell">Credit c/f</th>
+                    <th className="hidden px-3 py-1.5 font-medium lg:table-cell">Ack no.</th>
                   </tr>
                 </thead>
                 <tbody>
                   {savedList.map((r) => (
                     <tr key={r.id} className="border-t last:border-b-0">
-                      <td className="whitespace-nowrap px-4 py-2 text-xs font-medium">
+                      <td className="whitespace-nowrap px-3 py-1.5 text-xs font-medium">
                         <Link
                           href={`/vat-returns?month=${r.periodKey}`}
                           className="text-primary underline-offset-2 hover:underline"
@@ -355,23 +320,23 @@ export default async function VatReturnsPage({
                           {bsMonthLabel(r.periodKey)}
                         </Link>
                       </td>
-                      <td className="hidden px-4 py-2 font-mono text-xs sm:table-cell">{r.bsFiscalYear}</td>
-                      <td className="px-4 py-2">
+                      <td className="hidden px-3 py-1.5 font-mono text-xs sm:table-cell">{r.bsFiscalYear}</td>
+                      <td className="px-3 py-1.5">
                         <Badge variant={r.status === "FILED" ? "success" : "warning"}>
                           {r.status === "FILED" ? "Filed" : "Draft"}
                         </Badge>
                       </td>
-                      <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(r.outputVatPaisa)}</td>
-                      <td className="hidden px-4 py-2 text-right font-mono text-xs md:table-cell">
+                      <td className="px-3 py-1.5 text-right font-mono text-xs">{formatNPR(r.outputVatPaisa)}</td>
+                      <td className="hidden px-3 py-1.5 text-right font-mono text-xs md:table-cell">
                         {formatNPR(r.inputVatPaisa)}
                       </td>
-                      <td className="px-4 py-2 text-right font-mono text-xs font-semibold">
+                      <td className="px-3 py-1.5 text-right font-mono text-xs font-semibold">
                         {formatNPR(r.netPayablePaisa)}
                       </td>
-                      <td className="hidden px-4 py-2 text-right font-mono text-xs md:table-cell">
+                      <td className="hidden px-3 py-1.5 text-right font-mono text-xs md:table-cell">
                         {formatNPR(r.creditCarriedForwardPaisa)}
                       </td>
-                      <td className="hidden px-4 py-2 text-xs text-muted-foreground lg:table-cell">
+                      <td className="hidden px-3 py-1.5 text-xs text-muted-foreground lg:table-cell">
                         {r.acknowledgementNo || "—"}
                       </td>
                     </tr>
@@ -382,6 +347,60 @@ export default async function VatReturnsPage({
           )}
         </CardContent>
       </Card>
+
+      {action === "return" && canOpenReturn && (
+        <QuickActionDialog
+          title={locked ? "Filed return" : savedReturn ? "Edit draft" : "Save this month"}
+          description={
+            locked
+              ? "Filed returns cannot be changed. The month is locked for audit."
+              : "Save a draft, or add the IRD acknowledgement number and mark as filed."
+          }
+          closeHref={closeHref}
+        >
+          {locked && savedReturn ? (
+            <div className="space-y-3 text-sm">
+              <div className="flex items-center gap-2 font-medium text-green-800">
+                <FileCheck2 className="h-4 w-4" /> Filed return — locked
+              </div>
+              <div className="grid gap-1 text-xs text-muted-foreground">
+                <span>
+                  Filed date:{" "}
+                  {savedReturn.filedOnAd
+                    ? `${formatAdReadable(savedReturn.filedOnAd)} (${formatBsReadable(savedReturn.filedOnBsDate || adToBs(savedReturn.filedOnAd))} BS)`
+                    : "—"}
+                </span>
+                <span>Acknowledgement no.: {savedReturn.acknowledgementNo || "—"}</span>
+                {savedReturn.note ? <span>Note: {savedReturn.note}</span> : null}
+              </div>
+              <div className="rounded-md border bg-muted/40 p-3">
+                <FigureRow label="Output VAT" value={formatNPR(savedReturn.outputVatPaisa)} />
+                <FigureRow label="Input VAT" value={formatNPR(savedReturn.inputVatPaisa)} />
+                <FigureRow
+                  label="Credit brought forward"
+                  value={formatNPR(savedReturn.creditBroughtForwardPaisa)}
+                />
+                <FigureRow label="Net VAT payable" value={formatNPR(savedReturn.netPayablePaisa)} bold />
+                <FigureRow
+                  label="Credit carried forward"
+                  value={formatNPR(savedReturn.creditCarriedForwardPaisa)}
+                  bold
+                />
+              </div>
+            </div>
+          ) : (
+            <VatReturnForm
+              key={monthKey}
+              periodKey={monthKey}
+              defaultFiledOn={formatAdDate(savedReturn?.filedOnAd ?? today)}
+              initial={{
+                acknowledgementNo: savedReturn?.acknowledgementNo ?? "",
+                note: savedReturn?.note ?? "",
+              }}
+            />
+          )}
+        </QuickActionDialog>
+      )}
     </div>
   );
 }

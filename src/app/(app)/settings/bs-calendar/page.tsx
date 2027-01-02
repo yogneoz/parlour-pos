@@ -1,6 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, CalendarDays, CheckCircle2, TriangleAlert } from "lucide-react";
+import {
+  ArrowLeft,
+  CalendarDays,
+  CalendarPlus,
+  CheckCircle2,
+  CloudDownload,
+  FileUp,
+  TriangleAlert,
+} from "lucide-react";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { formatAdDate, formatDualDate, nepalToday } from "@/lib/dates";
 import { BS_DAY_MS, getBsCalendarSnapshot } from "@/lib/bs-calendar";
@@ -27,7 +35,14 @@ export const dynamic = "force-dynamic";
 export default async function BsCalendarPage({
   searchParams,
 }: {
-  searchParams: Promise<{ added?: string; edited?: string; imported?: string; online?: string }>;
+  searchParams: Promise<{
+    added?: string;
+    edited?: string;
+    imported?: string;
+    online?: string;
+    action?: string;
+    year?: string;
+  }>;
 }) {
   await requireAdmin();
   await refreshBsCalendarCache();
@@ -36,6 +51,8 @@ export default async function BsCalendarPage({
   const edited = cleanYearList(params.edited);
   const imported = cleanYearList(params.imported);
   const online = cleanYearList(params.online);
+  const action = params.action;
+  const editYear = params.year && /^\d+$/.test(params.year) ? Number(params.year) : null;
 
   const snap = getBsCalendarSnapshot();
   const firstYear = snap.years[0];
@@ -77,11 +94,11 @@ export default async function BsCalendarPage({
   ];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto w-full max-w-[1600px] space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-            <CalendarDays className="h-6 w-6 text-primary" /> BS Calendar
+          <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight">
+            <CalendarDays className="h-5 w-5 text-primary" /> BS Calendar
           </h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
             Admin only. The app converts every AD date to Bikram Sambat with this calendar. BS
@@ -89,11 +106,28 @@ export default async function BsCalendarPage({
             patro so dates keep working after 2090.
           </p>
         </div>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/settings">
-            <ArrowLeft className="h-4 w-4" /> Settings
-          </Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild>
+            <Link href="/settings/bs-calendar?action=add-year" scroll={false}>
+              <CalendarPlus className="h-4 w-4" /> Add BS year
+            </Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/settings/bs-calendar?action=online" scroll={false}>
+              <CloudDownload className="h-4 w-4" /> Check update
+            </Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/settings/bs-calendar?action=import" scroll={false}>
+              <FileUp className="h-4 w-4" /> Import file
+            </Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/settings">
+              <ArrowLeft className="h-4 w-4" /> Settings
+            </Link>
+          </Button>
+        </div>
       </div>
 
       {(added.length > 0 || edited.length > 0 || imported.length > 0 || online.length > 0) && (
@@ -151,14 +185,19 @@ export default async function BsCalendarPage({
         </CardContent>
       </Card>
 
-      <AddBsYearForm nextYear={snap.nextYear} suggestedStartAd={snap.nextStartAd} />
+      <AddBsYearForm
+        nextYear={snap.nextYear}
+        suggestedStartAd={snap.nextStartAd}
+        open={action === "add-year"}
+      />
+      <OnlineUpdatePanel feedFile={BS_CALENDAR_FEED_FILE} open={action === "online"} />
+      <CalendarImportPanel open={action === "import"} />
 
-      <div className="grid gap-6 xl:grid-cols-2">
-        <OnlineUpdatePanel feedFile={BS_CALENDAR_FEED_FILE} />
-        <CalendarImportPanel />
-      </div>
-
-      <CalendarYearsTable years={years} />
+      <CalendarYearsTable
+        years={years}
+        editOpen={action === "edit-year"}
+        editYear={editYear}
+      />
     </div>
   );
 }

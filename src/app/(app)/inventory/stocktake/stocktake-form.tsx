@@ -69,10 +69,10 @@ export function StocktakeForm({ items }: { items: StocktakeItemView[] }) {
           <table className="w-full text-sm">
             <thead className="sticky top-0 bg-muted/80 text-left text-xs uppercase tracking-wide text-muted-foreground backdrop-blur">
               <tr>
-                <th className="px-4 py-2 font-medium">Item / batch</th>
-                <th className="px-4 py-2 text-right font-medium">System qty</th>
-                <th className="px-4 py-2 text-right font-medium">Avg cost</th>
-                <th className="px-4 py-2 text-right font-medium">Counted qty</th>
+                <th className="px-3 py-1.5 font-medium">Item / batch</th>
+                <th className="px-3 py-1.5 text-right font-medium">System qty</th>
+                <th className="px-3 py-1.5 text-right font-medium">Avg cost</th>
+                <th className="px-3 py-1.5 text-right font-medium">Counted qty</th>
               </tr>
             </thead>
             <tbody>
@@ -87,17 +87,17 @@ export function StocktakeForm({ items }: { items: StocktakeItemView[] }) {
                 if (it.batches.length === 0) {
                   return [
                     <tr key={it.id} className="border-t last:border-b-0">
-                      <td className="px-4 py-2">
+                      <td className="px-3 py-1.5">
                         <span className="font-medium">{it.name}</span>
                         {meta}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-xs">
+                      <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs">
                         {formatQtyFromMilli(it.stockQtyMilli)} {it.unit}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-xs">
+                      <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs">
                         {formatNPR(it.avgCostPaisa)}
                       </td>
-                      <td className="px-4 py-2 text-right">
+                      <td className="px-3 py-1.5 text-right">
                         <Input
                           name={`count_${it.id}`}
                           inputMode="decimal"
@@ -111,20 +111,20 @@ export function StocktakeForm({ items }: { items: StocktakeItemView[] }) {
                 }
                 const rows = it.batches.map((b) => (
                   <tr key={b.id} className="border-t">
-                    <td className="px-4 py-2 pl-6">
+                    <td className="px-3 py-1.5 pl-6">
                       <span className="font-medium">{it.name}</span>
                       {meta}
                       <span className="block text-xs text-muted-foreground">
                         Batch {b.batchNo || "(no number)"} · expiry {b.expiryLabel}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-xs">
+                    <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs">
                       {formatQtyFromMilli(b.remainingQtyMilli)} {it.unit}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-xs">
+                    <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs">
                       {formatNPR(it.avgCostPaisa)}
                     </td>
-                    <td className="px-4 py-2 text-right">
+                    <td className="px-3 py-1.5 text-right">
                       <Input
                         name={`count_batch_${it.id}__${b.id}`}
                         inputMode="decimal"
@@ -138,20 +138,20 @@ export function StocktakeForm({ items }: { items: StocktakeItemView[] }) {
                 if (it.unbatchedQtyMilli > 0) {
                   rows.push(
                     <tr key={`${it.id}-unbatched`} className="border-t">
-                      <td className="px-4 py-2 pl-6">
+                      <td className="px-3 py-1.5 pl-6">
                         <span className="font-medium">{it.name}</span>
                         {meta}
                         <span className="block text-xs text-muted-foreground">
                           Unbatched stock (no batch label)
                         </span>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-xs">
+                      <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs">
                         {formatQtyFromMilli(it.unbatchedQtyMilli)} {it.unit}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-xs">
+                      <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs">
                         {formatNPR(it.avgCostPaisa)}
                       </td>
-                      <td className="px-4 py-2 text-right">
+                      <td className="px-3 py-1.5 text-right">
                         <Input
                           name={`count_unbatched_${it.id}`}
                           inputMode="decimal"

@@ -53,10 +53,10 @@ export default async function NewPurchasePage() {
   const vat = vatSettingsFromCompany(company);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto w-full max-w-6xl space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold tracking-tight">New Purchase</h1>
+          <h1 className="text-xl font-bold tracking-tight">New Purchase</h1>
           <p className="text-sm text-muted-foreground">
             Record a vendor bill. Stock and weighted average cost update for products and salon consumables. Buy consumables in their base unit (ml, g or pcs).
             {vat.enabled

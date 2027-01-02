@@ -111,7 +111,7 @@ export default async function LabelsPage({
         </div>
       </div>
       <div className="no-print mb-4 flex flex-col gap-1">
-        <h1 className="text-2xl font-bold tracking-tight">SKU &amp; Batch Labels</h1>
+        <h1 className="text-xl font-bold tracking-tight">SKU &amp; Batch Labels</h1>
         <p className="text-sm text-muted-foreground">
           Print shelf labels, item labels and batch tags with SKU and a scannable Code 39 barcode.
           Use your browser print dialog or a label printer.

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
+import type { Prisma } from "@prisma/client";
 import Link from "next/link";
-import { CheckCircle2, ClipboardMinus, Package } from "lucide-react";
+import { CheckCircle2, Plus } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatNPR } from "@/lib/money";
@@ -12,20 +13,80 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Pagination } from "@/components/ui/pagination";
+import { QuickActionDialog } from "@/components/ui/quick-action-dialog";
+import { RegisterFilterCard } from "@/components/register-filter-card";
 import { pageOffset, parsePage } from "@/lib/pagination";
+import {
+  REGISTER_SEARCH_MAX,
+  filterOption,
+  filterText,
+  registerDateRange,
+  type FilterParam,
+} from "@/lib/register-filters";
+import { parseRegisterDateFilter } from "@/lib/register-date-server";
 import { AdjustStockForm } from "./adjust-form";
 
 export const metadata: Metadata = { title: "Inventory" };
 
+const ADJUSTMENT_TYPES = ["WASTAGE", "EXPIRED", "INTERNAL_USE", "OTHER"] as const;
+const TYPE_OPTIONS = [
+  { value: "", label: "All reasons" },
+  { value: "WASTAGE", label: "Wastage" },
+  { value: "EXPIRED", label: "Expired" },
+  { value: "INTERNAL_USE", label: "Internal use" },
+  { value: "OTHER", label: "Other" },
+];
+
 export default async function InventoryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ item?: string; adjusted?: string; page?: string }>;
+  searchParams: Promise<{
+    item?: string;
+    adjusted?: string;
+    page?: string;
+    action?: string;
+    q?: FilterParam;
+    type?: FilterParam;
+    fromBs?: FilterParam;
+    toBs?: FilterParam;
+    bsMonth?: FilterParam;
+    bsQuarter?: FilterParam;
+    dateAll?: FilterParam;
+  }>;
 }) {
   await requireUser();
-  const { item: itemParam, adjusted, page: pageParam } = await searchParams;
+  const params = await searchParams;
+  const { item: itemParam, adjusted, page: pageParam, action } = params;
   const page = parsePage(pageParam);
   const PAGE_SIZE = 10;
+  const q = filterText(params.q);
+  const type = filterOption(params.type, ADJUSTMENT_TYPES);
+  const dateFilter = await parseRegisterDateFilter(params, { defaultRange: "fytd" });
+  const adjustmentWhere: Prisma.StockAdjustmentWhereInput = {};
+  if (q) {
+    adjustmentWhere.OR = [
+      { adjustmentNo: { contains: q } },
+      { note: { contains: q } },
+      { item: { is: { name: { contains: q } } } },
+    ];
+  }
+  if (type) adjustmentWhere.type = type;
+  const adRange = registerDateRange(dateFilter);
+  if (adRange) adjustmentWhere.adDate = adRange;
+  const filterQuery: Record<string, string | undefined> = {
+    q: q || undefined,
+    type: type || undefined,
+    ...dateFilter.query,
+  };
+  const activeFilterCount = [q, type].filter(Boolean).length + dateFilter.activeCount;
+  const closeHref = pageParam ? `/inventory?page=${pageParam}` : "/inventory";
+  const adjustHref = (itemId?: string) => {
+    const params = new URLSearchParams();
+    if (pageParam) params.set("page", pageParam);
+    params.set("action", "adjust");
+    if (itemId) params.set("item", itemId);
+    return `/inventory?${params.toString()}`;
+  };
 
   const [items, adjustments, totalAdjustments, openBatches] = await Promise.all([
     prisma.item.findMany({
@@ -45,12 +106,13 @@ export default async function InventoryPage({
       },
     }),
     prisma.stockAdjustment.findMany({
-      orderBy: { createdAt: "desc" },
+      where: adjustmentWhere,
+      orderBy: [{ adDate: "desc" }, { createdAt: "desc" }],
       skip: pageOffset(page, PAGE_SIZE),
       take: PAGE_SIZE,
       include: { item: { select: { name: true, unit: true } }, createdBy: { select: { name: true } } },
     }),
-    prisma.stockAdjustment.count(),
+    prisma.stockAdjustment.count({ where: adjustmentWhere }),
     prisma.itemBatch.findMany({
       where: { remainingQtyMilli: { gt: 0 } },
       orderBy: [{ expiryDate: "asc" }, { createdAt: "asc" }],
@@ -95,16 +157,27 @@ export default async function InventoryPage({
     }));
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto w-full max-w-[1600px] space-y-4">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold tracking-tight">Inventory</h1>
+          <h1 className="text-xl font-bold tracking-tight">Inventory</h1>
           <p className="text-sm text-muted-foreground">
             Live stock at weighted average cost. Stock value on hand:{" "}
             <span className="font-semibold text-foreground">{formatNPR(totalValue)}</span>
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {adjustable.length > 0 ? (
+            <Button asChild>
+              <Link href={adjustHref()} scroll={false}>
+                <Plus className="h-4 w-4" /> Adjust stock
+              </Link>
+            </Button>
+          ) : (
+            <Button type="button" disabled title="No stock on hand to adjust. Record a purchase first.">
+              <Plus className="h-4 w-4" /> Adjust stock
+            </Button>
+          )}
           <Button asChild variant="outline">
             <Link href="/inventory/labels">Print labels</Link>
           </Button>
@@ -142,8 +215,7 @@ export default async function InventoryPage({
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-5">
-          <Card className="lg:col-span-3">
+        <Card>
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-base">Stock on hand</CardTitle>
@@ -156,35 +228,35 @@ export default async function InventoryPage({
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                      <th className="px-4 py-2 font-medium">Item</th>
-                      <th className="px-4 py-2 font-medium">Kind</th>
-                      <th className="px-4 py-2 text-right font-medium">Stock</th>
-                      <th className="px-4 py-2 text-right font-medium">Avg cost</th>
-                      <th className="px-4 py-2 text-right font-medium">Value</th>
-                      <th className="hidden px-4 py-2 font-medium md:table-cell">Alert</th>
-                      <th className="px-4 py-2 text-right font-medium">Adjust</th>
+                      <th className="px-3 py-1.5 font-medium">Item</th>
+                      <th className="px-3 py-1.5 font-medium">Kind</th>
+                      <th className="px-3 py-1.5 text-right font-medium">Stock</th>
+                      <th className="px-3 py-1.5 text-right font-medium">Avg cost</th>
+                      <th className="px-3 py-1.5 text-right font-medium">Value</th>
+                      <th className="hidden px-3 py-1.5 font-medium md:table-cell">Alert</th>
+                      <th className="px-3 py-1.5 text-right font-medium">Adjust</th>
                     </tr>
                   </thead>
                   <tbody>
                     {rows.map((i) => (
                       <tr key={i.id} className="border-t last:border-b-0">
-                        <td className="px-4 py-2">
+                        <td className="px-3 py-1.5">
                           <span className="font-medium">{i.name}</span>
                           {!i.active && <Badge variant="muted" className="ml-2">Inactive</Badge>}
                         </td>
-                        <td className="px-4 py-2 text-xs">
+                        <td className="px-3 py-1.5 text-xs">
                           {ITEM_KIND_LABELS[i.kind as ItemKind] ?? i.kind}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-xs">
+                        <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs">
                           {formatQtyFromMilli(i.stockQtyMilli)} {i.unit}
                         </td>
-                        <td className="px-4 py-2 text-right font-mono text-xs">
+                        <td className="px-3 py-1.5 text-right font-mono text-xs">
                           {i.avgCostPaisa > 0 ? formatNPR(i.avgCostPaisa) : "—"}
                         </td>
-                        <td className="px-4 py-2 text-right font-mono text-xs font-semibold">
+                        <td className="px-3 py-1.5 text-right font-mono text-xs font-semibold">
                           {formatNPR(i.valuePaisa)}
                         </td>
-                        <td className="hidden px-4 py-2 md:table-cell">
+                        <td className="hidden px-3 py-1.5 md:table-cell">
                           {i.stockQtyMilli <= 0 ? (
                             <Badge variant="muted">Out of stock</Badge>
                           ) : i.low ? (
@@ -195,10 +267,12 @@ export default async function InventoryPage({
                             <span className="text-xs text-muted-foreground">OK</span>
                           )}
                         </td>
-                        <td className="px-4 py-2 text-right">
+                        <td className="px-3 py-1.5 text-right">
                           {i.stockQtyMilli > 0 && i.active && (
                             <Button asChild variant="ghost" size="sm">
-                              <Link href={`/inventory?item=${i.id}#adjust`}>Adjust</Link>
+                              <Link href={adjustHref(i.id)} scroll={false}>
+                                Adjust
+                              </Link>
                             </Button>
                           )}
                         </td>
@@ -208,29 +282,33 @@ export default async function InventoryPage({
                 </table>
               </div>
             </CardContent>
-          </Card>
-
-          <Card id="adjust" className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <ClipboardMinus className="h-4 w-4" />
-                Stock adjustment
-              </CardTitle>
-              <CardDescription>Wastage, expiry or internal salon use. Posts a voucher at average cost.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {adjustable.length === 0 ? (
-                <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-                  <Package className="h-7 w-7 text-muted-foreground/50" />
-                  No stock on hand to adjust. Record a purchase first.
-                </div>
-              ) : (
-                <AdjustStockForm items={adjustable} defaultItemId={itemParam} />
-              )}
-            </CardContent>
-          </Card>
-        </div>
+        </Card>
       )}
+
+      <RegisterFilterCard
+        action="/inventory"
+        dateFilter={dateFilter}
+        activeFilterCount={activeFilterCount}
+        resultCount={totalAdjustments}
+        resultLabel="stock adjustments"
+        fields={[
+          {
+            kind: "text",
+            name: "q",
+            label: "Search",
+            value: q,
+            placeholder: "Adjustment no., item or note",
+            maxLength: REGISTER_SEARCH_MAX,
+          },
+          {
+            kind: "select",
+            name: "type",
+            label: "Reason",
+            value: type,
+            options: TYPE_OPTIONS,
+          },
+        ]}
+      />
 
       <Card>
         <CardHeader className="pb-3">
@@ -242,33 +320,46 @@ export default async function InventoryPage({
         </CardHeader>
         <CardContent className="p-0">
           {adjustments.length === 0 ? (
-            <p className="px-6 py-8 text-center text-sm text-muted-foreground">No stock adjustments yet.</p>
+            <p className="px-6 py-8 text-center text-sm text-muted-foreground">
+              {activeFilterCount > 0 ? (
+                <>
+                  No stock adjustments match these filters.{" "}
+                  <Link href="/inventory" className="font-medium text-primary hover:underline">
+                    Clear filters
+                  </Link>
+                </>
+              ) : dateFilter.isDefault ? (
+                "No stock adjustments in the current fiscal year. Change the BS date range, month or quarter."
+              ) : (
+                "No stock adjustments yet."
+              )}
+            </p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="px-4 py-2 font-medium">Adjustment no.</th>
-                    <th className="px-4 py-2 font-medium">Date</th>
-                    <th className="px-4 py-2 font-medium">Item</th>
-                    <th className="px-4 py-2 font-medium">Reason</th>
-                    <th className="px-4 py-2 text-right font-medium">Qty</th>
-                    <th className="px-4 py-2 text-right font-medium">Value</th>
+                    <th className="px-3 py-1.5 font-medium">Adjustment no.</th>
+                    <th className="px-3 py-1.5 font-medium">Date</th>
+                    <th className="px-3 py-1.5 font-medium">Item</th>
+                    <th className="px-3 py-1.5 font-medium">Reason</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Qty</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Value</th>
                   </tr>
                 </thead>
                 <tbody>
                   {adjustments.map((a) => (
                     <tr key={a.id} className="border-t last:border-b-0">
-                      <td className="whitespace-nowrap px-4 py-2 font-mono text-xs">{a.adjustmentNo}</td>
-                      <td className="whitespace-nowrap px-4 py-2 text-xs">{a.bsDate}</td>
-                      <td className="px-4 py-2 text-xs">{a.item.name}</td>
-                      <td className="px-4 py-2 text-xs">
+                      <td className="whitespace-nowrap px-3 py-1.5 font-mono text-xs">{a.adjustmentNo}</td>
+                      <td className="whitespace-nowrap px-3 py-1.5 text-xs">{a.bsDate}</td>
+                      <td className="px-3 py-1.5 text-xs">{a.item.name}</td>
+                      <td className="px-3 py-1.5 text-xs">
                         {ADJUSTMENT_TYPE_LABELS[a.type as AdjustmentType] ?? a.type}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-xs">
+                      <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs">
                         {formatQtyFromMilli(a.qtyMilli)} {a.item.unit}
                       </td>
-                      <td className="px-4 py-2 text-right font-mono text-xs font-semibold">
+                      <td className="px-3 py-1.5 text-right font-mono text-xs font-semibold">
                         {formatNPR(a.valuePaisa)}
                       </td>
                     </tr>
@@ -282,10 +373,21 @@ export default async function InventoryPage({
             totalItems={totalAdjustments}
             pageSize={PAGE_SIZE}
             basePath="/inventory"
+            searchParams={filterQuery}
             itemLabel="adjustments"
           />
         </CardContent>
       </Card>
+
+      {action === "adjust" && adjustable.length > 0 && (
+        <QuickActionDialog
+          title="Stock adjustment"
+          description="Wastage, expiry or internal salon use. Posts a voucher at average cost."
+          closeHref={closeHref}
+        >
+          <AdjustStockForm items={adjustable} defaultItemId={itemParam} />
+        </QuickActionDialog>
+      )}
     </div>
   );
 }

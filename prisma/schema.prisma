@@ -16,77 +16,101 @@ datasource db {
 // ---------------------------------------------------------------------------
 
 model User {
-  id        String   @id @default(cuid())
-  username  String   @unique
-  name      String
-  role      String   // "ADMIN" | "CASHIER"
-  pinHash   String
-  passwordHash String? // optional bcrypt password hash for password sign-in
-  active    Boolean  @default(true)
-  sessionVersion Int @default(0) // increased on PIN/password change or disable to revoke sessions
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id             String   @id @default(cuid())
+  username       String   @unique
+  name           String
+  role           String // "ADMIN" | "CASHIER"
+  pinHash        String
+  passwordHash   String? // optional bcrypt password hash for password sign-in
+  active         Boolean  @default(true)
+  sessionVersion Int      @default(0) // increased on PIN/password change or disable to revoke sessions
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  vouchers        Voucher[]
-  audits          AuditLog[]
-  openedTills     TillSession[]    @relation("TillOpened")
-  closedTills     TillSession[]    @relation("TillClosed")
-  tillMovements   TillMovement[]
-  sales           Sale[]           @relation("SaleCashier")
-  dueReceipts     DueReceipt[]
-  purchases       Purchase[]
-  vendorPayments  VendorPayment[]
-  stockAdjustments StockAdjustment[]
-  salesReturns     SalesReturn[]
-  purchaseReturns  PurchaseReturn[]
-  walletTransactions WalletTransaction[]
-  fiscalYearCloses FiscalYearClose[]
-  appointments     Appointment[]
-  stocktakes       Stocktake[]
-  itemBatches      ItemBatch[]
-  passkeys         PasskeyCredential[]
-  priceChanges     ItemPriceHistory[]
-  paymentSettlements PaymentSettlement[]
-  vatReturns       VatReturn[]
-  salaryRevisions  StaffSalaryRevision[]
-  staffAdvances    StaffAdvance[]
+  vouchers               Voucher[]
+  audits                 AuditLog[]
+  openedTills            TillSession[]           @relation("TillOpened")
+  closedTills            TillSession[]           @relation("TillClosed")
+  tillMovements          TillMovement[]
+  sales                  Sale[]                  @relation("SaleCashier")
+  dueReceipts            DueReceipt[]
+  purchases              Purchase[]
+  vendorPayments         VendorPayment[]
+  stockAdjustments       StockAdjustment[]
+  salesReturns           SalesReturn[]
+  purchaseReturns        PurchaseReturn[]
+  walletTransactions     WalletTransaction[]
+  fiscalYearCloses       FiscalYearClose[]
+  appointments           Appointment[]
+  stocktakes             Stocktake[]
+  itemBatches            ItemBatch[]
+  passkeys               PasskeyCredential[]
+  priceChanges           ItemPriceHistory[]
+  paymentSettlements     PaymentSettlement[]
+  vatReturns             VatReturn[]
+  salaryRevisions        StaffSalaryRevision[]
+  staffAdvances          StaffAdvance[]
   staffAdvanceRepayments StaffAdvanceRepayment[]
-  staffPayments    StaffPayment[]
-  payrollRuns      PayrollRun[]
-  enrollments      Enrollment[]
-  feeReceipts      StudentFeeReceipt[]
-  feeAdjustments   FeeAdjustment[]
-  bsCalendarYears  BsCalendarYear[]
-  stockMovements   StockMovement[]
+  staffPayments          StaffPayment[]
+  payrollRuns            PayrollRun[]
+  enrollments            Enrollment[]
+  feeReceipts            StudentFeeReceipt[]
+  feeAdjustments         FeeAdjustment[]
+  bsCalendarYears        BsCalendarYear[]
+  stockMovements         StockMovement[]
+  createdFiscalYears     FiscalYear[]            @relation("FiscalYearCreatedBy")
+}
+
+// Accounting periods created by the user. Dates are typed in BS and are not
+// derived from the BS calendar at runtime. Vouchers link to one fiscal year.
+model FiscalYear {
+  id          String    @id @default(cuid())
+  name        String    @unique // "2083/84"
+  startBsDate String // user-entered start, e.g. "2083-04-01"
+  endBsDate   String // user-entered end, e.g. "2084-03-32"
+  startAdDate DateTime
+  endAdDate   DateTime
+  status      String    @default("OPEN") // "OPEN" | "CLOSED"
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  closedAt    DateTime?
+
+  createdBy User?            @relation("FiscalYearCreatedBy", fields: [createdById], references: [id])
+  vouchers  Voucher[]
+  closing   FiscalYearClose?
+
+  @@index([startAdDate, endAdDate])
+  @@index([status])
 }
 
 model CompanyProfile {
-  id              Int      @id @default(1)
-  name            String
-  address         String   @default("")
-  phone           String   @default("")
-  panNo           String   @default("")
-  vatNo           String   @default("")
-  billingType     String   @default("PAN") // PAN or VAT tax payer type
-  vatEnabled      Boolean  @default(false)
-  vatRatePercent  Int      @default(13)
-  legalName       String   @default("")
-  registrationNo  String   @default("")
-  tagline         String   @default("")
-  email           String   @default("")
-  website         String   @default("")
-  city            String   @default("")
-  logoPreset      String   @default("PARLOUR")
-  logoDataUrl     String   @default("")
-  invoicePrefix   String   @default("INV")
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id             Int      @id @default(1)
+  name           String
+  address        String   @default("")
+  phone          String   @default("")
+  panNo          String   @default("")
+  vatNo          String   @default("")
+  billingType    String   @default("PAN") // PAN or VAT tax payer type
+  vatEnabled     Boolean  @default(false)
+  vatRatePercent Int      @default(13)
+  legalName      String   @default("")
+  registrationNo String   @default("")
+  tagline        String   @default("")
+  email          String   @default("")
+  website        String   @default("")
+  city           String   @default("")
+  logoPreset     String   @default("PARLOUR")
+  logoDataUrl    String   @default("")
+  invoicePrefix  String   @default("INV")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }
 
 model AuditLog {
   id        String   @id @default(cuid())
   userId    String?
-  action    String   // e.g. "LOGIN", "ACCOUNT_CREATE", "VOUCHER_POST"
+  action    String // e.g. "LOGIN", "ACCOUNT_CREATE", "VOUCHER_POST"
   entity    String
   entityId  String?
   details   String?
@@ -104,35 +128,35 @@ model AuditLog {
 // ---------------------------------------------------------------------------
 
 model Account {
-  id                 String   @id @default(cuid())
-  code               String   @unique
-  name               String
+  id                  String   @id @default(cuid())
+  code                String   @unique
+  name                String
   // "ASSET" | "LIABILITY" | "EQUITY" | "INCOME" | "COGS" | "EXPENSE"
-  type               String
+  type                String
   // "CURRENT_ASSET" | "NON_CURRENT_ASSET" | "CONTRA_ASSET" | "CURRENT_LIABILITY" |
   // "NON_CURRENT_LIABILITY" | "EQUITY" | "REVENUE" | "CONTRA_REVENUE" |
   // "DIRECT_COST" | "OPERATING_EXPENSE" | "OTHER_INCOME"
-  classification     String
-  normalBalance      String   // "DEBIT" | "CREDIT"
-  parentId           String?
-  isGroup            Boolean  @default(false)
-  isSystem           Boolean  @default(false)
-  isCash             Boolean  @default(false)
-  isTill             Boolean  @default(false)
-  isBank             Boolean  @default(false)
-  openingBalancePaisa Int     @default(0) // signed: positive on normal side
-  active             Boolean  @default(true)
-  description        String?
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  classification      String
+  normalBalance       String // "DEBIT" | "CREDIT"
+  parentId            String?
+  isGroup             Boolean  @default(false)
+  isSystem            Boolean  @default(false)
+  isCash              Boolean  @default(false)
+  isTill              Boolean  @default(false)
+  isBank              Boolean  @default(false)
+  openingBalancePaisa Int      @default(0) // signed: positive on normal side
+  active              Boolean  @default(true)
+  description         String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
-  parent        Account?       @relation("AccountTree", fields: [parentId], references: [id])
-  children      Account[]      @relation("AccountTree")
-  lines         VoucherLine[]
-  bankAccount   BankAccount?
-  tillMovements TillMovement[]
-  openedTillSessions TillSession[] @relation("TillOpeningAccount")
-  closedTillSessions TillSession[] @relation("TillClosingAccount")
+  parent             Account?       @relation("AccountTree", fields: [parentId], references: [id])
+  children           Account[]      @relation("AccountTree")
+  lines              VoucherLine[]
+  bankAccount        BankAccount?
+  tillMovements      TillMovement[]
+  openedTillSessions TillSession[]  @relation("TillOpeningAccount")
+  closedTillSessions TillSession[]  @relation("TillClosingAccount")
 
   @@index([type])
   @@index([classification])
@@ -147,49 +171,51 @@ model Account {
 model Voucher {
   id           String   @id @default(cuid())
   voucherNo    String   @unique
-  type         String   // "SALES" | "RECEIPT" | "PAYMENT" | "PURCHASE" | "CONTRA" | "JOURNAL" | "REVERSAL" | "CREDIT_NOTE" | "DEBIT_NOTE" | "STOCK_ADJUSTMENT" | "TILL_CLOSE" | "SALES_RETURN" | "PURCHASE_RETURN" | "CLOSING" | "OPENING"
+  type         String // "SALES" | "RECEIPT" | "PAYMENT" | "PURCHASE" | "CONTRA" | "JOURNAL" | "REVERSAL" | "CREDIT_NOTE" | "DEBIT_NOTE" | "STOCK_ADJUSTMENT" | "TILL_CLOSE" | "SALES_RETURN" | "PURCHASE_RETURN" | "CLOSING" | "OPENING"
   status       String   @default("POSTED") // "POSTED" | "REVERSED"
   adDate       DateTime
-  bsDate       String   // "YYYY-MM-DD"
-  bsFiscalYear String   // "2083/84"
+  bsDate       String // "YYYY-MM-DD"
+  bsFiscalYear String // "2083/84" (snapshot of the linked FiscalYear.name)
+  fiscalYearId String?
   narration    String?
-  totalPaisa   Int      // sum of debits (= sum of credits)
+  totalPaisa   Int // sum of debits (= sum of credits)
   createdById  String
   createdAt    DateTime @default(now())
 
   reversedById String?  @unique
-  reversedBy   Voucher?  @relation("ReversalLink", fields: [reversedById], references: [id])
-  reverses     Voucher?  @relation("ReversalLink")
+  reversedBy   Voucher? @relation("ReversalLink", fields: [reversedById], references: [id])
+  reverses     Voucher? @relation("ReversalLink")
 
-  createdBy       User             @relation(fields: [createdById], references: [id])
-  lines           VoucherLine[]
-  tillSession     TillSession?     @relation("TillCloseVoucher")
-  openingTillSession  TillSession? @relation("TillOpeningVoucher")
-  handoverTillSession TillSession? @relation("TillHandoverVoucher")
-  tillMovement    TillMovement?
-  sale            Sale?
-  dueReceipt      DueReceipt?
-  purchase        Purchase?
-  vendorPayment   VendorPayment?
-  stockAdjustment StockAdjustment?
-  salesReturn     SalesReturn?
-  purchaseReturn  PurchaseReturn?
-  walletTransaction WalletTransaction?
-  stocktake       Stocktake?
-  stockMovements  StockMovement[]
-  fiscalYearClose FiscalYearClose? @relation("FiscalYearClosingVoucher")
-  staffAdvance    StaffAdvance?
+  createdBy             User                   @relation(fields: [createdById], references: [id])
+  fiscalYear            FiscalYear?            @relation(fields: [fiscalYearId], references: [id])
+  lines                 VoucherLine[]
+  tillSession           TillSession?           @relation("TillCloseVoucher")
+  openingTillSession    TillSession?           @relation("TillOpeningVoucher")
+  handoverTillSession   TillSession?           @relation("TillHandoverVoucher")
+  tillMovement          TillMovement?
+  sale                  Sale?
+  dueReceipt            DueReceipt?
+  purchase              Purchase?
+  vendorPayment         VendorPayment?
+  stockAdjustment       StockAdjustment?
+  salesReturn           SalesReturn?
+  purchaseReturn        PurchaseReturn?
+  walletTransaction     WalletTransaction?
+  stocktake             Stocktake?
+  stockMovements        StockMovement[]
+  fiscalYearClose       FiscalYearClose?       @relation("FiscalYearClosingVoucher")
+  staffAdvance          StaffAdvance?
   staffAdvanceRepayment StaffAdvanceRepayment?
-  staffPayment    StaffPayment?
-  payrollRun      PayrollRun?
-  enrollment      Enrollment?
-  feeReceipt      StudentFeeReceipt?
-  feeAdjustment   FeeAdjustment?
-  paymentSettlement PaymentSettlement? @relation("SettlementVoucher")
+  staffPayment          StaffPayment?
+  payrollRun            PayrollRun?
+  enrollment            Enrollment?
+  feeReceipt            StudentFeeReceipt?
+  feeAdjustment         FeeAdjustment?
+  paymentSettlement     PaymentSettlement?     @relation("SettlementVoucher")
 
-  @@index([adDate])
-  @@index([bsFiscalYear])
-  @@index([type])
+  @@index([adDate, createdAt])
+  @@index([bsFiscalYear, adDate])
+  @@index([fiscalYearId])
   @@index([type, bsFiscalYear, voucherNo])
 }
 
@@ -230,20 +256,20 @@ model BankAccount {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  account       Account         @relation(fields: [accountId], references: [id])
-  salePayments  SalePayment[]
-  dueReceipts   DueReceipt[]
-  purchases     Purchase[]
-  vendorPayments VendorPayment[]
-  salesReturns  SalesReturn[]
-  walletTransactions WalletTransaction[]
-  paymentSettlements PaymentSettlement[] @relation("SettlementDestinationBank")
-  sourcePaymentSettlements PaymentSettlement[] @relation("SettlementSourceBank")
-  staffAdvances        StaffAdvance[]
-  staffAdvanceRepayments StaffAdvanceRepayment[]
-  staffPayments        StaffPayment[]
-  feeReceipts          StudentFeeReceipt[]
-  feeAdjustments       FeeAdjustment[]
+  account                  Account                 @relation(fields: [accountId], references: [id])
+  salePayments             SalePayment[]
+  dueReceipts              DueReceipt[]
+  purchases                Purchase[]
+  vendorPayments           VendorPayment[]
+  salesReturns             SalesReturn[]
+  walletTransactions       WalletTransaction[]
+  paymentSettlements       PaymentSettlement[]     @relation("SettlementDestinationBank")
+  sourcePaymentSettlements PaymentSettlement[]     @relation("SettlementSourceBank")
+  staffAdvances            StaffAdvance[]
+  staffAdvanceRepayments   StaffAdvanceRepayment[]
+  staffPayments            StaffPayment[]
+  feeReceipts              StudentFeeReceipt[]
+  feeAdjustments           FeeAdjustment[]
 }
 
 model Customer {
@@ -258,12 +284,12 @@ model Customer {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
-  sales       Sale[]
-  dueReceipts DueReceipt[]
-  salesReturns SalesReturn[]
-  wallet      CustomerWallet?
+  sales              Sale[]
+  dueReceipts        DueReceipt[]
+  salesReturns       SalesReturn[]
+  wallet             CustomerWallet?
   walletTransactions WalletTransaction[]
-  appointments Appointment[]
+  appointments       Appointment[]
 
   @@index([name])
 }
@@ -280,8 +306,8 @@ model Vendor {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  purchases      Purchase[]
-  vendorPayments VendorPayment[]
+  purchases       Purchase[]
+  vendorPayments  VendorPayment[]
   purchaseReturns PurchaseReturn[]
 
   @@index([name])
@@ -309,17 +335,17 @@ model Item {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
-  category         Category?        @relation(fields: [categoryId], references: [id])
-  priceHistory     ItemPriceHistory[]
-  skuHistory       ItemSkuHistory[]
-  saleItems        SaleItem[]
-  purchaseLines    PurchaseLine[]
-  stockAdjustments StockAdjustment[]
-  salesReturnLines SalesReturnLine[]
-  purchaseReturnLines PurchaseReturnLine[]
-  batches          ItemBatch[]
-  stockMovements   StockMovement[]
-  stocktakeLines   StocktakeLine[]
+  category               Category?               @relation(fields: [categoryId], references: [id])
+  priceHistory           ItemPriceHistory[]
+  skuHistory             ItemSkuHistory[]
+  saleItems              SaleItem[]
+  purchaseLines          PurchaseLine[]
+  stockAdjustments       StockAdjustment[]
+  salesReturnLines       SalesReturnLine[]
+  purchaseReturnLines    PurchaseReturnLine[]
+  batches                ItemBatch[]
+  stockMovements         StockMovement[]
+  stocktakeLines         StocktakeLine[]
   serviceConsumables     ServiceConsumable[]     @relation("ServiceConsumableService")
   consumableLinks        ServiceConsumable[]     @relation("ServiceConsumableConsumable")
   saleConsumables        SaleConsumable[]
@@ -331,39 +357,39 @@ model Item {
 }
 
 model TillSession {
-  id                 String    @id @default(cuid())
-  sessionNo          String    @unique
-  status             String    @default("OPEN") // "OPEN" | "CLOSED"
+  id                String    @id @default(cuid())
+  sessionNo         String    @unique
+  status            String    @default("OPEN") // "OPEN" | "CLOSED"
   // Business day of the session (dual date invariant)
-  adDate             DateTime
-  bsDate             String
-  bsFiscalYear       String
-  openingFloatPaisa  Int
-  openingDenomsJson  String?
-  openedById         String
-  openedAt           DateTime  @default(now())
-  closedById         String?
-  closedAt           DateTime?
-  expectedCashPaisa  Int?
-  actualCashPaisa    Int?
-  differencePaisa    Int? // actual - expected; positive = over, negative = short
-  closingDenomsJson  String?
-  closeNote          String?
-  closeVoucherId     String?   @unique
-  openingAccountId   String?
-  openingVoucherId   String?   @unique
-  closingAccountId   String?
-  handoverVoucherId  String?   @unique
+  adDate            DateTime
+  bsDate            String
+  bsFiscalYear      String
+  openingFloatPaisa Int
+  openingDenomsJson String?
+  openedById        String
+  openedAt          DateTime  @default(now())
+  closedById        String?
+  closedAt          DateTime?
+  expectedCashPaisa Int?
+  actualCashPaisa   Int?
+  differencePaisa   Int? // actual - expected; positive = over, negative = short
+  closingDenomsJson String?
+  closeNote         String?
+  closeVoucherId    String?   @unique
+  openingAccountId  String?
+  openingVoucherId  String?   @unique
+  closingAccountId  String?
+  handoverVoucherId String?   @unique
 
-  openedBy     User           @relation("TillOpened", fields: [openedById], references: [id])
-  closedBy     User?          @relation("TillClosed", fields: [closedById], references: [id])
-  closeVoucher Voucher?       @relation("TillCloseVoucher", fields: [closeVoucherId], references: [id])
-  openingAccount  Account?    @relation("TillOpeningAccount", fields: [openingAccountId], references: [id])
-  closingAccount  Account?    @relation("TillClosingAccount", fields: [closingAccountId], references: [id])
-  openingVoucher  Voucher?    @relation("TillOpeningVoucher", fields: [openingVoucherId], references: [id])
-  handoverVoucher Voucher?    @relation("TillHandoverVoucher", fields: [handoverVoucherId], references: [id])
-  movements    TillMovement[]
-  sales        Sale[]
+  openedBy        User           @relation("TillOpened", fields: [openedById], references: [id])
+  closedBy        User?          @relation("TillClosed", fields: [closedById], references: [id])
+  closeVoucher    Voucher?       @relation("TillCloseVoucher", fields: [closeVoucherId], references: [id])
+  openingAccount  Account?       @relation("TillOpeningAccount", fields: [openingAccountId], references: [id])
+  closingAccount  Account?       @relation("TillClosingAccount", fields: [closingAccountId], references: [id])
+  openingVoucher  Voucher?       @relation("TillOpeningVoucher", fields: [openingVoucherId], references: [id])
+  handoverVoucher Voucher?       @relation("TillHandoverVoucher", fields: [handoverVoucherId], references: [id])
+  movements       TillMovement[]
+  sales           Sale[]
 
   @@index([status])
   @@index([adDate])
@@ -398,8 +424,8 @@ model TillMovement {
 // ---------------------------------------------------------------------------
 
 model Sale {
-  id             String   @id @default(cuid())
-  invoiceNo      String   @unique // same as the SALES voucher number (INV-2083-0001)
+  id             String    @id @default(cuid())
+  invoiceNo      String    @unique // same as the SALES voucher number (INV-2083-0001)
   adDate         DateTime
   bsDate         String
   bsFiscalYear   String
@@ -408,54 +434,54 @@ model Sale {
   customerId     String? // required when any part of the bill is on credit
   cashierId      String
   tillSessionId  String
-  voucherId      String   @unique
+  voucherId      String    @unique
   subtotalPaisa  Int // gross before bill discount
-  discountPaisa  Int      @default(0)
+  discountPaisa  Int       @default(0)
   totalPaisa     Int // net payable
-  costTotalPaisa Int      @default(0) // COGS at weighted average cost
-  vatPaisa       Int      @default(0)
-  vatRatePercent Int      @default(0)
+  costTotalPaisa Int       @default(0) // COGS at weighted average cost
+  vatPaisa       Int       @default(0)
+  vatRatePercent Int       @default(0)
   notes          String?
-  createdAt      DateTime @default(now())
+  createdAt      DateTime  @default(now())
 
-  customer    Customer?     @relation(fields: [customerId], references: [id])
-  cashier     User          @relation("SaleCashier", fields: [cashierId], references: [id])
-  tillSession TillSession   @relation(fields: [tillSessionId], references: [id])
-  voucher     Voucher       @relation(fields: [voucherId], references: [id])
-  items       SaleItem[]
-  payments    SalePayment[]
+  customer     Customer?        @relation(fields: [customerId], references: [id])
+  cashier      User             @relation("SaleCashier", fields: [cashierId], references: [id])
+  tillSession  TillSession      @relation(fields: [tillSessionId], references: [id])
+  voucher      Voucher          @relation(fields: [voucherId], references: [id])
+  items        SaleItem[]
+  payments     SalePayment[]
   salesReturns SalesReturn[]
-  consumables SaleConsumable[]
+  consumables  SaleConsumable[]
 
-  @@index([adDate])
+  @@index([adDate, createdAt])
   @@index([bsFiscalYear])
   @@index([customerId])
   @@index([tillSessionId])
 }
 
 model SaleItem {
-  id             String @id @default(cuid())
-  saleId         String
-  itemId         String
-  itemName       String // snapshot at sale time
-  kind           String // SERVICE | RETAIL_PRODUCT
-  unit           String
-  qtyMilli       Int
-  unitPricePaisa Int
-  lineTotalPaisa Int
-  discountPaisa  Int    @default(0) // line-level discount
-  unitCostPaisa  Int    @default(0) // weighted average cost at sale time
-  costPaisa      Int    @default(0)
-  staffId        String?
-  staffName      String?
-  commissionRateBp Int  @default(0)
-  commissionPaisa Int   @default(0)
+  id               String  @id @default(cuid())
+  saleId           String
+  itemId           String
+  itemName         String // snapshot at sale time
+  kind             String // SERVICE | RETAIL_PRODUCT
+  unit             String
+  qtyMilli         Int
+  unitPricePaisa   Int
+  lineTotalPaisa   Int
+  discountPaisa    Int     @default(0) // line-level discount
+  unitCostPaisa    Int     @default(0) // weighted average cost at sale time
+  costPaisa        Int     @default(0)
+  staffId          String?
+  staffName        String?
+  commissionRateBp Int     @default(0)
+  commissionPaisa  Int     @default(0)
 
-  sale Sale @relation(fields: [saleId], references: [id])
-  item Item @relation(fields: [itemId], references: [id])
-  staff Staff? @relation(fields: [staffId], references: [id])
+  sale             Sale              @relation(fields: [saleId], references: [id])
+  item             Item              @relation(fields: [itemId], references: [id])
+  staff            Staff?            @relation(fields: [staffId], references: [id])
   salesReturnLines SalesReturnLine[]
-  consumables SaleConsumable[]
+  consumables      SaleConsumable[]
 
   @@index([saleId])
   @@index([itemId])
@@ -492,9 +518,9 @@ model SaleConsumable {
   costPaisa     Int
   createdAt     DateTime @default(now())
 
-  sale       Sale       @relation(fields: [saleId], references: [id])
-  saleItem   SaleItem   @relation(fields: [saleItemId], references: [id])
-  item       Item       @relation(fields: [itemId], references: [id])
+  sale        Sale                    @relation(fields: [saleId], references: [id])
+  saleItem    SaleItem                @relation(fields: [saleItemId], references: [id])
+  item        Item                    @relation(fields: [itemId], references: [id])
   returnLines SalesReturnConsumable[]
 
   @@index([saleId])
@@ -511,15 +537,16 @@ model SalePayment {
   bankAccountId String?
   provider      String? // QR / wallet provider code for BANK payments (ESEWA, KHALTI, NEPALPAY, FONEPAY, BANK_QR, OTHER)
   providerTxnId String?
-  feePaisa      Int      @default(0) // provider fee kept out of the bank credit (posted to 6050 Bank Charges)
+  feePaisa      Int     @default(0) // provider fee kept out of the bank credit (posted to 6050 Bank Charges)
   settlementId  String? // QR settlement that moved this payment out of a QR clearing account
 
-  sale        Sale              @relation(fields: [saleId], references: [id])
-  bankAccount BankAccount?      @relation(fields: [bankAccountId], references: [id])
+  sale        Sale               @relation(fields: [saleId], references: [id])
+  bankAccount BankAccount?       @relation(fields: [bankAccountId], references: [id])
   settlement  PaymentSettlement? @relation(fields: [settlementId], references: [id])
 
   @@index([saleId])
   @@index([settlementId])
+  @@index([bankAccountId, settlementId])
 }
 
 model DueReceipt {
@@ -538,52 +565,53 @@ model DueReceipt {
   createdById   String
   createdAt     DateTime @default(now())
 
-  customer    Customer          @relation(fields: [customerId], references: [id])
-  bankAccount BankAccount?      @relation(fields: [bankAccountId], references: [id])
-  voucher     Voucher           @relation(fields: [voucherId], references: [id])
+  customer    Customer           @relation(fields: [customerId], references: [id])
+  bankAccount BankAccount?       @relation(fields: [bankAccountId], references: [id])
+  voucher     Voucher            @relation(fields: [voucherId], references: [id])
   settlement  PaymentSettlement? @relation(fields: [settlementId], references: [id])
-  createdBy   User              @relation(fields: [createdById], references: [id])
+  createdBy   User               @relation(fields: [createdById], references: [id])
 
   @@index([customerId])
   @@index([settlementId])
-  @@index([adDate])
+  @@index([adDate, createdAt])
   @@index([bsFiscalYear])
+  @@index([bankAccountId, settlementId])
 }
 
 model Purchase {
-  id            String   @id @default(cuid())
-  purchaseNo    String   @unique // same as the PURCHASE voucher number (PUR-2083-0001)
+  id             String    @id @default(cuid())
+  purchaseNo     String    @unique // same as the PURCHASE voucher number (PUR-2083-0001)
   supplierBillNo String?
-  vendorId      String
-  adDate        DateTime
-  bsDate        String
-  bsFiscalYear  String
-  dueDate       DateTime? // credit due date snapshot (null when not on credit)
-  dueBsDate     String?
-  totalPaisa    Int
-  paymentMode   String // "CREDIT" | "CASH" | "BANK"
-  bankAccountId String?
-  voucherId     String   @unique
-  vatPaisa       Int     @default(0)
-  vatRatePercent Int     @default(0)
-  notes         String?
-  createdById   String
-  createdAt     DateTime @default(now())
+  vendorId       String
+  adDate         DateTime
+  bsDate         String
+  bsFiscalYear   String
+  dueDate        DateTime? // credit due date snapshot (null when not on credit)
+  dueBsDate      String?
+  totalPaisa     Int
+  paymentMode    String // "CREDIT" | "CASH" | "BANK"
+  bankAccountId  String?
+  voucherId      String    @unique
+  vatPaisa       Int       @default(0)
+  vatRatePercent Int       @default(0)
+  notes          String?
+  createdById    String
+  createdAt      DateTime  @default(now())
 
-  vendor      Vendor         @relation(fields: [vendorId], references: [id])
-  bankAccount BankAccount?   @relation(fields: [bankAccountId], references: [id])
-  voucher     Voucher        @relation(fields: [voucherId], references: [id])
-  createdBy   User           @relation(fields: [createdById], references: [id])
-  lines       PurchaseLine[]
+  vendor          Vendor           @relation(fields: [vendorId], references: [id])
+  bankAccount     BankAccount?     @relation(fields: [bankAccountId], references: [id])
+  voucher         Voucher          @relation(fields: [voucherId], references: [id])
+  createdBy       User             @relation(fields: [createdById], references: [id])
+  lines           PurchaseLine[]
   purchaseReturns PurchaseReturn[]
 
   @@index([vendorId])
-  @@index([adDate])
+  @@index([adDate, createdAt])
   @@index([bsFiscalYear])
 }
 
 model PurchaseLine {
-  id             String @id @default(cuid())
+  id             String    @id @default(cuid())
   purchaseId     String
   itemId         String
   itemName       String
@@ -597,12 +625,13 @@ model PurchaseLine {
   expiryBsDate   String?
   batchId        String?
 
-  purchase Purchase @relation(fields: [purchaseId], references: [id])
-  item     Item     @relation(fields: [itemId], references: [id])
+  purchase            Purchase             @relation(fields: [purchaseId], references: [id])
+  item                Item                 @relation(fields: [itemId], references: [id])
   purchaseReturnLines PurchaseReturnLine[]
 
   @@index([purchaseId])
   @@index([itemId])
+  @@index([batchId])
 }
 
 model VendorPayment {
@@ -626,30 +655,30 @@ model VendorPayment {
   createdBy   User         @relation(fields: [createdById], references: [id])
 
   @@index([vendorId])
-  @@index([adDate])
+  @@index([adDate, createdAt])
   @@index([bsFiscalYear])
 }
 
 // One row for every stock change. qtyMilli and valuePaisa are signed: positive increases
 // stock, negative decreases it. category maps each row to the Stock Ledger report columns.
 model StockMovement {
-  id             String   @id @default(cuid())
-  itemId         String
-  type           String   // OPENING | PURCHASE | SALE | SALES_RETURN | PURCHASE_RETURN | STOCK_ADJUSTMENT | STOCKTAKE | REVERSAL
-  category       String   // RECEIVED | DELIVERED | DAMAGED
-  qtyMilli       Int      // signed quantity x 1000
-  unitCostPaisa  Int      @default(0) // cost per whole unit applied to this movement
-  valuePaisa     Int      // signed value in paisa
-  wacAfterPaisa  Int      @default(0) // weighted average cost after this movement
-  adDate         DateTime
-  bsDate         String
-  bsFiscalYear   String
-  voucherId      String?
-  sourceType     String?  // PURCHASE | SALE | SALES_RETURN | PURCHASE_RETURN | STOCK_ADJUSTMENT | STOCKTAKE | OPENING_BALANCE | OPENING_CUTOVER | REVERSAL
-  sourceId       String?
-  note           String?
-  createdById    String
-  createdAt      DateTime @default(now())
+  id            String   @id @default(cuid())
+  itemId        String
+  type          String // OPENING | PURCHASE | SALE | SALES_RETURN | PURCHASE_RETURN | STOCK_ADJUSTMENT | STOCKTAKE | REVERSAL
+  category      String // RECEIVED | DELIVERED | DAMAGED
+  qtyMilli      Int // signed quantity x 1000
+  unitCostPaisa Int      @default(0) // cost per whole unit applied to this movement
+  valuePaisa    Int // signed value in paisa
+  wacAfterPaisa Int      @default(0) // weighted average cost after this movement
+  adDate        DateTime
+  bsDate        String
+  bsFiscalYear  String
+  voucherId     String?
+  sourceType    String? // PURCHASE | SALE | SALES_RETURN | PURCHASE_RETURN | STOCK_ADJUSTMENT | STOCKTAKE | OPENING_BALANCE | OPENING_CUTOVER | REVERSAL
+  sourceId      String?
+  note          String?
+  createdById   String
+  createdAt     DateTime @default(now())
 
   item           Item                 @relation(fields: [itemId], references: [id])
   voucher        Voucher?             @relation(fields: [voucherId], references: [id])
@@ -679,27 +708,27 @@ model StockBatchMovement {
 }
 
 model StockAdjustment {
-  id             String   @id @default(cuid())
-  adjustmentNo   String   @unique // same as the STOCK_ADJUSTMENT voucher number (STK-2083-0001)
-  itemId         String
-  type           String // "WASTAGE" | "EXPIRED" | "INTERNAL_USE" | "OTHER"
-  qtyMilli       Int
-  unitCostPaisa  Int
-  valuePaisa     Int
-  voucherId      String   @unique
-  adDate         DateTime
-  bsDate         String
-  bsFiscalYear   String
-  note           String?
-  createdById    String
-  createdAt      DateTime @default(now())
+  id            String   @id @default(cuid())
+  adjustmentNo  String   @unique // same as the STOCK_ADJUSTMENT voucher number (STK-2083-0001)
+  itemId        String
+  type          String // "WASTAGE" | "EXPIRED" | "INTERNAL_USE" | "OTHER"
+  qtyMilli      Int
+  unitCostPaisa Int
+  valuePaisa    Int
+  voucherId     String   @unique
+  adDate        DateTime
+  bsDate        String
+  bsFiscalYear  String
+  note          String?
+  createdById   String
+  createdAt     DateTime @default(now())
 
   item      Item    @relation(fields: [itemId], references: [id])
   voucher   Voucher @relation(fields: [voucherId], references: [id])
   createdBy User    @relation(fields: [createdById], references: [id])
 
   @@index([itemId])
-  @@index([adDate])
+  @@index([adDate, createdAt])
 }
 
 // ---------------------------------------------------------------------------
@@ -707,37 +736,37 @@ model StockAdjustment {
 // ---------------------------------------------------------------------------
 
 model SalesReturn {
-  id             String   @id @default(cuid())
-  returnNo       String   @unique // same as the Sales Return voucher number (SRN)
-  saleId         String
-  customerId     String?
-  adDate         DateTime
-  bsDate         String
-  bsFiscalYear   String
-  subtotalPaisa  Int // returned gross value
-  discountPaisa  Int      @default(0) // discount reversed
-  vatPaisa       Int      @default(0)
-  totalPaisa     Int // refund value including VAT
-  restockCostPaisa Int    @default(0)
-  condition      String   @default("RESTOCK") // "RESTOCK" | "HOLD" | "WRITE_OFF"
-  refundMode     String // "CASH" | "BANK" | "DUE"
-  bankAccountId  String?
-  voucherId      String   @unique
-  note           String?
-  createdById    String
-  createdAt      DateTime @default(now())
+  id               String   @id @default(cuid())
+  returnNo         String   @unique // same as the Sales Return voucher number (SRN)
+  saleId           String
+  customerId       String?
+  adDate           DateTime
+  bsDate           String
+  bsFiscalYear     String
+  subtotalPaisa    Int // returned gross value
+  discountPaisa    Int      @default(0) // discount reversed
+  vatPaisa         Int      @default(0)
+  totalPaisa       Int // refund value including VAT
+  restockCostPaisa Int      @default(0)
+  condition        String   @default("RESTOCK") // "RESTOCK" | "HOLD" | "WRITE_OFF"
+  refundMode       String // "CASH" | "BANK" | "DUE"
+  bankAccountId    String?
+  voucherId        String   @unique
+  note             String?
+  createdById      String
+  createdAt        DateTime @default(now())
 
-  sale        Sale         @relation(fields: [saleId], references: [id])
-  customer    Customer?    @relation(fields: [customerId], references: [id])
-  bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id])
-  voucher     Voucher      @relation(fields: [voucherId], references: [id])
-  createdBy   User         @relation(fields: [createdById], references: [id])
-  lines       SalesReturnLine[]
+  sale                Sale                    @relation(fields: [saleId], references: [id])
+  customer            Customer?               @relation(fields: [customerId], references: [id])
+  bankAccount         BankAccount?            @relation(fields: [bankAccountId], references: [id])
+  voucher             Voucher                 @relation(fields: [voucherId], references: [id])
+  createdBy           User                    @relation(fields: [createdById], references: [id])
+  lines               SalesReturnLine[]
   restoredConsumables SalesReturnConsumable[]
 
   @@index([saleId])
   @@index([customerId])
-  @@index([adDate])
+  @@index([adDate, createdAt])
 }
 
 // Consumable usage restored by a sales return, linked to the original sale usage row.
@@ -763,22 +792,22 @@ model SalesReturnConsumable {
 }
 
 model SalesReturnLine {
-  id             String @id @default(cuid())
-  salesReturnId  String
-  saleItemId     String
-  itemId         String
-  itemName       String
-  kind           String
-  unit           String
-  qtyMilli       Int
-  unitPricePaisa Int
-  grossPaisa     Int
-  discountPaisa  Int    @default(0)
-  vatPaisa       Int    @default(0)
-  netPaisa       Int
-  restockQtyMilli Int   @default(0)
-  unitCostPaisa  Int    @default(0)
-  restockCostPaisa Int  @default(0)
+  id               String @id @default(cuid())
+  salesReturnId    String
+  saleItemId       String
+  itemId           String
+  itemName         String
+  kind             String
+  unit             String
+  qtyMilli         Int
+  unitPricePaisa   Int
+  grossPaisa       Int
+  discountPaisa    Int    @default(0)
+  vatPaisa         Int    @default(0)
+  netPaisa         Int
+  restockQtyMilli  Int    @default(0)
+  unitCostPaisa    Int    @default(0)
+  restockCostPaisa Int    @default(0)
 
   salesReturn SalesReturn @relation(fields: [salesReturnId], references: [id])
   saleItem    SaleItem    @relation(fields: [saleItemId], references: [id])
@@ -789,46 +818,46 @@ model SalesReturnLine {
 }
 
 model PurchaseReturn {
-  id            String   @id @default(cuid())
-  returnNo      String   @unique // same as the Purchase Return voucher number (PRN)
-  purchaseId    String
-  vendorId      String
-  adDate        DateTime
-  bsDate        String
-  bsFiscalYear  String
-  netPaisa      Int
-  vatPaisa      Int      @default(0)
-  totalPaisa    Int
-  voucherId     String   @unique
-  note          String?
-  claimReason   String?
-  createdById   String
-  createdAt     DateTime @default(now())
+  id           String   @id @default(cuid())
+  returnNo     String   @unique // same as the Purchase Return voucher number (PRN)
+  purchaseId   String
+  vendorId     String
+  adDate       DateTime
+  bsDate       String
+  bsFiscalYear String
+  netPaisa     Int
+  vatPaisa     Int      @default(0)
+  totalPaisa   Int
+  voucherId    String   @unique
+  note         String?
+  claimReason  String?
+  createdById  String
+  createdAt    DateTime @default(now())
 
-  purchase  Purchase @relation(fields: [purchaseId], references: [id])
-  vendor    Vendor   @relation(fields: [vendorId], references: [id])
-  voucher   Voucher  @relation(fields: [voucherId], references: [id])
-  createdBy User     @relation(fields: [createdById], references: [id])
+  purchase  Purchase             @relation(fields: [purchaseId], references: [id])
+  vendor    Vendor               @relation(fields: [vendorId], references: [id])
+  voucher   Voucher              @relation(fields: [voucherId], references: [id])
+  createdBy User                 @relation(fields: [createdById], references: [id])
   lines     PurchaseReturnLine[]
 
   @@index([purchaseId])
   @@index([vendorId])
-  @@index([adDate])
+  @@index([adDate, createdAt])
 }
 
 model PurchaseReturnLine {
-  id              String @id @default(cuid())
+  id               String @id @default(cuid())
   purchaseReturnId String
-  purchaseLineId  String
-  itemId          String
-  itemName        String
-  kind            String
-  unit            String
-  qtyMilli        Int
-  unitCostPaisa   Int
-  netPaisa        Int
-  vatPaisa        Int    @default(0)
-  totalPaisa      Int
+  purchaseLineId   String
+  itemId           String
+  itemName         String
+  kind             String
+  unit             String
+  qtyMilli         Int
+  unitCostPaisa    Int
+  netPaisa         Int
+  vatPaisa         Int    @default(0)
+  totalPaisa       Int
 
   purchaseReturn PurchaseReturn @relation(fields: [purchaseReturnId], references: [id])
   purchaseLine   PurchaseLine   @relation(fields: [purchaseLineId], references: [id])
@@ -868,32 +897,32 @@ model WalletTransaction {
   createdBy   User         @relation(fields: [createdById], references: [id])
 
   @@index([customerId])
-  @@index([adDate])
+  @@index([adDate, createdAt])
 }
 
 model Staff {
-  id               String    @id @default(cuid())
-  staffCode        String?   @unique
-  name             String
-  phone            String    @default("")
-  commissionRateBp Int       @default(0) // basis points: 1000 = 10.00%
-  payType          String    @default("COMMISSION") // "COMMISSION" | "SALARY" | "SALARY_COMMISSION"
-  monthlySalaryPaisa Int     @default(0)
-  payDay           Int       @default(1) // preferred salary pay day of the month (1-31)
-  joinAdDate       DateTime?
-  joinBsDate       String?
-  active           Boolean   @default(true)
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  id                 String    @id @default(cuid())
+  staffCode          String?   @unique
+  name               String
+  phone              String    @default("")
+  commissionRateBp   Int       @default(0) // basis points: 1000 = 10.00%
+  payType            String    @default("COMMISSION") // "COMMISSION" | "SALARY" | "SALARY_COMMISSION"
+  monthlySalaryPaisa Int       @default(0)
+  payDay             Int       @default(1) // preferred salary pay day of the month (1-31)
+  joinAdDate         DateTime?
+  joinBsDate         String?
+  active             Boolean   @default(true)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
-  saleItems           SaleItem[]
-  appointments        Appointment[]
-  salaryRevisions     StaffSalaryRevision[]
-  advances            StaffAdvance[]
-  advanceRepayments   StaffAdvanceRepayment[]
-  payments            StaffPayment[]
-  payrollLines        PayrollLine[]
-  batches             Batch[]
+  saleItems         SaleItem[]
+  appointments      Appointment[]
+  salaryRevisions   StaffSalaryRevision[]
+  advances          StaffAdvance[]
+  advanceRepayments StaffAdvanceRepayment[]
+  payments          StaffPayment[]
+  payrollLines      PayrollLine[]
+  batches           Batch[]
 
   @@index([name])
 }
@@ -925,25 +954,25 @@ model Appointment {
 }
 
 model Stocktake {
-  id              String   @id @default(cuid())
-  stocktakeNo     String   @unique // STC-<bsYear>-NNNN
-  adDate          DateTime
-  bsDate          String
-  bsFiscalYear    String
-  note            String?
-  voucherId       String?  @unique
-  createdById     String
-  createdAt       DateTime @default(now())
+  id           String   @id @default(cuid())
+  stocktakeNo  String   @unique // STC-<bsYear>-NNNN
+  adDate       DateTime
+  bsDate       String
+  bsFiscalYear String
+  note         String?
+  voucherId    String?  @unique
+  createdById  String
+  createdAt    DateTime @default(now())
 
-  voucher   Voucher?       @relation(fields: [voucherId], references: [id])
-  createdBy User           @relation(fields: [createdById], references: [id])
+  voucher   Voucher?        @relation(fields: [voucherId], references: [id])
+  createdBy User            @relation(fields: [createdById], references: [id])
   lines     StocktakeLine[]
 
-  @@index([adDate])
+  @@index([adDate, createdAt])
 }
 
 model StocktakeLine {
-  id              String @id @default(cuid())
+  id              String  @id @default(cuid())
   stocktakeId     String
   itemId          String
   itemName        String
@@ -965,42 +994,44 @@ model StocktakeLine {
 }
 
 model ItemBatch {
-  id               String    @id @default(cuid())
-  itemId           String
-  batchNo          String    @default("")
-  expiryDate       DateTime?
-  expiryBsDate     String?
-  qtyMilli         Int
+  id                String    @id @default(cuid())
+  itemId            String
+  batchNo           String    @default("")
+  expiryDate        DateTime?
+  expiryBsDate      String?
+  qtyMilli          Int
   remainingQtyMilli Int
-  note             String?
-  createdById      String
-  createdAt        DateTime  @default(now())
+  note              String?
+  createdById       String
+  createdAt         DateTime  @default(now())
 
-  item                 Item                 @relation(fields: [itemId], references: [id])
-  createdBy            User                 @relation(fields: [createdById], references: [id])
-  stockBatchMovements  StockBatchMovement[]
+  item                Item                 @relation(fields: [itemId], references: [id])
+  createdBy           User                 @relation(fields: [createdById], references: [id])
+  stockBatchMovements StockBatchMovement[]
 
   @@index([itemId])
   @@index([expiryDate])
 }
 
 model FiscalYearClose {
-  id               String   @id @default(cuid())
-  fiscalYear       String   @unique
-  fromAd           DateTime
-  toAd             DateTime
-  fromBs           String   @default("")
-  toBs             String   @default("")
-  closedAt         DateTime @default(now())
-  closedBsDate     String   @default("")
-  closedById       String
-  closingVoucherId String?  @unique
-  netProfitPaisa   Int      @default(0)
-  totalIncomePaisa Int      @default(0)
-  totalExpensePaisa Int     @default(0)
+  id                String   @id @default(cuid())
+  fiscalYear        String   @unique
+  fromAd            DateTime
+  toAd              DateTime
+  fromBs            String   @default("")
+  toBs              String   @default("")
+  closedAt          DateTime @default(now())
+  closedBsDate      String   @default("")
+  closedById        String
+  fiscalYearId      String?  @unique
+  closingVoucherId  String?  @unique
+  netProfitPaisa    Int      @default(0)
+  totalIncomePaisa  Int      @default(0)
+  totalExpensePaisa Int      @default(0)
 
-  closedBy       User     @relation(fields: [closedById], references: [id])
-  closingVoucher Voucher? @relation("FiscalYearClosingVoucher", fields: [closingVoucherId], references: [id])
+  closedBy         User        @relation(fields: [closedById], references: [id])
+  fiscalYearRecord FiscalYear? @relation(fields: [fiscalYearId], references: [id])
+  closingVoucher   Voucher?    @relation("FiscalYearClosingVoucher", fields: [closingVoucherId], references: [id])
 }
 
 model BackupConfig {
@@ -1049,14 +1080,14 @@ model ItemSkuHistory {
 }
 
 model ItemPriceHistory {
-  id          String   @id @default(cuid())
-  itemId      String
-  field       String // "COST" | "SALE"
-  oldPaisa    Int
-  newPaisa    Int
-  changedById String?
-  changedAt   DateTime @default(now())
-  changedBsDate String @default("")
+  id            String   @id @default(cuid())
+  itemId        String
+  field         String // "COST" | "SALE"
+  oldPaisa      Int
+  newPaisa      Int
+  changedById   String?
+  changedAt     DateTime @default(now())
+  changedBsDate String   @default("")
 
   item      Item  @relation(fields: [itemId], references: [id])
   changedBy User? @relation(fields: [changedById], references: [id])
@@ -1085,15 +1116,17 @@ model PaymentSettlement {
   createdById         String
   createdAt           DateTime @default(now())
 
-  sourceBankAccount BankAccount    @relation("SettlementSourceBank", fields: [sourceBankAccountId], references: [id])
-  bankAccount       BankAccount    @relation("SettlementDestinationBank", fields: [bankAccountId], references: [id])
-  voucher           Voucher?       @relation("SettlementVoucher", fields: [voucherId], references: [id])
+  sourceBankAccount BankAccount   @relation("SettlementSourceBank", fields: [sourceBankAccountId], references: [id])
+  bankAccount       BankAccount   @relation("SettlementDestinationBank", fields: [bankAccountId], references: [id])
+  voucher           Voucher?      @relation("SettlementVoucher", fields: [voucherId], references: [id])
   salePayments      SalePayment[]
   dueReceipts       DueReceipt[]
-  createdBy         User           @relation(fields: [createdById], references: [id])
+  createdBy         User          @relation(fields: [createdById], references: [id])
 
   @@index([provider, adDate])
   @@index([sourceBankAccountId, adDate])
+  @@index([adDate])
+  @@index([bankAccountId])
 }
 
 // Monthly VAT return tracker. periodKey is the BS month "YYYY-MM".
@@ -1103,7 +1136,7 @@ model PaymentSettlement {
 model BsCalendarYear {
   yearBs      Int      @id
   startAdDate DateTime
-  monthsJson  String   // JSON array of 12 integers, Baisakh to Chaitra day counts
+  monthsJson  String // JSON array of 12 integers, Baisakh to Chaitra day counts
   source      String   @default("seed") // "seed" | "manual" | "import" | "online"
   createdById String?
   createdAt   DateTime @default(now())
@@ -1194,7 +1227,7 @@ model StaffAdvance {
   createdBy   User         @relation(fields: [createdById], references: [id])
 
   @@index([staffId])
-  @@index([adDate])
+  @@index([adDate, createdAt])
 }
 
 model StaffAdvanceRepayment {
@@ -1218,7 +1251,7 @@ model StaffAdvanceRepayment {
   createdBy   User         @relation(fields: [createdById], references: [id])
 
   @@index([staffId])
-  @@index([adDate])
+  @@index([adDate, createdAt])
 }
 
 model StaffPayment {
@@ -1244,35 +1277,35 @@ model StaffPayment {
   createdBy   User         @relation(fields: [createdById], references: [id])
 
   @@index([staffId])
-  @@index([adDate])
+  @@index([adDate, createdAt])
 }
 
 model PayrollRun {
-  id                    String   @id @default(cuid())
-  payrollNo             String   @unique // PRL-<bsYear>-NNNN
-  periodKey             String // BS month "YYYY-MM"
-  periodLabel           String // e.g. "2083 Poush"
-  periodStartAd         DateTime
-  periodEndAd           DateTime
-  adDate                DateTime
-  bsDate                String
-  bsFiscalYear          String
-  basicTotalPaisa       Int      @default(0)
-  allowanceTotalPaisa   Int      @default(0)
-  advanceRecoveryTotalPaisa Int @default(0)
-  tdsTotalPaisa         Int      @default(0)
-  netTotalPaisa         Int      @default(0)
-  voucherId             String   @unique
-  note                  String?
-  createdById           String
-  createdAt             DateTime @default(now())
+  id                        String   @id @default(cuid())
+  payrollNo                 String   @unique // PRL-<bsYear>-NNNN
+  periodKey                 String // BS month "YYYY-MM"
+  periodLabel               String // e.g. "2083 Poush"
+  periodStartAd             DateTime
+  periodEndAd               DateTime
+  adDate                    DateTime
+  bsDate                    String
+  bsFiscalYear              String
+  basicTotalPaisa           Int      @default(0)
+  allowanceTotalPaisa       Int      @default(0)
+  advanceRecoveryTotalPaisa Int      @default(0)
+  tdsTotalPaisa             Int      @default(0)
+  netTotalPaisa             Int      @default(0)
+  voucherId                 String   @unique
+  note                      String?
+  createdById               String
+  createdAt                 DateTime @default(now())
 
   voucher   Voucher       @relation(fields: [voucherId], references: [id])
   createdBy User          @relation(fields: [createdById], references: [id])
   lines     PayrollLine[]
 
   @@index([periodKey])
-  @@index([adDate])
+  @@index([adDate, createdAt])
 }
 
 model PayrollLine {
@@ -1352,37 +1385,37 @@ model Student {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  enrollments   Enrollment[]
-  feeReceipts   StudentFeeReceipt[]
+  enrollments    Enrollment[]
+  feeReceipts    StudentFeeReceipt[]
   feeAdjustments FeeAdjustment[]
 
   @@index([name])
 }
 
 model Enrollment {
-  id               String   @id @default(cuid())
-  invoiceNo        String   @unique // same as the JOURNAL voucher number
-  studentId        String
-  batchId          String
-  adDate           DateTime
-  bsDate           String
-  bsFiscalYear     String
-  grossFeePaisa    Int
-  discountPaisa    Int      @default(0)
-  netPayablePaisa  Int
-  dueAdDate        DateTime?
-  dueBsDate        String?
-  status           String   @default("ACTIVE") // "ACTIVE" | "COMPLETED" | "DROPPED"
-  notes            String?
-  voucherId        String   @unique
-  createdById      String
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id              String    @id @default(cuid())
+  invoiceNo       String    @unique // same as the JOURNAL voucher number
+  studentId       String
+  batchId         String
+  adDate          DateTime
+  bsDate          String
+  bsFiscalYear    String
+  grossFeePaisa   Int
+  discountPaisa   Int       @default(0)
+  netPayablePaisa Int
+  dueAdDate       DateTime?
+  dueBsDate       String?
+  status          String    @default("ACTIVE") // "ACTIVE" | "COMPLETED" | "DROPPED"
+  notes           String?
+  voucherId       String    @unique
+  createdById     String
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
-  student     Student              @relation(fields: [studentId], references: [id])
-  batch       Batch                @relation(fields: [batchId], references: [id])
-  voucher     Voucher              @relation(fields: [voucherId], references: [id])
-  createdBy   User                 @relation(fields: [createdById], references: [id])
+  student     Student             @relation(fields: [studentId], references: [id])
+  batch       Batch               @relation(fields: [batchId], references: [id])
+  voucher     Voucher             @relation(fields: [voucherId], references: [id])
+  createdBy   User                @relation(fields: [createdById], references: [id])
   feeReceipts StudentFeeReceipt[]
   adjustments FeeAdjustment[]
 
@@ -1408,14 +1441,15 @@ model StudentFeeReceipt {
   createdById   String
   createdAt     DateTime @default(now())
 
-  student     Student     @relation(fields: [studentId], references: [id])
-  enrollment  Enrollment? @relation(fields: [enrollmentId], references: [id])
+  student     Student      @relation(fields: [studentId], references: [id])
+  enrollment  Enrollment?  @relation(fields: [enrollmentId], references: [id])
   bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id])
-  voucher     Voucher     @relation(fields: [voucherId], references: [id])
-  createdBy   User        @relation(fields: [createdById], references: [id])
+  voucher     Voucher      @relation(fields: [voucherId], references: [id])
+  createdBy   User         @relation(fields: [createdById], references: [id])
 
   @@index([studentId])
   @@index([enrollmentId])
+  @@index([adDate, createdAt])
 }
 
 model FeeAdjustment {
@@ -1435,12 +1469,65 @@ model FeeAdjustment {
   createdById   String
   createdAt     DateTime @default(now())
 
-  student     Student     @relation(fields: [studentId], references: [id])
-  enrollment  Enrollment? @relation(fields: [enrollmentId], references: [id])
+  student     Student      @relation(fields: [studentId], references: [id])
+  enrollment  Enrollment?  @relation(fields: [enrollmentId], references: [id])
   bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id])
-  voucher     Voucher     @relation(fields: [voucherId], references: [id])
-  createdBy   User        @relation(fields: [createdById], references: [id])
+  voucher     Voucher      @relation(fields: [voucherId], references: [id])
+  createdBy   User         @relation(fields: [createdById], references: [id])
 
   @@index([studentId])
   @@index([enrollmentId])
+  @@index([adDate, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// BS date reference tables for filter cards (day-wise, BS month, BS quarter).
+// Rebuilt from the BS calendar in Settings -> BS Calendar and on seed.
+// ---------------------------------------------------------------------------
+
+model BsDayRecord {
+  id            Int      @id @default(autoincrement())
+  bsDate        String   @unique // "YYYY-MM-DD" BS
+  adDate        DateTime // stored AD date (12:00 UTC of the Nepal civil day)
+  bsYear        Int
+  bsMonth       Int
+  bsDay         Int
+  bsMonthNameEn String
+  bsMonthNameNp String
+  weekdayNameEn String
+  weekdayNameNp String
+  bsFiscalYear  String // "2083/84"
+  bsQuarter     String // "2083-Q1" .. "2083-Q4" (fiscal year start year)
+  isWeekend     Boolean  @default(false)
+  monthStartBs  String
+  monthEndBs    String
+  monthStartAd  DateTime
+  monthEndAd    DateTime
+  createdAt     DateTime @default(now())
+
+  @@index([adDate])
+  @@index([bsYear, bsMonth])
+  @@index([bsFiscalYear, bsQuarter])
+}
+
+model BsMonth {
+  id            Int      @id @default(autoincrement())
+  monthKey      String   @unique // "YYYY-MM" BS
+  bsYear        Int
+  bsMonth       Int
+  bsMonthNameEn String
+  bsMonthNameNp String
+  bsFiscalYear  String
+  bsQuarter     String
+  startBsDate   String
+  endBsDate     String
+  startAdDate   DateTime
+  endAdDate     DateTime
+  days          Int
+  createdAt     DateTime @default(now())
+
+  @@index([bsYear, bsMonth])
+  @@index([bsFiscalYear, bsQuarter])
+  @@index([startAdDate])
+  @@index([endAdDate])
 }

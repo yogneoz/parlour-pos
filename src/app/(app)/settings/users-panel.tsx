@@ -1,9 +1,11 @@
 "use client";
 
 import { useActionState } from "react";
+import Link from "next/link";
 import { UserPlus } from "lucide-react";
 import { Field, FormError } from "@/components/form-field";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -31,10 +33,10 @@ export function UsersPanel({
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-2 font-medium">User</th>
-              <th className="px-4 py-2 font-medium">Role</th>
-              <th className="px-4 py-2 font-medium">Status</th>
-              <th className="px-4 py-2 text-right font-medium">Actions</th>
+              <th className="px-3 py-1.5 font-medium">User</th>
+              <th className="px-3 py-1.5 font-medium">Role</th>
+              <th className="px-3 py-1.5 font-medium">Status</th>
+              <th className="px-3 py-1.5 text-right font-medium">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -44,8 +46,15 @@ export function UsersPanel({
           </tbody>
         </table>
       </div>
-      <div className="border-t border-border p-4">
-        <AddUserForm />
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border p-4">
+        <p className="text-xs text-muted-foreground">
+          New users can sign in right away from the login screen.
+        </p>
+        <Button asChild size="sm">
+          <Link href="/settings?action=add-user" scroll={false}>
+            <UserPlus className="h-4 w-4" /> Add user
+          </Link>
+        </Button>
       </div>
     </div>
   );
@@ -56,90 +65,56 @@ function UserRow({ user, isSelf }: { user: SettingsUser; isSelf: boolean }) {
     setUserActiveAction,
     {},
   );
-  const [resetState, resetAction] = useActionState<ActionState, FormData>(resetUserPinAction, {});
-
   return (
     <tr className="border-b border-border align-top last:border-b-0">
-      <td className="px-4 py-3">
+      <td className="px-3 py-1.5">
         <p className="font-medium">{user.name}</p>
         <p className="text-xs text-muted-foreground">@{user.username}</p>
       </td>
-      <td className="px-4 py-3">
+      <td className="px-3 py-1.5">
         <Badge variant="outline">{user.role === "ADMIN" ? "Admin" : "Cashier"}</Badge>
       </td>
-      <td className="px-4 py-3">
+      <td className="px-3 py-1.5">
         <Badge variant={user.active ? "success" : "muted"}>
           {user.active ? "Active" : "Disabled"}
         </Badge>
       </td>
-      <td className="px-4 py-3 text-right">
+      <td className="px-3 py-1.5 text-right">
         {isSelf ? (
           <span className="text-xs text-muted-foreground">Your account — use Change my PIN</span>
         ) : (
           <div className="flex flex-col items-end gap-2">
-            <form
-              action={toggleAction}
-              onSubmit={(event) => {
-                if (
-                  user.active &&
-                  !window.confirm(
-                    `Disable ${user.username}? They cannot sign in until you enable them again.`,
-                  )
-                ) {
-                  event.preventDefault();
-                }
-              }}
-            >
-              <input type="hidden" name="userId" value={user.id} />
-              <input type="hidden" name="active" value={user.active ? "0" : "1"} />
-              <SubmitButton
-                variant="outline"
-                size="sm"
-                pendingText={user.active ? "Disabling..." : "Enabling..."}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <form
+                action={toggleAction}
+                onSubmit={(event) => {
+                  if (
+                    user.active &&
+                    !window.confirm(
+                      `Disable ${user.username}? They cannot sign in until you enable them again.`,
+                    )
+                  ) {
+                    event.preventDefault();
+                  }
+                }}
               >
-                {user.active ? "Disable" : "Enable"}
-              </SubmitButton>
-            </form>
-            <FormError error={toggleState.error} />
-            <details className="w-full max-w-xs text-left">
-              <summary className="cursor-pointer text-right text-xs font-medium text-primary">
-                Reset PIN
-              </summary>
-              <form action={resetAction} className="mt-2 flex flex-wrap items-center justify-end gap-2">
                 <input type="hidden" name="userId" value={user.id} />
-                <Input
-                  name="pin"
-                  type="password"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  maxLength={8}
-                  required
-                  placeholder="New PIN"
-                  aria-label={`New PIN for ${user.username}`}
-                  className="h-8 w-24 text-xs"
-                />
-                <Input
-                  name="confirmPin"
-                  type="password"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  maxLength={8}
-                  required
-                  placeholder="Confirm"
-                  aria-label={`Confirm new PIN for ${user.username}`}
-                  className="h-8 w-24 text-xs"
-                />
-                <SubmitButton variant="outline" size="sm" pendingText="Saving...">
-                  Set PIN
+                <input type="hidden" name="active" value={user.active ? "0" : "1"} />
+                <SubmitButton
+                  variant="outline"
+                  size="sm"
+                  pendingText={user.active ? "Disabling..." : "Enabling..."}
+                >
+                  {user.active ? "Disable" : "Enable"}
                 </SubmitButton>
-                <p className="text-[11px] text-muted-foreground">
-                  Sets a new PIN for {user.username} and removes any wrong-PIN block.
-                </p>
-                <div className="w-full">
-                  <FormError error={resetState.error} />
-                </div>
               </form>
-            </details>
+              <Button asChild variant="outline" size="sm">
+                <Link href={`/settings?action=reset-pin&userId=${user.id}`} scroll={false}>
+                  Reset PIN
+                </Link>
+              </Button>
+            </div>
+            <FormError error={toggleState.error} />
           </div>
         )}
       </td>
@@ -147,15 +122,11 @@ function UserRow({ user, isSelf }: { user: SettingsUser; isSelf: boolean }) {
   );
 }
 
-function AddUserForm() {
+export function AddUserForm() {
   const [state, formAction] = useActionState<ActionState, FormData>(createUserAction, {});
 
   return (
-    <form action={formAction}>
-      <div className="mb-3 flex items-center gap-2">
-        <UserPlus className="h-4 w-4 text-primary" />
-        <h3 className="text-sm font-semibold">Add user</h3>
-      </div>
+    <form action={formAction} className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Field label="Full name">
           <Input name="name" maxLength={80} required placeholder="e.g. Sita Sharma" />
@@ -208,9 +179,47 @@ function AddUserForm() {
         Username: 2 to 30 characters using lowercase letters, numbers, dot, dash or underscore. New
         users can sign in right away from the login screen.
       </p>
-      <div className="mt-2">
-        <FormError error={state.error} />
+      <FormError error={state.error} />
+    </form>
+  );
+}
+
+export function ResetUserPinForm({ userId, username }: { userId: string; username: string }) {
+  const [state, formAction] = useActionState<ActionState, FormData>(resetUserPinAction, {});
+  return (
+    <form action={formAction} className="space-y-4">
+      <input type="hidden" name="userId" value={userId} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="New PIN">
+          <Input
+            name="pin"
+            type="password"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={8}
+            required
+            placeholder="4 to 8 digits"
+            aria-label={`New PIN for ${username}`}
+          />
+        </Field>
+        <Field label="Confirm PIN">
+          <Input
+            name="confirmPin"
+            type="password"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={8}
+            required
+            placeholder="Repeat new PIN"
+            aria-label={`Confirm new PIN for ${username}`}
+          />
+        </Field>
       </div>
+      <p className="text-xs text-muted-foreground">
+        Sets a new PIN for {username} and removes any wrong-PIN block.
+      </p>
+      <FormError error={state.error} />
+      <SubmitButton pendingText="Saving...">Set PIN</SubmitButton>
     </form>
   );
 }

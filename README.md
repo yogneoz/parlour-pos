@@ -5,7 +5,7 @@ retail shop in Nepal. Runs on one Windows PC over the shop Wi-Fi and installs as
 
 - Next.js 16 (App Router, TypeScript) + Tailwind CSS + shadcn/ui style components
 - SQLite through Prisma, WAL mode, database file at `prisma/parlour.db`
-- Dual AD / BS dates with Nepali fiscal year (Shrawan 1 – Ashadh end)
+- Dual AD / BS dates. Fiscal years are created by the admin in Settings → Fiscal years with standard BS dates (Shrawan 1 to the last day of Asar); vouchers link to their fiscal year.
 - Money stored as integer paisa
 - Local sign-in with PIN, optional password and passkeys (Admin, Cashier), lockout after 5
   wrong tries. Passkeys need localhost or an HTTPS shop name, not an IP address (see
@@ -24,8 +24,9 @@ cp .env.example .env      # then set a long random AUTH_SECRET
 npm install
 npm run db:migrate
 npm run db:seed
-npm run check
 ```
+
+After first sign-in on a new database, open **Settings → Fiscal years** and create the first fiscal year with standard BS dates (Shrawan 1 to the last day of Asar; for example 2084/85, 2084-04-01 to 2085-03-31 BS) before billing, posting vouchers, loading demo data or running `npm run check`. The date form fills the name and end date from the start date. Create the next fiscal year there when a new fiscal year starts. The app does not create fiscal years from the BS calendar.
 
 On an existing database, run `npm run db:migrate` and then `npm run db:backfill-dates` after a schema update that adds BS date snapshots. For the stock ledger upgrade also run `npm run db:backfill-stock` once to post the cutover opening stock entry. Both backfills are safe to run again.
 
@@ -103,6 +104,11 @@ tills, vouchers and audit history.
     report; PAN bills print PAN Invoice with no VAT
   - Year-end close: `/settings/year-end` closes a past fiscal year to Retained Earnings (CLS
     voucher) and locks it against new postings and reversals
+- Fiscal years: `/settings/fiscal-years` creates each fiscal year with standard BS dates
+  (Shrawan 1 to the last day of Asar), rejects non-standard dates, duplicates and overlaps, links
+  new vouchers to an open fiscal year, and keeps old records on their old fiscal year; header,
+  filters and reports list only created fiscal years and use its row dates and name. A fiscal
+  year with no vouchers and no year-end close can be edited or deleted from the list
   - Opening balances (customer dues, vendor payables, opening stock) and CSV import for
     customers, vendors and items in `/settings/setup`
   - Customer wallet: top-up (`/wallet`), pay from wallet at POS, refunds on sale reversal
@@ -117,6 +123,28 @@ tills, vouchers and audit history.
     staff on bill lines
   - Daily backups with a second-copy folder (USB / network) and backup alerts; LAN HTTPS guide
     and dependency-free proxy (`LAN_HTTPS.md`, `scripts/https-proxy.mjs`)
+- Chart of Accounts groups and child ledgers: done (Add Account Group creates header-only
+  groups; each group row has Add child ledger for a ledger that takes postings, with all six
+  account types and inherited type/class; the list shows the parent tree; the Bank account flag
+  adds bank details and creates or syncs the bank record used by POS Bank / QR and settlements,
+  and ledgers under 1020 Bank Accounts must be bank ledgers; every flag checkbox stacks
+  vertically with a short note)
+- Quick action dialogs: action forms across the app open from quick buttons in one shared pop-up
+  dialog design for browser, mobile and PWA. The dialog scrolls, and closes with Escape, the
+  backdrop, its close button or Back. This covers settlements, till, payroll, students, fees,
+  courses, masters, accounts, dues, wallet, vendor payments, inventory, journals, notes, reversals,
+  VAT returns, returns, appointments, account/settings security forms, backup/demo actions, BS
+  calendar actions, opening balances, CSV import and year-end close.
+- Compact ERP layout: tighter page and card spacing, smaller header, sidebar and radius, denser
+  tables, filters and fields, and the same compact dialog design on desktop and mobile. Reports
+  and customer/vendor statements use full-width printable sheets that match the filter card
+  width, and wide return forms stack their line details on mobile without sideways scrolling.
+  Dense registers and wide tables use the 1600px shell (sales, purchases, journals, notes,
+  reversals, returns, settlements, till, accounts, items, courses and batches, BS calendar, and
+  the Day Book, Stock Ledger, Batch Traceability and Batch Profit reports); short columns such
+  as dates, voucher numbers and status stay on one line. POS, purchase entry, payroll, academy
+  fees and students, wallet, dues, vendor payments, VAT returns, sparse trackers, entry forms and
+  most settings stay at 1280px or less so rows and fields do not spread on large screens.
 - Service consumable tracking: done (salon consumables use base units ml, g or pcs; services
   link their usual consumables with hint amounts; on each POS service line staff search and
   select any number of consumables used and enter the actual quantity, nothing is added

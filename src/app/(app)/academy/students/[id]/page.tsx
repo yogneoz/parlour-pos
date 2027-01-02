@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Plus } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
 import { studentAdvanceBalancePaisa, studentReceivablePaisa } from "@/lib/accounting/control-accounts";
 import { CODES } from "@/lib/coa";
@@ -12,6 +12,7 @@ import { enrollmentDuePaisa, enrollmentPaidPaisa } from "@/lib/academy-service";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { QuickActionDialog } from "@/components/ui/quick-action-dialog";
 import { EnrollForm, EnrollmentStatusForm } from "../../student-forms";
 
 export const metadata: Metadata = { title: "Student Profile" };
@@ -27,12 +28,12 @@ export default async function StudentProfilePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ enrolled?: string; updated?: string }>;
+  searchParams: Promise<{ enrolled?: string; updated?: string; action?: string }>;
 }) {
   const user = await requireUser();
   const isAdmin = user.role === "ADMIN";
   const { id } = await params;
-  const { enrolled, updated } = await searchParams;
+  const { enrolled, updated, action } = await searchParams;
 
   const student = await prisma.student.findUnique({
     where: { id },
@@ -106,11 +107,11 @@ export default async function StudentProfilePage({
   });
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto w-full max-w-6xl space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight">{student.name}</h1>
+            <h1 className="text-xl font-bold tracking-tight">{student.name}</h1>
             <Badge
               variant={student.status === "ACTIVE" ? "success" : student.status === "DROPPED" ? "warning" : "muted"}
             >
@@ -123,17 +124,41 @@ export default async function StudentProfilePage({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {isAdmin &&
+            (student.status === "ACTIVE" && batches.length > 0 ? (
+              <Button asChild>
+                <Link href={`/academy/students/${student.id}?action=enroll`} scroll={false}>
+                  <Plus className="h-4 w-4" /> New admission
+                </Link>
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                disabled
+                title={
+                  student.status !== "ACTIVE"
+                    ? "Set the student status to Active before a new admission."
+                    : "No active batches. Create one under Courses & Batches."
+                }
+              >
+                <Plus className="h-4 w-4" /> New admission
+              </Button>
+            ))}
           <Button asChild variant="outline" size="sm">
             <Link href="/academy/students">
               <ArrowLeft className="h-4 w-4" /> Students
             </Link>
           </Button>
           <Button asChild variant="outline" size="sm">
-            <Link href={`/academy/fees?student=${student.id}#collect`}>Collect fee</Link>
+            <Link href={`/academy/fees?student=${student.id}&action=collect`} scroll={false}>
+              Collect fee
+            </Link>
           </Button>
           {isAdmin && (
             <Button asChild variant="outline" size="sm">
-              <Link href={`/academy/students?edit=${student.id}`}>Edit profile</Link>
+              <Link href={`/academy/students?edit=${student.id}`} scroll={false}>
+                Edit profile
+              </Link>
             </Button>
           )}
         </div>
@@ -211,7 +236,7 @@ export default async function StudentProfilePage({
         <CardContent className="space-y-3">
           {student.enrollments.length === 0 ? (
             <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-              No admission yet. {isAdmin ? "Use the form below to admit this student to a batch." : "An admin can admit the student."}
+              No admission yet. {isAdmin ? "Use the New admission button above to admit this student to a batch." : "An admin can admit the student."}
             </p>
           ) : (
             student.enrollments.map((e) => {
@@ -263,14 +288,17 @@ export default async function StudentProfilePage({
                     <div className="flex flex-wrap gap-2">
                       {due > 0 && e.status !== "DROPPED" && (
                         <Button asChild variant="outline" size="sm">
-                          <Link href={`/academy/fees?student=${student.id}&enrollment=${e.id}#collect`}>
+                          <Link
+                            href={`/academy/fees?student=${student.id}&enrollment=${e.id}&action=collect`}
+                            scroll={false}
+                          >
                             Collect fee
                           </Link>
                         </Button>
                       )}
                       {isAdmin && e.status !== "DROPPED" && (
                         <Button asChild variant="outline" size="sm">
-                          <Link href={`/academy/fees?student=${student.id}&enrollment=${e.id}#adjust`}>
+                          <Link href={`/academy/fees?student=${student.id}&enrollment=${e.id}`}>
                             Waiver / advance / refund
                           </Link>
                         </Button>
@@ -288,40 +316,6 @@ export default async function StudentProfilePage({
         </CardContent>
       </Card>
 
-      {isAdmin && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">New admission</CardTitle>
-            <CardDescription>
-              {student.status === "ACTIVE"
-                ? "Admit this student to an active batch and post the fee invoice."
-                : "This student is not active. Set the student status to Active before a new admission."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {student.status !== "ACTIVE" ? (
-              <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-                Student status is {student.status.toLowerCase()}.
-              </p>
-            ) : batches.length === 0 ? (
-              <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-                No active batches. Create one under Courses &amp; Batches.
-              </p>
-            ) : (
-              <EnrollForm
-                studentId={student.id}
-                defaultDate={formatAdDate(nepalToday())}
-                batches={batches.map((b) => ({
-                  id: b.id,
-                  label: `${b.batchNo} — ${b.name} (${b.course.name}) · default fee ${formatNPR(b.course.defaultFeePaisa)}`,
-                  defaultFeePaisa: b.course.defaultFeePaisa,
-                }))}
-              />
-            )}
-          </CardContent>
-        </Card>
-      )}
-
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader className="pb-3">
@@ -335,29 +329,29 @@ export default async function StudentProfilePage({
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                      <th className="px-4 py-2 font-medium">Receipt</th>
-                      <th className="px-4 py-2 font-medium">For</th>
-                      <th className="px-4 py-2 text-right font-medium">Amount</th>
-                      <th className="px-4 py-2 font-medium">Mode</th>
+                      <th className="px-3 py-1.5 font-medium">Receipt</th>
+                      <th className="px-3 py-1.5 font-medium">For</th>
+                      <th className="px-3 py-1.5 text-right font-medium">Amount</th>
+                      <th className="px-3 py-1.5 font-medium">Mode</th>
                     </tr>
                   </thead>
                   <tbody>
                     {student.feeReceipts.map((r) => (
                       <tr key={r.id} className="border-t last:border-b-0">
-                        <td className="px-4 py-2 text-xs">
+                        <td className="px-3 py-1.5 text-xs">
                           <Link href={`/academy/receipt/${r.id}`} className="font-mono underline-offset-2 hover:underline">
                             {r.receiptNo}
                           </Link>
                           <span className="block text-muted-foreground">{formatBsReadable(r.bsDate)}</span>
                         </td>
-                        <td className="px-4 py-2 text-xs">
+                        <td className="px-3 py-1.5 text-xs">
                           {r.kind === "ADVANCE" ? "Fee advance" : r.enrollment?.invoiceNo ?? "—"}
                           {r.voucher.status === "REVERSED" && (
                             <span className="block text-[11px] text-muted-foreground">Reversed</span>
                           )}
                         </td>
-                        <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(r.amountPaisa)}</td>
-                        <td className="px-4 py-2 text-xs">
+                        <td className="px-3 py-1.5 text-right font-mono text-xs">{formatNPR(r.amountPaisa)}</td>
+                        <td className="px-3 py-1.5 text-xs">
                           {r.mode === "BANK" ? r.bankAccount?.name ?? "Bank" : "Cash"}
                         </td>
                       </tr>
@@ -381,24 +375,24 @@ export default async function StudentProfilePage({
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                      <th className="px-4 py-2 font-medium">Voucher</th>
-                      <th className="px-4 py-2 font-medium">Type</th>
-                      <th className="px-4 py-2 font-medium">For</th>
-                      <th className="px-4 py-2 text-right font-medium">Amount</th>
+                      <th className="px-3 py-1.5 font-medium">Voucher</th>
+                      <th className="px-3 py-1.5 font-medium">Type</th>
+                      <th className="px-3 py-1.5 font-medium">For</th>
+                      <th className="px-3 py-1.5 text-right font-medium">Amount</th>
                     </tr>
                   </thead>
                   <tbody>
                     {student.feeAdjustments.map((a) => (
                       <tr key={a.id} className="border-t last:border-b-0">
-                        <td className="px-4 py-2 text-xs">
+                        <td className="px-3 py-1.5 text-xs">
                           <Link href={`/reversals/${a.voucherId}`} className="font-mono underline-offset-2 hover:underline">
                             {a.adjustmentNo}
                           </Link>
                           <span className="block text-muted-foreground">{formatBsReadable(a.bsDate)}</span>
                         </td>
-                        <td className="px-4 py-2 text-xs">{ADJUSTMENT_LABELS[a.kind] ?? a.kind}</td>
-                        <td className="px-4 py-2 text-xs">{a.enrollment?.invoiceNo ?? "—"}</td>
-                        <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(a.amountPaisa)}</td>
+                        <td className="px-3 py-1.5 text-xs">{ADJUSTMENT_LABELS[a.kind] ?? a.kind}</td>
+                        <td className="px-3 py-1.5 text-xs">{a.enrollment?.invoiceNo ?? "—"}</td>
+                        <td className="px-3 py-1.5 text-right font-mono text-xs">{formatNPR(a.amountPaisa)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -428,19 +422,19 @@ export default async function StudentProfilePage({
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="px-4 py-2 font-medium">Date (BS)</th>
-                    <th className="px-4 py-2 font-medium">Voucher</th>
-                    <th className="px-4 py-2 font-medium">Account</th>
-                    <th className="px-4 py-2 font-medium">Description</th>
-                    <th className="px-4 py-2 text-right font-medium">Debit</th>
-                    <th className="px-4 py-2 text-right font-medium">Credit</th>
+                    <th className="px-3 py-1.5 font-medium">Date (BS)</th>
+                    <th className="px-3 py-1.5 font-medium">Voucher</th>
+                    <th className="px-3 py-1.5 font-medium">Account</th>
+                    <th className="px-3 py-1.5 font-medium">Description</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Debit</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Credit</th>
                   </tr>
                 </thead>
                 <tbody>
                   {statementLines.map((l) => (
                     <tr key={l.id} className="border-t last:border-b-0">
-                      <td className="px-4 py-2 text-xs">{formatBsReadable(l.voucher.bsDate)}</td>
-                      <td className="px-4 py-2 text-xs">
+                      <td className="px-3 py-1.5 text-xs">{formatBsReadable(l.voucher.bsDate)}</td>
+                      <td className="px-3 py-1.5 text-xs">
                         <Link href={`/reversals/${l.voucher.id}`} className="font-mono underline-offset-2 hover:underline">
                           {l.voucher.voucherNo}
                         </Link>
@@ -451,16 +445,16 @@ export default async function StudentProfilePage({
                           <span className="ml-1 text-[11px] text-muted-foreground">(reversal)</span>
                         )}
                       </td>
-                      <td className="px-4 py-2 text-xs">
+                      <td className="px-3 py-1.5 text-xs">
                         <span className="font-mono">{l.account.code}</span> {l.account.name}
                       </td>
-                      <td className="px-4 py-2 text-xs text-muted-foreground">
+                      <td className="px-3 py-1.5 text-xs text-muted-foreground">
                         {l.narration || l.voucher.narration || "—"}
                       </td>
-                      <td className="px-4 py-2 text-right font-mono text-xs">
+                      <td className="px-3 py-1.5 text-right font-mono text-xs">
                         {l.debitPaisa > 0 ? formatNPR(l.debitPaisa) : "—"}
                       </td>
-                      <td className="px-4 py-2 text-right font-mono text-xs">
+                      <td className="px-3 py-1.5 text-right font-mono text-xs">
                         {l.creditPaisa > 0 ? formatNPR(l.creditPaisa) : "—"}
                       </td>
                     </tr>
@@ -471,6 +465,38 @@ export default async function StudentProfilePage({
           )}
         </CardContent>
       </Card>
+
+      {isAdmin && action === "enroll" && (
+        <QuickActionDialog
+          title="New admission"
+          description={
+            student.status === "ACTIVE"
+              ? "Admit this student to an active batch and post the fee invoice."
+              : "This student is not active. Set the student status to Active before a new admission."
+          }
+          closeHref={`/academy/students/${student.id}`}
+        >
+          {student.status !== "ACTIVE" ? (
+            <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+              Student status is {student.status.toLowerCase()}.
+            </p>
+          ) : batches.length === 0 ? (
+            <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+              No active batches. Create one under Courses &amp; Batches.
+            </p>
+          ) : (
+            <EnrollForm
+              studentId={student.id}
+              defaultDate={formatAdDate(nepalToday())}
+              batches={batches.map((b) => ({
+                id: b.id,
+                label: `${b.batchNo} — ${b.name} (${b.course.name}) · default fee ${formatNPR(b.course.defaultFeePaisa)}`,
+                defaultFeePaisa: b.course.defaultFeePaisa,
+              }))}
+            />
+          )}
+        </QuickActionDialog>
+      )}
     </div>
   );
 }

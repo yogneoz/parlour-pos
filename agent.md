@@ -14,7 +14,7 @@ parlour and retail shop in Nepal.
 - Installable as a PWA on Windows, Android and iOS.
 - 100% offline. No cloud. No external CDN. No third-party auth.
 - Jurisdiction: Nepal. Currency NPR. NFRS for SMEs / NAS aligned.
-- Fiscal year: Shrawan 1 to Ashadh end (BS).
+- Fiscal years are user-created rows in the `FiscalYear` table with BS start and end dates. The app does not create them from the BS calendar. Vouchers link to their fiscal year.
 
 ## 2. Stack
 
@@ -62,7 +62,7 @@ npm run db:backfill-sku     # fill missing item SKUs and convert them to upper c
 npm run dev                 # dev server on http://0.0.0.0:3000
 npm run build               # production build
 npm run start               # production server on http://0.0.0.0:3000
-npm run check               # verification scripts for all phases and follow-ups (each cleans up its data)
+npm run check               # verification scripts for all phases and follow-ups (temporary backup folder, each cleans up its data)
 npm run icons               # regenerate PWA PNG icons
 ```
 
@@ -172,7 +172,7 @@ src/app/(app)/settings/audit/  Audit log viewer (admin, latest 200 entries, sear
 src/app/(app)/settings/setup/   Opening balances and CSV import (admin)
 src/app/(app)/settings/year-end/  Year-end close and fiscal year lock (admin)
 src/app/(app)/settings/bs-calendar/  BS Calendar admin screen: add year, file import, optional online check, year list
-src/app/(app)/returns/      Sales and purchase returns lists and entry forms
+src/app/(app)/returns/      Sales Return list and entry form; /returns/purchases is Purchase Return list
 src/app/(app)/wallet/       Customer wallet top-ups and balances
 src/app/(app)/masters/staff/  Staff master with commission rate
 src/app/(app)/appointments/ Appointment day view and booking
@@ -189,6 +189,7 @@ public/offline.html         offline fallback page
 scripts/generate-icons.mjs  writes public/icons/*.png (no external deps)
 scripts/verify-phase1.ts    checks for Phase 1 invariants
 scripts/verify-phase2.ts    checks for Phase 2 masters & till (rolled back)
+scripts/verify-accounts.ts  checks for Chart of Accounts groups, child ledgers, unique codes, 1020 bank rules, locked Bank flag and BankAccount sync (rolled back)
 scripts/verify-phase3.ts    checks for Phase 3 posting, POS, dues, purchases, stock (rolled back)
 scripts/verify-phase4.ts    checks for Phase 4 reports, CSV/PDF export and backups
 scripts/verify-reversal.ts  checks for voucher reversal side effects, guards and reports (rolled back)
@@ -305,10 +306,21 @@ Models added: `BankAccount` (1:1 ledger under 1020, codes 1021–1099), `Custome
 `Vendor`, `Item`, `TillSession`, `TillMovement`.
 
 - **Chart of Accounts:** system accounts (`isSystem`) are locked. Custom accounts derive
-  `normalBalance` from classification via `normalBalanceFor()`. An account with voucher lines
-  cannot change type/classification. Admin only.
+  `normalBalance` from classification via `normalBalanceFor()`. Admin only. "Add Account Group"
+  creates header-only groups; child ledgers are added from a group row's "Add child ledger"
+  link. A new ledger needs a parent group, inherits its type and class, and takes postings;
+  groups can nest through the optional parent group, but Bank Accounts (1020) accepts ledgers
+  only (no child groups). Account codes must be unique. The list shows the parent tree with
+  indented children. Accounts with voucher lines or child accounts cannot change type/class.
+  Flag checkboxes are stacked vertically with a short note each: Group (read only), Till,
+  Cash, Bank, Active. Cash, Till and Bank apply to Asset ledgers only. A ledger with
+  `isBank = true` has a 1:1 `BankAccount` record: bank fields (bank name, account number,
+  branch, type) create or update it and keep name/active in sync. Every ledger under 1020
+  Bank Accounts has the Bank flag and bank fields forced (create and edit; codes 1021-1099).
+  Removing the Bank flag is blocked when the ledger has postings.
 - **Bank accounts:** admin only. Creating one auto-creates ledger 10xx under 1020 with
-  `isBank = true`. Editing syncs the ledger name and active flag.
+  `isBank = true`. Editing syncs the ledger name and active flag. Chart of Accounts bank
+  edits stay in sync with the linked bank record.
 - **Customers / vendors / items:** admin and cashier. Deactivate with the Active checkbox;
   no hard delete. Item kinds: `SERVICE`, `RETAIL_PRODUCT`, `SALON_CONSUMABLE`. SKU and
   barcode are optional and unique. Reorder level stored as `reorderLevelMilli`.
@@ -649,8 +661,8 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   Migration `followup_pack` (SalesReturn/SalesReturnLine, PurchaseReturn/PurchaseReturnLine,
   CustomerWallet/WalletTransaction, Staff, Appointment, Stocktake/StocktakeLine, ItemBatch,
   FiscalYearClose, BackupConfig, VAT fields on Sale/Purchase, line discount/staff/commission
-  on SaleItem, batch/expiry on PurchaseLine). Partial sales and purchase returns (`/returns`,
-  SRN/PRN), VAT billing (`vatEnabled`/`vatRatePercent`, VAT Summary report, Tax Invoice
+  on SaleItem, batch/expiry on PurchaseLine). Partial sales and purchase returns (`/returns` and
+  `/returns/purchases`, SRN/PRN), VAT billing (`vatEnabled`/`vatRatePercent`, VAT Summary report, Tax Invoice
   receipt), year-end close and fiscal year lock (`/settings/year-end`, CLS), opening balances
   and CSV import (`/settings/setup`), customer wallet (`/wallet`, WALLET payment), staff and
   commission (`/masters/staff`, 2150 Staff Commission Payable, Staff Commission report),
@@ -876,6 +888,98 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   `nextVoucherNo` (5-digit suffixes supported), capped report builder `findMany` queries at
   10,000 rows with a clear error, and added `scripts/verify-hardening.ts` to `npm run check`.
   Migration `20261231150000_session_and_query_indexes`; `public/sw.js` cache v38; docs updated.
+- [x] **Split return screens, shared filter card and purchase return checks** (done)
+  `/returns` now shows only Sales Return and `/returns/purchases` shows only Purchase Return,
+  each with its own entry button, banner and pagination. The sidebar lists Sales Return under
+  Billing & Customers and Purchase Return under Purchases & Stock (Buying). Purchase return
+  entry links, back links and redirects go to `/returns/purchases`. Both registers use the
+  shared `RegisterFilterCard` (`src/components/register-filter-card.tsx`) with validated GET
+  filters: Sales Return searches SRN, bill, customer or note and filters by status, condition,
+  refund mode and AD date range; Purchase Return searches PRN, purchase bill, vendor, claim
+  reason or note and filters by status and AD date range. Filters survive pagination and have
+  Clear links and filtered empty states. Purchase return stock deduction, weighted average
+  restatement, vendor statement entry (PRN debit on Accounts Payable 2000) and payable
+  reduction are checked in `scripts/verify-followups.ts`. No schema change.
+  Bumped `public/sw.js` cache to v40; docs updated.
+- [x] **BS date-wise, monthly and quarterly filters** (done)
+- Added SQLite reference tables `BsDayRecord` (one row per BS day with AD date, weekday,
+  fiscal year and quarter) and `BsMonth` (one row per BS month with start/end BS/AD dates,
+  days and quarter), modelled on the reference `schema.sql` (no partitioning). Migration
+  `20270101142131_bs_filter_support` creates both tables with their indexes. The tables rebuild
+  from the BS calendar on seed, on calendar edits/refresh, and on first server load when stale
+  (`src/lib/bs-reference-data.ts`, `prisma/seed.ts`, `src/lib/bs-calendar-server.ts`).
+- `src/lib/register-filters.ts` adds shared BS filter parsing (`fromBs`, `toBs`, `bsMonth`
+  `YYYY-MM`, `bsQuarter` `YYYY-Q1..Q4` with fiscal-year start; Q1 Shrawan–Asoj, Q2
+  Kartik–Poush, Q3 Magh–Chaitra, Q4 Baisakh–Asar). Precedence is month > quarter > date range;
+  an empty date key means all dates; filters resolve to existing indexed AD columns.
+- Shared client `RegisterFilterCard` (search/select fields, BS date range with calendar picker,
+  BS month and BS quarter selects, Query/Clear, Showing count) and `BsDateInput` now drive
+  `/returns`, `/returns/purchases`, `/sales`, `/purchases`, `/reversals`, `/journals`, `/notes`,
+  `/dues`, `/vendor-payments`, `/wallet`, `/settlements`, `/till`, `/payroll`,
+  `/payroll/payments`, `/payroll/advances`, `/settings/audit`, `/academy/students`,
+  `/academy/fees`, `/academy/courses`, `/inventory`, `/inventory/stocktake`,
+  `/inventory/expiry`, `/appointments` and the `/masters/*` pages. Filters survive pagination.
+- Report and party-statement period filters now accept BS month, BS quarter and BS date range
+  (`src/lib/reports/period.ts`, `ReportDateControls`), and CSV/PDF export links keep the same
+  period. The legacy AD `from`/`to` and fiscal-year links still work.
+- Added `scripts/verify-register-filters.ts` to `npm run check` (filter precedence, ranges,
+  options and reference row builder). Bumped `public/sw.js` cache to v41; docs updated.
+- [x] **Fiscal year switcher, global search, dark mode and refresh** (done)
+- Header has a fiscal year switcher saved in the `parlour-fiscal-year` cookie
+  (`src/lib/fiscal-year.ts`, `src/lib/fiscal-year-actions.ts`). Changing it reopens the current
+  page with clean filters. Register and report filters default to the selected fiscal year;
+  a past year shows the full year, the current year shows up to today. BS Month lists show
+  only the 12 months of the selected fiscal year and BS Quarter lists show only Q1-Q4.
+  The VAT Return month list follows the same rule.
+- Header has global search. `/search` searches sales, purchases, customers, vendors, items,
+  students, staff, appointments and (for admins) vouchers.
+- Added dark mode with a header toggle (`ThemeToggle`) and a no-flash startup script in the root
+  layout. The choice is saved in `localStorage`; dark tokens and soft alert colors live in
+  `src/app/globals.css`. The sign-in page also has the toggle.
+- Added `RefreshButton` to the header, register filter cards and report toolbar. It reruns the
+  server page with the current filters to recalculate figures.
+- Extended `scripts/verify-register-filters.ts` with fiscal-year range, 12-month/4-quarter option
+  and report period checks (46 checks). Bumped `public/sw.js` cache to v42; docs updated.
+- [x] **Fiscal year master table and accounting link** (done)
+- Added `FiscalYear` model and migration `20270101180000_fiscal_year_master`: name, BS start/end
+  dates, AD start/end dates, status (OPEN/CLOSED), creator and timestamps. `Voucher.fiscalYearId`
+  and `FiscalYearClose.fiscalYearId` link to it; existing vouchers and closes are backfilled from
+  already-used fiscal years. New vouchers post only when a user-created open fiscal year covers
+  the voucher date, and the voucher stores the linked row (`src/lib/fiscal-year-lookup.ts`).
+- Admin screen `/settings/fiscal-years` (linked from Settings → Fiscal years) lists fiscal years
+  and creates a new one only with standard BS dates: Shrawan 1 (`YYYY-04-01`) to the last day of
+  Asar (`(YYYY+1)-03` from `bsMonthRange`), with the name `YYYY/YY`. The start date fills the name
+  and end date. Non-standard dates, duplicates, overlaps and missing calendar years are rejected.
+  Year-end close uses the row dates and marks the row CLOSED. Header, register, report and VAT
+  fiscal year lists come from the table, not the calendar.
+- Month option labels are month names only and quarter option labels are Q1-Q4 only; the selected
+  fiscal year or period filter supplies the year. Register/report default ranges and report
+  periods use the user-created row dates and name (row-name preference when a matching row
+  exists). `scripts/verify-fiscal-year.ts` covers date validation, row links, row-based filters
+  and periods, closed-year lock, edit/delete of empty fiscal years (blocked when the row has
+  vouchers or a year-end close; `/settings/fiscal-years/[id]/edit` and the delete button on the
+  list) and no-fiscal-year register/report/posting/demo behavior (28 checks in the `check`
+  script on a clean database). Fresh install without a fiscal year shows a dashboard notice and
+  Create fiscal year action; reports fall back to All time; demo seed/reset refuse with a clear
+  message and roll back. `verify-party-statements.ts` creates the previous standard fiscal year
+  row it posts into; `verify-followups.ts` preserves existing daily backups when testing backup
+  rotation. `FiscalYearClose` close tests and follow-up checks cover outside-year rejection and
+  voucher links (95 checks). Bumped `public/sw.js` to v43.
+
+- [x] **Database index audit follow-ups** (done)
+- Migration `20270102100000_index_audit_followups` adds `(adDate, createdAt)` indexes for the
+  main registers (sales, purchases, receipts, vendor payments, returns, wallet, stock
+  adjustments, stocktake, payroll, academy fees, vouchers) and replaces their single `adDate`
+  indexes; adds `Voucher(bsFiscalYear, adDate)` for the legacy fiscal-year record check, plus
+  `PaymentSettlement(adDate)`. Adds filtered foreign-key indexes for bank lookups:
+  `SalePayment(bankAccountId, settlementId)`, `DueReceipt(bankAccountId, settlementId)` and
+  `PaymentSettlement(bankAccountId)`. Removes three single-column indexes covered by
+  composites: `Voucher.type`, `BsDayRecord.bsFiscalYear` and `BsMonth.bsFiscalYear`.
+  `npm run check` now runs through `scripts/run-checks.ts` with a temporary
+  `PARLOUR_BACKUP_DIR`, and the D9 daily-backup test uses its own temporary folder, so checks
+  on a temporary database never write to or rotate the real `backups/` folder.
+  `verify-hardening.ts` checks the new indexes and the removed redundant indexes (46 checks).
+  No UI change; `public/sw.js` cache stays v44.
 
 ## 15. Change Log
 
@@ -1184,6 +1288,76 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   vouchers cannot be reversed directly. Extended `scripts/verify-features.ts` (95 checks) for
   pending sale + due receipt groups, settlement voucher lines/fees/balance, links, QR ledger
   zeroing, bank net and rejection cases. Bumped `public/sw.js` cache to v26; docs updated.
+- Quick action dialogs: added `src/components/ui/quick-action-dialog.tsx` using the native
+  `<dialog>` element with `showModal()`, a scrollable body, close button, Escape/backdrop close and
+  URL query state so Back closes the dialog and server-action redirects close it after a save.
+  Converted the inline forms on `/settlements` (Record settlement quick button, plus Use row
+  buttons that prefill the dialog), `/till` (Cash in / cash out quick button), `/payroll/advances`
+  (Give advance quick button) and `/academy/students` (Add student quick button, plus Edit opens
+  the same dialog) to pop-up dialogs. No schema change. Bumped `public/sw.js` cache to v27; docs
+  updated.
+- Whole-project quick action dialogs: applied the same quick-button plus scrollable pop-up dialog
+  design to all inline action forms in the app, with identical behaviour in browser, mobile and
+  PWA. Converted masters (categories, vendors, customers, banks, staff, items), accounts, academy
+  courses/fees/students, appointments, dues, wallet, vendor payments, inventory/expiry/stocktake,
+  journals, notes, voucher reversal, VAT returns, payroll payments, returns, till open/close, staff
+  advance repayment, my account security forms, and settings PIN/user forms. Settings also uses
+  dialogs for demo reset/clear, backup settings, restore upload, BS calendar add/edit/online/import,
+  opening balances, CSV import, and year-end close. Full-page workflows such as POS, new purchase,
+  new payroll run, and company profile stay full pages. Bumped `public/sw.js` cache to v29; docs
+  updated.
+- Compact ERP UI pass: reduced shell padding, header height and sidebar default width; widened
+  data pages to 1600px and report/statement pages to 1280px; reduced card, button, field, badge,
+  table cell and dialog spacing across the shared primitives and pages. Fixed party statements and
+  reports so the filter card and report sheet have the same width, made the period filter a compact
+  responsive toolbar with the BS range summary, and compacted the journal, note, staff payment and
+  return dialogs (return lines stack item details and the return quantity input on mobile without
+  sideways scrolling). Reviewed the pass at 1920px and kept POS, purchase entry, payroll month,
+  settings and company profile at 1280px or less, capped the student search and report party or
+  account filters, and fixed the customer/vendor statement filter width. Checked pages with real
+  records at 1920px (filled payroll run and staff payments, student profile and fee receipts,
+  purchase bills and purchase-return list) and kept payroll, academy work pages and return bill
+  lists at 1280px or less so their tables and cards stay tight. Bumped `public/sw.js` cache to
+  v32; docs updated.
+- Data-heavy 1920px review: checked customer and vendor statements, `/inventory/expiry` and all 17
+  filled reports with real records at 1920px (sales, purchases with expiry batches, write-offs,
+  returns, payroll run and payments, academy students and fees). Moved Day Book, Stock Ledger,
+  Batch Traceability & Recall and Batch Profit & Expiry Loss to the 1600px shell; the other
+  reports, statements and batch pages stay at 1280px. Added an optional `nowrap` flag to report
+  columns and used it for dates, voucher/document numbers, types, stages, batches and statuses so
+  short cells stay on one line. No horizontal page or table overflow. Bumped `public/sw.js` cache
+  to v33; docs updated.
+- Register and list 1920px review: checked sales, dues, vendor payments, journals, notes, VAT
+  returns, wallet, returns, reversals, settlements, till, appointments, staff payments and
+  advances, courses, stocktake, masters, accounts and purchases at 1920px with real records.
+  Narrowed dues, vendor payments, VAT returns, staff advances, customers, vendors, staff and bank
+  accounts to the 1280px shell so sparse rows stay tight; kept sales, journals, notes, reversals,
+  returns, till, accounts, items and other dense registers at 1600px. Fixed the Monthly VAT
+  Returns header so the month filter and action button stay on one row at 1920px; no horizontal
+  page or table overflow. Bumped `public/sw.js` cache to v34; docs updated.
+- UI compaction review cleanup: compacted the remaining old table padding on the payroll run
+  form, settlements tables and settings users list, aligned leftover stat cards and panels to
+  `p-4` padding and the `rounded-lg` radius, set page heading icons to one size, and simplified
+  the README width notes so they list the 1600px pages. No schema change. Bumped `public/sw.js`
+  cache to v35; docs updated.
+- Chart of Accounts groups and child ledgers: the top button is now "Add Account Group" and
+  creates header-only groups; every group row has "Add child ledger" for a postable ledger
+  under it, with inherited type/class and an indented parent tree in the list. Added the Bank
+  account flag with linked bank detail fields (bank name, account number, branch, type) so a
+  bank ledger created or edited in Chart of Accounts creates or syncs its BankAccount record
+  for POS Bank / QR, receipts, payments and settlements; new ledgers under 1020 Bank Accounts
+  force it. All flag checkboxes (Group, Till, Cash, Bank, Active) stack vertically with a
+  short note; Cash/Bank/Till apply to Asset ledgers only, and the Bank flag cannot be removed
+  when posted. No schema change. Bumped `public/sw.js` cache to v36; docs updated.
+- Chart of Accounts review cleanup: simplified the account form parent lookup and page group
+  options, locked the Bank flag and bank fields for every ledger under 1020 Bank Accounts
+  (create and edit), rejected child groups under 1020, added a duplicate-code check and a
+  clearer immutable-field message, and restored default checkbox alignment for forms without
+  a note. Fixed the dev-only Turbopack crash by limiting Tailwind's source scan to `src`
+  files, so `next dev` no longer reads locked SQLite files on save. Moved the account save
+  rules into `src/lib/accounts-service.ts` and added `scripts/verify-accounts.ts` (31 checks,
+  rolled back) to `npm run check`. No schema change. Bumped `public/sw.js` cache to v37; docs
+  updated.
 - Audit hardening follow-ups (D1–D9): restore takes an exclusive maintenance lock, returns 503
   for blocked requests/API routes, drains active Prisma operations and runs the swap inside a
   maintenance bypass. Sessions add a 15-minute idle limit with sliding cookie refresh and a
@@ -1196,3 +1370,24 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   `nextVoucherNo` uses raw SQL with 5-digit support and report queries are capped at 10,000 rows
   with a clear error. Added `scripts/verify-hardening.ts` (44 checks) to `npm run check`.
   Bumped `public/sw.js` cache to v38; docs updated.
+- Split returns screens: `/returns` is now Sales Return only and `/returns/purchases` is Purchase
+  Return only. Added Purchase Return to the Purchases & Stock menu group (Buying) and renamed
+  the Billing & Customers link to Sales Return. Updated return entry back links, purchase
+  return redirect/revalidation, the sales list link and the dashboard quick action. Both
+  registers now use the shared `RegisterFilterCard` with search, status, date and return-type
+  filters (validated by `src/lib/register-filters.ts`), kept in pagination links with Clear
+  actions and filtered empty states. Extended `scripts/verify-followups.ts` to check the
+  purchase return stock movement and vendor statement debit/closing payable. No schema change.
+  Bumped `public/sw.js` cache to v40; docs updated.
+- Added BS filter support: new `BsDayRecord` and `BsMonth` reference tables plus migration
+  `20270101142131_bs_filter_support`; `src/lib/bs-reference-data.ts` rebuilds them from the BS
+  calendar on seed, calendar edits/refresh and stale startup load. Extended
+  `src/lib/register-filters.ts` and the shared `RegisterFilterCard` with BS date range, BS month
+  and BS quarter controls and rolled them out across registers, payroll, audit, academy,
+  inventory, appointments and masters. Report and statement periods accept BS month, quarter
+  and range, and exports keep them. Added `scripts/verify-register-filters.ts` to `npm run check`.
+  Bumped `public/sw.js` cache to v41.
+- Added the header fiscal year switcher (cookie), global search page `/search`, dark mode with a
+  toggle and no-flash startup script, and Refresh buttons for server recalculation. Month and
+  quarter filters now show only the 12 months and 4 quarters (Q1-Q4) of the selected fiscal
+  year, and register/report/VAT filters default to that year. Bumped `public/sw.js` to v42.

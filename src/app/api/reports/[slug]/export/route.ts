@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { friendlyError } from "@/lib/errors";
+import { fiscalYearRangeMap, getSelectedFiscalYear, listFiscalYears } from "@/lib/fiscal-year";
 import { paramValue, resolvePeriod } from "@/lib/reports/period";
 import { buildReport, defaultLedgerAccountId, getReportDef, isReportSlug } from "@/lib/reports/builders";
 import { documentToCsv } from "@/lib/reports/csv";
@@ -23,11 +24,22 @@ export async function GET(
 
   const sp = request.nextUrl.searchParams;
   const format = sp.get("format") === "pdf" ? "pdf" : "csv";
-  const period = resolvePeriod({
-    fy: paramValue(sp.get("fy") ?? undefined),
-    from: paramValue(sp.get("from") ?? undefined),
-    to: paramValue(sp.get("to") ?? undefined),
-  });
+  const [defaultFiscalYear, fiscalYearRows] = await Promise.all([
+    getSelectedFiscalYear(),
+    listFiscalYears(),
+  ]);
+  const period = resolvePeriod(
+    {
+      fy: paramValue(sp.get("fy") ?? undefined),
+      from: paramValue(sp.get("from") ?? undefined),
+      to: paramValue(sp.get("to") ?? undefined),
+      bsMonth: paramValue(sp.get("bsMonth") ?? undefined),
+      bsQuarter: paramValue(sp.get("bsQuarter") ?? undefined),
+      fromBs: paramValue(sp.get("fromBs") ?? undefined),
+      toBs: paramValue(sp.get("toBs") ?? undefined),
+    },
+    { defaultFiscalYear, fiscalYearRanges: fiscalYearRangeMap(fiscalYearRows) },
+  );
   let accountId = paramValue(sp.get("accountId") ?? undefined) ?? null;
   if (slug === "general-ledger" && !accountId) {
     // Same default as the report page, so a plain export link also works.

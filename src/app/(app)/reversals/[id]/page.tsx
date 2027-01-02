@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AlertTriangle, ArrowLeft, CheckCircle2, Info, Lock } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, Info, Lock, RotateCcw } from "lucide-react";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatAdDate, formatAdReadable, formatBsReadable, nepalToday } from "@/lib/dates";
@@ -10,7 +10,8 @@ import { voucherTypeLabel } from "@/lib/reports/types";
 import { isReversibleVoucher } from "@/lib/reversal-service";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { QuickActionDialog } from "@/components/ui/quick-action-dialog";
 import { ReversalForm } from "./reversal-form";
 
 export const metadata: Metadata = { title: "Reverse Voucher" };
@@ -20,11 +21,11 @@ export default async function VoucherDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ done?: string }>;
+  searchParams: Promise<{ done?: string; action?: string }>;
 }) {
   await requireAdmin();
   const { id } = await params;
-  const { done } = await searchParams;
+  const { done, action } = await searchParams;
 
   const voucher = await prisma.voucher.findUnique({
     where: { id },
@@ -116,10 +117,10 @@ export default async function VoucherDetailPage({
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
+    <div className="mx-auto w-full max-w-7xl space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <h1 className="flex flex-wrap items-center gap-2 text-2xl font-bold tracking-tight">
+          <h1 className="flex flex-wrap items-center gap-2 text-xl font-bold tracking-tight">
             {voucher.voucherNo}
             {voucher.type === "REVERSAL" ? (
               <Badge variant="warning">Reversal</Badge>
@@ -134,11 +135,20 @@ export default async function VoucherDetailPage({
             {formatAdReadable(voucher.adDate)})
           </p>
         </div>
-        <Button asChild variant="ghost" size="sm">
-          <Link href="/reversals">
-            <ArrowLeft className="h-4 w-4" /> All vouchers
-          </Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {reversible && (
+            <Button asChild>
+              <Link href={`/reversals/${voucher.id}?action=reverse`} scroll={false}>
+                <RotateCcw className="h-4 w-4" /> Reverse voucher
+              </Link>
+            </Button>
+          )}
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/reversals">
+              <ArrowLeft className="h-4 w-4" /> All vouchers
+            </Link>
+          </Button>
+        </div>
       </div>
 
       {done && voucher.type === "REVERSAL" && voucher.reverses && (
@@ -223,25 +233,25 @@ export default async function VoucherDetailPage({
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                  <th className="px-4 py-2 font-medium">Ledger</th>
-                  <th className="hidden px-4 py-2 font-medium sm:table-cell">Party</th>
-                  <th className="px-4 py-2 text-right font-medium">Debit</th>
-                  <th className="px-4 py-2 text-right font-medium">Credit</th>
+                  <th className="px-3 py-1.5 font-medium">Ledger</th>
+                  <th className="hidden px-3 py-1.5 font-medium sm:table-cell">Party</th>
+                  <th className="px-3 py-1.5 text-right font-medium">Debit</th>
+                  <th className="px-3 py-1.5 text-right font-medium">Credit</th>
                 </tr>
               </thead>
               <tbody>
                 {voucher.lines.map((l) => (
                   <tr key={l.id} className="border-t">
-                    <td className="px-4 py-2 text-xs">
+                    <td className="px-3 py-1.5 text-xs">
                       {l.account.code} {l.account.name}
                     </td>
-                    <td className="hidden px-4 py-2 text-xs text-muted-foreground sm:table-cell">
+                    <td className="hidden px-3 py-1.5 text-xs text-muted-foreground sm:table-cell">
                       {partyText(l)}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-xs">
+                    <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs">
                       {l.debitPaisa > 0 ? formatNPR(l.debitPaisa) : "—"}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-xs">
+                    <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs">
                       {l.creditPaisa > 0 ? formatNPR(l.creditPaisa) : "—"}
                     </td>
                   </tr>
@@ -249,13 +259,13 @@ export default async function VoucherDetailPage({
               </tbody>
               <tfoot>
                 <tr className="border-t bg-muted/30 font-semibold">
-                  <td className="px-4 py-2 text-xs" colSpan={2}>
+                  <td className="px-3 py-1.5 text-xs" colSpan={2}>
                     Total
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-xs">
+                  <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs">
                     {formatNPR(totalDebit)}
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-xs">
+                  <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs">
                     {formatNPR(totalCredit)}
                   </td>
                 </tr>
@@ -264,35 +274,6 @@ export default async function VoucherDetailPage({
           </div>
         </CardContent>
       </Card>
-
-      {reversible && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Reverse this voucher</CardTitle>
-            <CardDescription>
-              Choose the reversal date and add an optional reason. The reversal posts at once and
-              updates stock, dues and the till in the same transaction.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <ul className="list-disc space-y-1 pl-5 text-xs leading-relaxed text-muted-foreground">
-              <li>A new REVERSAL voucher swaps every debit and credit line.</li>
-              <li>The original voucher is marked Reversed. Neither voucher is deleted or edited.</li>
-              <li>Both vouchers stay in the day book, ledger and other reports and net to zero.</li>
-              {effectNotes.map((note) => (
-                <li key={note}>{note}</li>
-              ))}
-            </ul>
-            <ReversalForm
-              voucherId={voucher.id}
-              voucherNo={voucher.voucherNo}
-              totalText={formatNPR(voucher.totalPaisa)}
-              defaultDate={formatAdDate(nepalToday())}
-              needsTill={Boolean(voucher.tillMovement)}
-            />
-          </CardContent>
-        </Card>
-      )}
 
       {tillLocked && (
         <Card className="border-amber-200 bg-amber-50/60">
@@ -318,6 +299,32 @@ export default async function VoucherDetailPage({
             <p>This voucher cannot be reversed.</p>
           </CardContent>
         </Card>
+      )}
+
+      {reversible && action === "reverse" && (
+        <QuickActionDialog
+          title="Reverse this voucher"
+          description="Choose the reversal date and add an optional reason. The reversal posts at once and updates stock, dues and the till in the same transaction."
+          closeHref={`/reversals/${voucher.id}`}
+        >
+          <div className="space-y-4">
+            <ul className="list-disc space-y-1 pl-5 text-xs leading-relaxed text-muted-foreground">
+              <li>A new REVERSAL voucher swaps every debit and credit line.</li>
+              <li>The original voucher is marked Reversed. Neither voucher is deleted or edited.</li>
+              <li>Both vouchers stay in the day book, ledger and other reports and net to zero.</li>
+              {effectNotes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+            <ReversalForm
+              voucherId={voucher.id}
+              voucherNo={voucher.voucherNo}
+              totalText={formatNPR(voucher.totalPaisa)}
+              defaultDate={formatAdDate(nepalToday())}
+              needsTill={Boolean(voucher.tillMovement)}
+            />
+          </div>
+        </QuickActionDialog>
       )}
     </div>
   );

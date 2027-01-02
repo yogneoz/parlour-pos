@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { CalendarPlus, CloudDownload, FileUp, Pencil, ShieldCheck, X } from "lucide-react";
+import Link from "next/link";
+import { CalendarPlus, CloudDownload, FileUp, Pencil, ShieldCheck } from "lucide-react";
 import {
   addBsYearAction,
   applyCalendarPreviewAction,
@@ -14,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { QuickActionDialog } from "@/components/ui/quick-action-dialog";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { BS_MONTHS } from "@/lib/dates";
 import type { BsCalendarActionState, BsCalendarPreview } from "@/lib/bs-calendar-service";
@@ -132,9 +134,11 @@ function DraftPreview({
 export function AddBsYearForm({
   nextYear,
   suggestedStartAd,
+  open,
 }: {
   nextYear: number;
   suggestedStartAd: string;
+  open: boolean;
 }) {
   const [state, formAction] = useActionState<BsCalendarActionState, FormData>(addBsYearAction, {});
   const [year, setYear] = useState(String(nextYear));
@@ -155,114 +159,109 @@ export function AddBsYearForm({
   const endPreview = startOk && allValid && totalOk ? addDaysIso(startAd, total - 1) : null;
   const canSubmit = yearOk && startOk && allValid && totalOk && startMatches;
 
+  if (!open) return null;
+
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <CalendarPlus className="h-4 w-4 text-primary" /> Add a BS year
-        </CardTitle>
-        <CardDescription>
-          Enter the next BS year with its 12 month day counts from the published patro. The month
-          days must add up to 365 or 366, and Baisakh 1 must be the day after the last BS year
-          ends. Check the preview before saving.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form
-          action={formAction}
-          onSubmit={(e) => {
-            const ok = window.confirm(
-              `Save BS ${year.trim()}?\n\nBaisakh 1 = ${startAd} AD, ${total} days, last day ${endPreview ?? "?"} AD.\n` +
-                "Check that these month lengths match the published patro.",
-            );
-            if (!ok) e.preventDefault();
-          }}
-          className="space-y-4"
-        >
-          <div className="grid gap-3 sm:grid-cols-2 lg:max-w-xl">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium leading-none">BS year</span>
-              <Input
-                name="yearBs"
-                value={year}
-                onChange={(e) => setYear(e.target.value)}
-                inputMode="numeric"
-                maxLength={4}
-                placeholder={String(nextYear)}
-                className="w-32 font-mono"
-              />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium leading-none">Baisakh 1 (AD)</span>
-              <Input
-                type="date"
-                name="startAd"
-                value={startAd}
-                onChange={(e) => setStartAd(e.target.value)}
-                className="w-48 font-mono"
-              />
-            </label>
-          </div>
+    <QuickActionDialog
+      title="Add a BS year"
+      description="Enter the next BS year with its 12 month day counts from the published patro. The month days must add up to 365 or 366, and Baisakh 1 must be the day after the last BS year ends. Check the preview before saving."
+      closeHref="/settings/bs-calendar"
+      className="max-w-3xl"
+    >
+      <form
+        action={formAction}
+        onSubmit={(e) => {
+          const ok = window.confirm(
+            `Save BS ${year.trim()}?\n\nBaisakh 1 = ${startAd} AD, ${total} days, last day ${endPreview ?? "?"} AD.\n` +
+              "Check that these month lengths match the published patro.",
+          );
+          if (!ok) e.preventDefault();
+        }}
+        className="space-y-4"
+      >
+        <div className="grid gap-3 sm:grid-cols-2 lg:max-w-xl">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium leading-none">BS year</span>
+            <Input
+              name="yearBs"
+              value={year}
+              onChange={(e) => setYear(e.target.value)}
+              inputMode="numeric"
+              maxLength={4}
+              placeholder={String(nextYear)}
+              className="w-32 font-mono"
+            />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium leading-none">Baisakh 1 (AD)</span>
+            <Input
+              type="date"
+              name="startAd"
+              value={startAd}
+              onChange={(e) => setStartAd(e.target.value)}
+              className="w-48 font-mono"
+            />
+          </label>
+        </div>
 
-          <div>
-            <p className="mb-2 text-sm font-medium">Month days (Baisakh to Chaitra)</p>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-              {BS_MONTHS.map((name, i) => (
-                <label key={name} className="flex flex-col gap-1">
-                  <span className="text-xs text-muted-foreground">
-                    {i + 1}. {name}
-                  </span>
-                  <Input
-                    name={`m${i + 1}`}
-                    value={months[i]}
-                    onChange={(e) => setMonth(i, e.target.value)}
-                    inputMode="numeric"
-                    maxLength={2}
-                    placeholder="29-32"
-                    aria-label={`${name} days`}
-                    className="h-9 w-full text-right font-mono text-xs"
-                  />
-                </label>
-              ))}
-            </div>
+        <div>
+          <p className="mb-2 text-sm font-medium">Month days (Baisakh to Chaitra)</p>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+            {BS_MONTHS.map((name, i) => (
+              <label key={name} className="flex flex-col gap-1">
+                <span className="text-xs text-muted-foreground">
+                  {i + 1}. {name}
+                </span>
+                <Input
+                  name={`m${i + 1}`}
+                  value={months[i]}
+                  onChange={(e) => setMonth(i, e.target.value)}
+                  inputMode="numeric"
+                  maxLength={2}
+                  placeholder="29-32"
+                  aria-label={`${name} days`}
+                  className="h-9 w-full text-right font-mono text-xs"
+                />
+              </label>
+            ))}
           </div>
+        </div>
 
-          <div className="space-y-1 rounded-lg border bg-muted/40 px-3 py-2 text-xs leading-relaxed">
-            <p className={monthsFilled && !allValid ? "text-destructive" : ""}>
-              {!monthsFilled
-                ? "Fill all 12 month day counts (29 to 32 each) to see the total."
-                : !allValid
-                  ? "Each month must be a whole number from 29 to 32."
-                  : totalOk
-                    ? `Total ${total} days.`
-                    : `Total ${total} days — a BS year must have 365 or 366 days.`}
+        <div className="space-y-1 rounded-lg border bg-muted/40 px-3 py-2 text-xs leading-relaxed">
+          <p className={monthsFilled && !allValid ? "text-destructive" : ""}>
+            {!monthsFilled
+              ? "Fill all 12 month day counts (29 to 32 each) to see the total."
+              : !allValid
+                ? "Each month must be a whole number from 29 to 32."
+                : totalOk
+                  ? `Total ${total} days.`
+                  : `Total ${total} days — a BS year must have 365 or 366 days.`}
+          </p>
+          {endPreview && yearOk && (
+            <p>
+              BS {year.trim()}-01-01 starts {startAd} AD and the last day (Chaitra{" "}
+              {parsedMonths[11]}) is {endPreview} AD.
             </p>
-            {endPreview && yearOk && (
-              <p>
-                BS {year.trim()}-01-01 starts {startAd} AD and the last day (Chaitra{" "}
-                {parsedMonths[11]}) is {endPreview} AD.
-              </p>
-            )}
-            {startOk && !startMatches && (
-              <p className="text-amber-700">
-                Baisakh 1 must be {suggestedStartAd} AD, the day after BS {nextYear - 1} ends.
-              </p>
-            )}
-          </div>
+          )}
+          {startOk && !startMatches && (
+            <p className="text-amber-700">
+              Baisakh 1 must be {suggestedStartAd} AD, the day after BS {nextYear - 1} ends.
+            </p>
+          )}
+        </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <SubmitButton disabled={!canSubmit} pendingText="Saving...">
-              <CalendarPlus className="h-4 w-4" /> Save BS year
-            </SubmitButton>
-            <FormError error={state.error} />
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+        <div className="flex flex-wrap items-center gap-3">
+          <SubmitButton disabled={!canSubmit} pendingText="Saving...">
+            <CalendarPlus className="h-4 w-4" /> Save BS year
+          </SubmitButton>
+          <FormError error={state.error} />
+        </div>
+      </form>
+    </QuickActionDialog>
   );
 }
 
-export function OnlineUpdatePanel({ feedFile }: { feedFile: string }) {
+export function OnlineUpdatePanel({ feedFile, open }: { feedFile: string; open: boolean }) {
   const [checkState, checkAction] = useActionState<BsCalendarActionState, FormData>(
     checkCalendarUpdateAction,
     {},
@@ -271,20 +270,23 @@ export function OnlineUpdatePanel({ feedFile }: { feedFile: string }) {
     applyCalendarPreviewAction,
     {},
   );
+
+  if (!open) return null;
+
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <CloudDownload className="h-4 w-4 text-primary" /> Online update check (optional)
-        </CardTitle>
-        <CardDescription>
+    <QuickActionDialog
+      title="Online update check (optional)"
+      description={
+        <>
           Reads one small calendar data file (<code>{feedFile}</code>) from the project&apos;s
-          public GitHub page and shows new BS years for review. It only reads calendar values and
-          nothing is saved until you click Apply. Internet is needed only for this check; offline
-          shops can add the year above or import a file below.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
+          public GitHub page and shows new BS years for review. Nothing is saved until you click
+          Apply. Internet is needed only for this check.
+        </>
+      }
+      closeHref="/settings/bs-calendar"
+      className="max-w-3xl"
+    >
+      <div className="space-y-3">
         <form action={checkAction} className="flex flex-wrap items-center gap-3">
           <SubmitButton variant="outline" pendingText="Checking...">
             <CloudDownload className="h-4 w-4" /> Check for update
@@ -302,12 +304,12 @@ export function OnlineUpdatePanel({ feedFile }: { feedFile: string }) {
             applyError={applyState.error}
           />
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </QuickActionDialog>
   );
 }
 
-export function CalendarImportPanel() {
+export function CalendarImportPanel({ open }: { open: boolean }) {
   const [importState, importAction] = useActionState<BsCalendarActionState, FormData>(
     previewImportAction,
     {},
@@ -316,18 +318,17 @@ export function CalendarImportPanel() {
     applyCalendarPreviewAction,
     {},
   );
+
+  if (!open) return null;
+
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <FileUp className="h-4 w-4 text-primary" /> Import from a file (works offline)
-        </CardTitle>
-        <CardDescription>
-          Choose a CSV or JSON file with BS year rows. The app validates every row and shows a
-          preview first; nothing is saved until you click Apply.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
+    <QuickActionDialog
+      title="Import from a file (works offline)"
+      description="Choose a CSV or JSON file with BS year rows. The app validates every row and shows a preview first; nothing is saved until you click Apply."
+      closeHref="/settings/bs-calendar"
+      className="max-w-3xl"
+    >
+      <div className="space-y-3">
         <form action={importAction} className="flex flex-wrap items-end gap-3">
           <label className="flex flex-col gap-1.5">
             <span className="text-sm font-medium leading-none">Calendar file (.csv or .json)</span>
@@ -336,7 +337,7 @@ export function CalendarImportPanel() {
               name="file"
               accept=".csv,.json,text/csv,application/json"
               required
-              className="h-9 w-72 py-1.5 text-xs file:mr-3 file:rounded file:border-0 file:bg-secondary file:px-2 file:py-1 file:text-xs file:font-medium file:text-secondary-foreground"
+              className="h-9 w-full py-1.5 text-xs file:mr-3 file:rounded file:border-0 file:bg-secondary file:px-2 file:py-1 file:text-xs file:font-medium file:text-secondary-foreground sm:w-72"
             />
           </label>
           <SubmitButton variant="outline" pendingText="Reading file...">
@@ -369,12 +370,12 @@ export function CalendarImportPanel() {
             (12 month day counts). Maximum file size: 100 KB.
           </p>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </QuickActionDialog>
   );
 }
 
-function EditBsYearForm({ row, onClose }: { row: CalendarYearRow; onClose: () => void }) {
+function EditBsYearForm({ row }: { row: CalendarYearRow }) {
   const [state, formAction] = useActionState<BsCalendarActionState, FormData>(editBsYearAction, {});
   const [startAd, setStartAd] = useState(row.startAd);
   const [months, setMonths] = useState<string[]>(() => row.months.map((n) => String(n)));
@@ -394,92 +395,78 @@ function EditBsYearForm({ row, onClose }: { row: CalendarYearRow; onClose: () =>
   const canSubmit = startOk && allValid && totalOk && changed;
 
   return (
-    <div className="rounded-lg border bg-muted/30 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-medium">Edit BS {row.year}</p>
-        <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-          <X className="h-4 w-4" /> Cancel
-        </Button>
+    <form
+      action={formAction}
+      onSubmit={(e) => {
+        const ok = window.confirm(
+          `Save changes to BS ${row.year}?\n\nBaisakh 1 = ${startAd} AD, ${total} days, last day ${endPreview ?? "?"} AD.\n` +
+            "Check that these values match the published patro.",
+        );
+        if (!ok) e.preventDefault();
+      }}
+      className="space-y-3"
+    >
+      <input type="hidden" name="yearBs" value={row.year} />
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium leading-none">BS year</span>
+          <Input value={row.year} readOnly disabled className="w-28 font-mono" />
+        </label>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium leading-none">Baisakh 1 (AD)</span>
+          <Input
+            type="date"
+            name="startAd"
+            value={startAd}
+            onChange={(e) => setStartAd(e.target.value)}
+            className="w-48 font-mono"
+          />
+        </label>
       </div>
-      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-        Fix a wrong month day count or start date. The calendar must stay continuous: Baisakh 1
-        normally stays {row.startAd} AD, and later years keep their start dates, so the year
-        length stays fixed when a later year exists. Existing vouchers keep their saved BS dates;
-        new entries and reports use these values.
-      </p>
-      <form
-        action={formAction}
-        onSubmit={(e) => {
-          const ok = window.confirm(
-            `Save changes to BS ${row.year}?\n\nBaisakh 1 = ${startAd} AD, ${total} days, last day ${endPreview ?? "?"} AD.\n` +
-              "Check that these values match the published patro.",
-          );
-          if (!ok) e.preventDefault();
-        }}
-        className="mt-3 space-y-3"
-      >
-        <input type="hidden" name="yearBs" value={row.year} />
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium leading-none">BS year</span>
-            <Input value={row.year} readOnly disabled className="w-28 font-mono" />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium leading-none">Baisakh 1 (AD)</span>
-            <Input
-              type="date"
-              name="startAd"
-              value={startAd}
-              onChange={(e) => setStartAd(e.target.value)}
-              className="w-48 font-mono"
-            />
-          </label>
-        </div>
 
-        <div>
-          <p className="mb-2 text-sm font-medium">Month days (Baisakh to Chaitra)</p>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-            {BS_MONTHS.map((name, i) => (
-              <label key={name} className="flex flex-col gap-1">
-                <span className="text-xs text-muted-foreground">
-                  {i + 1}. {name}
-                </span>
-                <Input
-                  name={`m${i + 1}`}
-                  value={months[i]}
-                  onChange={(e) => setMonth(i, e.target.value)}
-                  inputMode="numeric"
-                  maxLength={2}
-                  aria-label={`${name} days`}
-                  className="h-9 w-full text-right font-mono text-xs"
-                />
-              </label>
-            ))}
-          </div>
+      <div>
+        <p className="mb-2 text-sm font-medium">Month days (Baisakh to Chaitra)</p>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+          {BS_MONTHS.map((name, i) => (
+            <label key={name} className="flex flex-col gap-1">
+              <span className="text-xs text-muted-foreground">
+                {i + 1}. {name}
+              </span>
+              <Input
+                name={`m${i + 1}`}
+                value={months[i]}
+                onChange={(e) => setMonth(i, e.target.value)}
+                inputMode="numeric"
+                maxLength={2}
+                aria-label={`${name} days`}
+                className="h-9 w-full text-right font-mono text-xs"
+              />
+            </label>
+          ))}
         </div>
+      </div>
 
-        <div className="space-y-1 rounded-lg border bg-background/60 px-3 py-2 text-xs leading-relaxed">
-          <p className={monthsFilled && !allValid ? "text-destructive" : ""}>
-            {!monthsFilled
-              ? "Fill all 12 month day counts (29 to 32 each)."
-              : !allValid
-                ? "Each month must be a whole number from 29 to 32."
-                : totalOk
-                  ? `Total ${total} days.`
-                  : `Total ${total} days — a BS year must have 365 or 366 days.`}
-          </p>
-          {endPreview && yearPreviewText(row.year, startAd, endPreview)}
-          {!changed && <p className="text-muted-foreground">No changes yet.</p>}
-        </div>
+      <div className="space-y-1 rounded-lg border bg-background/60 px-3 py-2 text-xs leading-relaxed">
+        <p className={monthsFilled && !allValid ? "text-destructive" : ""}>
+          {!monthsFilled
+            ? "Fill all 12 month day counts (29 to 32 each)."
+            : !allValid
+              ? "Each month must be a whole number from 29 to 32."
+              : totalOk
+                ? `Total ${total} days.`
+                : `Total ${total} days — a BS year must have 365 or 366 days.`}
+        </p>
+        {endPreview && yearPreviewText(row.year, startAd, endPreview)}
+        {!changed && <p className="text-muted-foreground">No changes yet.</p>}
+      </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <SubmitButton disabled={!canSubmit} pendingText="Saving...">
-            <Pencil className="h-4 w-4" /> Save changes
-          </SubmitButton>
-          <FormError error={state.error} />
-        </div>
-      </form>
-    </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <SubmitButton disabled={!canSubmit} pendingText="Saving...">
+          <Pencil className="h-4 w-4" /> Save changes
+        </SubmitButton>
+        <FormError error={state.error} />
+      </div>
+    </form>
   );
 }
 
@@ -491,90 +478,105 @@ function yearPreviewText(year: number, startAd: string, endAd: string) {
   );
 }
 
-export function CalendarYearsTable({ years }: { years: CalendarYearRow[] }) {
+export function CalendarYearsTable({
+  years,
+  editOpen,
+  editYear,
+  closeHref = "/settings/bs-calendar",
+}: {
+  years: CalendarYearRow[];
+  editOpen: boolean;
+  editYear: number | null;
+  closeHref?: string;
+}) {
   const [showAll, setShowAll] = useState(false);
-  const [editingYear, setEditingYear] = useState<number | null>(null);
   const visible = showAll ? years : years.slice(0, 10);
-  const editing = editingYear === null ? null : (years.find((y) => y.year === editingYear) ?? null);
+  const editing = editYear === null ? null : (years.find((y) => y.year === editYear) ?? null);
+
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="text-base">BS calendar years</CardTitle>
-          <Badge variant="secondary">
-            {years.length} years{showAll ? "" : ` · latest ${Math.min(10, years.length)} shown`}
-          </Badge>
-        </div>
-        <CardDescription>
-          BS 2000 to 2090 come from the bundled baseline. Years added by an admin are saved in the
-          database, included in backups, and used for every date from then on. Use Edit to correct
-          a year&apos;s month day counts if the published patro differs.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3 p-0">
-        {editing && (
-          <div className="px-4 pt-3">
-            <EditBsYearForm
-              key={editing.year}
-              row={editing}
-              onClose={() => setEditingYear(null)}
-            />
+    <>
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="text-base">BS calendar years</CardTitle>
+            <Badge variant="secondary">
+              {years.length} years{showAll ? "" : ` · latest ${Math.min(10, years.length)} shown`}
+            </Badge>
           </div>
-        )}
-        <div className="max-h-[32rem] overflow-auto">
-          <table className="w-full text-sm">
-            <thead className="sticky top-0 bg-muted/90 backdrop-blur">
-              <tr className="border-t text-left text-xs uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-2 font-medium">BS year</th>
-                <th className="px-4 py-2 font-medium">Baisakh 1 (AD)</th>
-                <th className="px-4 py-2 font-medium">Last day (AD)</th>
-                <th className="px-4 py-2 text-right font-medium">Days</th>
-                <th className="px-4 py-2 font-medium">Month days (Baisakh to Chaitra)</th>
-                <th className="px-4 py-2 font-medium">Source</th>
-                <th className="px-4 py-2 text-right font-medium">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((y) => (
-                <tr key={y.year} className="border-t last:border-b-0">
-                  <td className="whitespace-nowrap px-4 py-1.5 font-medium">{y.year}</td>
-                  <td className="whitespace-nowrap px-4 py-1.5 font-mono text-xs">{y.startAd}</td>
-                  <td className="whitespace-nowrap px-4 py-1.5 font-mono text-xs">{y.endAd}</td>
-                  <td className="px-4 py-1.5 text-right font-mono text-xs">{y.totalDays}</td>
-                  <td className="px-4 py-1.5 font-mono text-[11px] text-muted-foreground">
-                    {y.months.join(", ")}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-1.5">
-                    <Badge
-                      variant={y.source === "seed" ? "muted" : y.source === "edited" ? "warning" : "success"}
-                    >
-                      {SOURCE_LABEL[y.source] ?? y.source}
-                    </Badge>
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-1.5 text-right">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setEditingYear(y.year)}
-                      className="h-7 px-2 text-xs"
-                    >
-                      <Pencil className="h-3.5 w-3.5" /> Edit
-                    </Button>
-                  </td>
+          <CardDescription>
+            BS 2000 to 2090 come from the bundled baseline. Years added by an admin are saved in the
+            database, included in backups, and used for every date from then on. Use Edit to correct
+            a year&apos;s month day counts if the published patro differs.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 p-0">
+          <div className="max-h-[32rem] overflow-auto">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-muted/90 backdrop-blur">
+                <tr className="border-t text-left text-xs uppercase tracking-wide text-muted-foreground">
+                  <th className="px-3 py-1.5 font-medium">BS year</th>
+                  <th className="px-3 py-1.5 font-medium">Baisakh 1 (AD)</th>
+                  <th className="px-3 py-1.5 font-medium">Last day (AD)</th>
+                  <th className="px-3 py-1.5 text-right font-medium">Days</th>
+                  <th className="px-3 py-1.5 font-medium">Month days (Baisakh to Chaitra)</th>
+                  <th className="px-3 py-1.5 font-medium">Source</th>
+                  <th className="px-3 py-1.5 text-right font-medium">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {years.length > 10 && (
-          <div className="flex justify-center border-t px-4 py-3">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setShowAll((v) => !v)}>
-              {showAll ? "Show latest 10 years" : `Show all ${years.length} years`}
-            </Button>
+              </thead>
+              <tbody>
+                {visible.map((y) => (
+                  <tr key={y.year} className="border-t last:border-b-0">
+                    <td className="whitespace-nowrap px-4 py-1.5 font-medium">{y.year}</td>
+                    <td className="whitespace-nowrap px-4 py-1.5 font-mono text-xs">{y.startAd}</td>
+                    <td className="whitespace-nowrap px-4 py-1.5 font-mono text-xs">{y.endAd}</td>
+                    <td className="px-4 py-1.5 text-right font-mono text-xs">{y.totalDays}</td>
+                    <td className="px-4 py-1.5 font-mono text-[11px] text-muted-foreground">
+                      {y.months.join(", ")}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-1.5">
+                      <Badge
+                        variant={
+                          y.source === "seed" ? "muted" : y.source === "edited" ? "warning" : "success"
+                        }
+                      >
+                        {SOURCE_LABEL[y.source] ?? y.source}
+                      </Badge>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-1.5 text-right">
+                      <Button asChild variant="outline" size="sm" className="h-7 px-2 text-xs">
+                        <Link
+                          href={`/settings/bs-calendar?action=edit-year&year=${y.year}`}
+                          scroll={false}
+                        >
+                          <Pencil className="h-3.5 w-3.5" /> Edit
+                        </Link>
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        )}
-      </CardContent>
-    </Card>
+          {years.length > 10 && (
+            <div className="flex justify-center border-t px-4 py-3">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setShowAll((v) => !v)}>
+                {showAll ? "Show latest 10 years" : `Show all ${years.length} years`}
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {editOpen && editing && (
+        <QuickActionDialog
+          title={`Edit BS ${editing.year}`}
+          description={`Fix a wrong month day count or start date. The calendar must stay continuous: Baisakh 1 normally stays ${editing.startAd} AD, and later years keep their start dates, so the year length stays fixed when a later year exists. Existing vouchers keep their saved BS dates; new entries and reports use these values.`}
+          closeHref={closeHref}
+          className="max-w-3xl"
+        >
+          <EditBsYearForm key={editing.year} row={editing} />
+        </QuickActionDialog>
+      )}
+    </>
   );
 }

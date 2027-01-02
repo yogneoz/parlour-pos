@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
-import { RotateCcw, Search, Undo2 } from "lucide-react";
+import { RotateCcw, Undo2 } from "lucide-react";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatAdReadable, formatBsReadable } from "@/lib/dates";
@@ -11,27 +11,62 @@ import { isReversibleVoucher } from "@/lib/reversal-service";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Pagination } from "@/components/ui/pagination";
+import { RegisterFilterCard } from "@/components/register-filter-card";
 import { pageOffset, parsePage } from "@/lib/pagination";
+import {
+  REGISTER_SEARCH_MAX,
+  filterOption,
+  filterText,
+  registerDateRange,
+  type FilterParam,
+} from "@/lib/register-filters";
+import { parseRegisterDateFilter } from "@/lib/register-date-server";
 
 export const metadata: Metadata = { title: "Voucher Reversal" };
+
+const VOUCHER_STATUSES = ["POSTED", "REVERSED"] as const;
+const STATUS_OPTIONS = [
+  { value: "", label: "All statuses" },
+  { value: "POSTED", label: "Posted" },
+  { value: "REVERSED", label: "Reversed" },
+];
 
 export default async function ReversalsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string }>;
+  searchParams: Promise<{
+    q?: FilterParam;
+    status?: FilterParam;
+    page?: string;
+    fromBs?: FilterParam;
+    toBs?: FilterParam;
+    bsMonth?: FilterParam;
+    bsQuarter?: FilterParam;
+    dateAll?: FilterParam;
+  }>;
 }) {
   await requireAdmin();
-  const { q, page: pageParam } = await searchParams;
-  const query = (q ?? "").trim().slice(0, 60);
+  const params = await searchParams;
+  const { page: pageParam } = params;
+  const query = filterText(params.q);
+  const status = filterOption(params.status, VOUCHER_STATUSES);
+  const dateFilter = await parseRegisterDateFilter(params, { defaultRange: "fytd" });
   const page = parsePage(pageParam);
   const PAGE_SIZE = 50;
-  const where: Prisma.VoucherWhereInput = query
-    ? {
-        OR: [{ voucherNo: { contains: query } }, { narration: { contains: query } }],
-      }
-    : {};
+  const where: Prisma.VoucherWhereInput = {};
+  if (query) {
+    where.OR = [{ voucherNo: { contains: query } }, { narration: { contains: query } }];
+  }
+  if (status) where.status = status;
+  const adRange = registerDateRange(dateFilter);
+  if (adRange) where.adDate = adRange;
+  const filterQuery: Record<string, string | undefined> = {
+    q: query || undefined,
+    status: status || undefined,
+    ...dateFilter.query,
+  };
+  const activeFilterCount = [query, status].filter(Boolean).length + dateFilter.activeCount;
 
   const [vouchers, totalVouchers] = await Promise.all([
     prisma.voucher.findMany({
@@ -51,30 +86,43 @@ export default async function ReversalsPage({
   ]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto w-full max-w-[1600px] space-y-4">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div className="flex flex-col gap-1">
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-            <Undo2 className="h-6 w-6 text-primary" /> Voucher Reversal
+          <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight">
+            <Undo2 className="h-5 w-5 text-primary" /> Voucher Reversal
           </h1>
           <p className="text-sm text-muted-foreground">
             Reverse a posted voucher with a new REVERSAL voucher. The original is marked Reversed
             and is never deleted. Both stay in reports and net to zero. Admin only.
           </p>
         </div>
-        <form method="get" action="/reversals" className="flex items-center gap-2">
-          <Input
-            name="q"
-            defaultValue={query}
-            placeholder="Voucher no. or narration"
-            className="h-9 w-56"
-            aria-label="Search vouchers"
-          />
-          <Button type="submit" variant="outline" size="sm">
-            <Search className="h-3.5 w-3.5" /> Search
-          </Button>
-        </form>
       </div>
+
+      <RegisterFilterCard
+        action="/reversals"
+        dateFilter={dateFilter}
+        activeFilterCount={activeFilterCount}
+        resultCount={totalVouchers}
+        resultLabel="vouchers"
+        fields={[
+          {
+            kind: "text",
+            name: "q",
+            label: "Search",
+            value: query,
+            placeholder: "Voucher no. or narration",
+            maxLength: REGISTER_SEARCH_MAX,
+          },
+          {
+            kind: "select",
+            name: "status",
+            label: "Status",
+            value: status,
+            options: STATUS_OPTIONS,
+          },
+        ]}
+      />
 
       <Card>
         <CardHeader className="pb-3">
@@ -93,46 +141,55 @@ export default async function ReversalsPage({
           {vouchers.length === 0 ? (
             <div className="flex flex-col items-center gap-2 px-6 py-12 text-center text-sm text-muted-foreground">
               <Undo2 className="h-8 w-8 text-muted-foreground/50" />
-              {query
-                ? `No vouchers match "${query}".`
-                : "No vouchers yet. Sales, purchases, receipts, payments and other posted entries appear here."}
+              {activeFilterCount > 0 ? (
+                <>
+                  No vouchers match these filters.{" "}
+                  <Link href="/reversals" className="font-medium text-primary hover:underline">
+                    Clear filters
+                  </Link>
+                </>
+              ) : dateFilter.isDefault ? (
+                "No vouchers in the current fiscal year. Change the BS date range, month or quarter."
+              ) : (
+                "No vouchers yet. Sales, purchases, receipts, payments and other posted entries appear here."
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="px-4 py-2 font-medium">Voucher</th>
-                    <th className="px-4 py-2 font-medium">Date</th>
-                    <th className="px-4 py-2 font-medium">Type</th>
-                    <th className="hidden px-4 py-2 font-medium md:table-cell">Narration</th>
-                    <th className="px-4 py-2 text-right font-medium">Amount</th>
-                    <th className="px-4 py-2 font-medium">Status</th>
-                    <th className="px-4 py-2 text-right font-medium">Action</th>
+                    <th className="px-3 py-1.5 font-medium">Voucher</th>
+                    <th className="px-3 py-1.5 font-medium">Date</th>
+                    <th className="px-3 py-1.5 font-medium">Type</th>
+                    <th className="hidden px-3 py-1.5 font-medium md:table-cell">Narration</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Amount</th>
+                    <th className="px-3 py-1.5 font-medium">Status</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Action</th>
                   </tr>
                 </thead>
                 <tbody>
                   {vouchers.map((v) => (
                     <tr key={v.id} className="border-t last:border-b-0">
-                      <td className="whitespace-nowrap px-4 py-2 font-mono text-xs font-semibold">
+                      <td className="whitespace-nowrap px-3 py-1.5 font-mono text-xs font-semibold">
                         <Link href={`/reversals/${v.id}`} className="hover:underline">
                           {v.voucherNo}
                         </Link>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2 text-xs">
+                      <td className="whitespace-nowrap px-3 py-1.5 text-xs">
                         {formatBsReadable(v.bsDate)} BS
                         <span className="block text-[11px] text-muted-foreground">
                           {formatAdReadable(v.adDate)}
                         </span>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2 text-xs">{voucherTypeLabel(v.type)}</td>
-                      <td className="hidden px-4 py-2 text-xs text-muted-foreground md:table-cell">
+                      <td className="whitespace-nowrap px-3 py-1.5 text-xs">{voucherTypeLabel(v.type)}</td>
+                      <td className="hidden px-3 py-1.5 text-xs text-muted-foreground md:table-cell">
                         {v.narration || "—"}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-xs font-semibold">
+                      <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs font-semibold">
                         {formatNPR(v.totalPaisa)}
                       </td>
-                      <td className="px-4 py-2">
+                      <td className="px-3 py-1.5">
                         {v.type === "REVERSAL" ? (
                           <Badge variant="warning">Reversal</Badge>
                         ) : v.status === "REVERSED" ? (
@@ -149,7 +206,7 @@ export default async function ReversalsPage({
                           </Link>
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2 text-right">
+                      <td className="whitespace-nowrap px-3 py-1.5 text-right">
                         {isReversibleVoucher(v) ? (
                           <Button asChild variant="outline" size="sm">
                             <Link href={`/reversals/${v.id}`}>
@@ -173,7 +230,7 @@ export default async function ReversalsPage({
             totalItems={totalVouchers}
             pageSize={PAGE_SIZE}
             basePath="/reversals"
-            searchParams={{ q: query || undefined }}
+            searchParams={filterQuery}
             itemLabel="vouchers"
           />
         </CardContent>

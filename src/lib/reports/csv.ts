@@ -5,8 +5,17 @@
 import { reportAddressLine } from "@/lib/reports/company-header";
 import type { ReportDocument } from "@/lib/reports/types";
 
+// Spreadsheet apps can treat a cell that starts with =, +, -, @, tab or a line break
+// as a formula. Prefix such cells with an apostrophe so CSV exports stay plain text.
+function needsFormulaGuard(text: string): boolean {
+  if (!text) return false;
+  if (/^[\t\r\n]/.test(text)) return true;
+  return /^\s*[=+\-@]/.test(text);
+}
+
 function escapeCell(value: string): string {
-  const text = value ?? "";
+  const raw = value ?? "";
+  const text = needsFormulaGuard(raw) ? `'${raw}` : raw;
   if (/[",\r\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
   return text;
 }

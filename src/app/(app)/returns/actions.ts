@@ -98,9 +98,10 @@ export async function createPurchaseReturnAction(
   } catch (err) {
     return { error: friendlyError(err) };
   }
-  revalidatePath("/returns");
+  revalidatePath("/returns/purchases");
   revalidatePath("/purchases");
   revalidatePath("/inventory");
+  revalidatePath("/statements/vendors");
   revalidatePath("/");
-  redirect(`/returns?created=${encodeURIComponent(returnNo)}`);
+  redirect(`/returns/purchases?created=${encodeURIComponent(returnNo)}`);
 }

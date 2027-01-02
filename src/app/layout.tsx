@@ -31,9 +31,15 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
+// Apply the saved theme before first paint so dark mode does not flash light.
+const THEME_SCRIPT = `(function(){try{var s=localStorage.getItem("parlour-theme");var d=s==="dark"||(!s&&window.matchMedia("(prefers-color-scheme: dark)").matches);var r=document.documentElement;r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light";}catch(e){}})();`;
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className="h-full antialiased">
+    <html lang="en" className="h-full antialiased" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className="min-h-full">
         {children}
         <PwaRegister />

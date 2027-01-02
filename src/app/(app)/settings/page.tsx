@@ -32,11 +32,17 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { QuickActionDialog } from "@/components/ui/quick-action-dialog";
 import { CompanyMark } from "@/components/company-mark";
 import { BackupPanel, type BackupRow } from "./backup-panel";
 import { DemoPanel } from "./demo-panel";
 import { PinForm } from "./pin-form";
-import { UsersPanel, type SettingsUser } from "./users-panel";
+import {
+  AddUserForm,
+  ResetUserPinForm,
+  UsersPanel,
+  type SettingsUser,
+} from "./users-panel";
 
 export const metadata: Metadata = { title: "Settings & Backup" };
 export const dynamic = "force-dynamic";
@@ -61,10 +67,12 @@ export default async function SettingsPage({
     daily?: string;
     u?: string;
     backup?: string;
+    action?: string;
+    userId?: string;
   }>;
 }) {
   const user = await requireAdmin();
-  const { backed, restored, saved, daily, u, backup } = await searchParams;
+  const { backed, restored, saved, daily, u, backup, action, userId } = await searchParams;
   await ensureWal();
 
   const dbFile = resolveDbFile();
@@ -150,6 +158,7 @@ export default async function SettingsPage({
     role: row.role,
     active: row.active,
   }));
+  const selectedUser = settingsUsers.find((row) => row.id === userId) ?? null;
   const billingType = companyBillingType(company);
   const taxId = companyTaxId(company);
   const backupSettings = {
@@ -168,21 +177,28 @@ export default async function SettingsPage({
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto w-full max-w-7xl space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold tracking-tight">Settings &amp; Backup</h1>
+          <h1 className="text-xl font-bold tracking-tight">Settings &amp; Backup</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
             Admin only. Edit the company profile and billing type, add or disable users, change
             PINs, read the audit log, and back up the local SQLite database. Everything stays on this
             computer.
           </p>
         </div>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/settings/audit">
-            <ScrollText className="h-4 w-4" /> Audit log
-          </Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild>
+            <Link href="/settings?action=pin" scroll={false}>
+              <KeyRound className="h-4 w-4" /> Change my PIN
+            </Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/settings/audit">
+              <ScrollText className="h-4 w-4" /> Audit log
+            </Link>
+          </Button>
+        </div>
       </div>
 
       {savedText && (
@@ -237,6 +253,12 @@ export default async function SettingsPage({
               icon: FileUp,
               title: "Opening balances & CSV import",
               text: "Load customer dues, vendor payables, opening stock and import lists from CSV.",
+            },
+            {
+              href: "/settings/fiscal-years",
+              icon: CalendarClock,
+              title: "Fiscal years",
+              text: "Create each fiscal year with its BS start and end dates. Link vouchers to it.",
             },
             {
               href: "/settings/year-end",
@@ -303,12 +325,11 @@ export default async function SettingsPage({
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <DemoPanel />
+          <DemoPanel action={action} />
         </CardContent>
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-5">
-        <Card className="lg:col-span-3">
+      <Card>
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <CardTitle className="flex items-center gap-2 text-base">
@@ -358,23 +379,6 @@ export default async function SettingsPage({
             </Button>
           </CardContent>
         </Card>
-
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <KeyRound className="h-4 w-4 text-primary" /> Change my PIN
-            </CardTitle>
-            <CardDescription>
-              Change the PIN for your own account. New PIN: 4 to 8 digits, different from the
-              current one. You are signed in as{" "}
-              <span className="font-medium text-foreground">@{user.username}</span>.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <PinForm />
-          </CardContent>
-        </Card>
-      </div>
 
       <Card>
         <CardHeader className="pb-3">
@@ -435,10 +439,15 @@ export default async function SettingsPage({
         </CardContent>
       </Card>
 
-      <BackupPanel backups={backups} settings={backupSettings} warnings={backupWarnings} />
+      <BackupPanel
+        backups={backups}
+        settings={backupSettings}
+        warnings={backupWarnings}
+        action={action}
+      />
 
       <Card className="border-dashed">
-        <CardContent className="flex items-start gap-3 p-5 text-sm">
+        <CardContent className="flex items-start gap-3 p-4 text-sm">
           <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
           <div className="space-y-1 text-xs leading-relaxed text-muted-foreground">
             <p className="text-sm font-medium text-foreground">How restore works</p>
@@ -457,6 +466,34 @@ export default async function SettingsPage({
           </div>
         </CardContent>
       </Card>
+
+      {action === "pin" && (
+        <QuickActionDialog
+          title="Change my PIN"
+          description={`Change the PIN for your own account. New PIN: 4 to 8 digits, different from the current one. You are signed in as @${user.username}.`}
+          closeHref="/settings"
+        >
+          <PinForm />
+        </QuickActionDialog>
+      )}
+      {action === "add-user" && (
+        <QuickActionDialog
+          title="Add user"
+          description="Create a login for a staff member. They can sign in right away from the login screen."
+          closeHref="/settings"
+        >
+          <AddUserForm />
+        </QuickActionDialog>
+      )}
+      {action === "reset-pin" && selectedUser && (
+        <QuickActionDialog
+          title={`Reset PIN for ${selectedUser.name}`}
+          description={`Set a new PIN for @${selectedUser.username} and remove any wrong-PIN block.`}
+          closeHref="/settings"
+        >
+          <ResetUserPinForm userId={selectedUser.id} username={selectedUser.username} />
+        </QuickActionDialog>
+      )}
     </div>
   );
 }

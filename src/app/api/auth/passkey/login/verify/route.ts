@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { prisma } from "@/lib/db";
+import { prisma, ensureWal } from "@/lib/db";
 import {
   SESSION_COOKIE,
   SESSION_TTL_SECONDS,
@@ -9,6 +9,7 @@ import {
 } from "@/lib/auth/session";
 import { isHttpsRequest } from "@/lib/auth/secure-request";
 import { getLoginBlock } from "@/lib/auth/throttle";
+import { safeNextPath } from "@/lib/auth/safe-next";
 import {
   PASSKEY_COOKIE,
   PASSKEY_IP_ERROR,
@@ -19,13 +20,9 @@ import {
   verifyAssertion,
 } from "@/lib/auth/webauthn";
 
-function safeNext(raw: unknown): string {
-  const value = typeof raw === "string" ? raw : "/";
-  return value.startsWith("/") && !value.startsWith("//") ? value : "/";
-}
-
 // Step 2 of passkey sign-in: verify the signed challenge, then set the session cookie.
 export async function POST(request: Request) {
+  await ensureWal();
   const secure = isHttpsRequest(request);
   const fail = (error: string, status = 400) => {
     const res = NextResponse.json({ error }, { status });
@@ -118,7 +115,7 @@ export async function POST(request: Request) {
     ]);
 
     const token = await createSessionToken(user);
-    const res = NextResponse.json({ ok: true, next: safeNext(body.next) });
+    const res = NextResponse.json({ ok: true, next: safeNextPath(body.next) });
     res.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(SESSION_TTL_SECONDS, secure));
     res.cookies.set(PASSKEY_COOKIE, "", passkeyCookieOptions(0, secure));
     return res;

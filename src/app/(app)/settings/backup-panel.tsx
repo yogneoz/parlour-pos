@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import Link from "next/link";
 import { Download, HardDriveUpload, RefreshCw, RotateCcw, Upload } from "lucide-react";
 import {
   createBackupAction,
@@ -13,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { QuickActionDialog } from "@/components/ui/quick-action-dialog";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { FormError } from "@/components/form-field";
 import type { ActionState } from "@/lib/forms";
@@ -58,10 +60,12 @@ export function BackupPanel({
   backups,
   settings,
   warnings,
+  action,
 }: {
   backups: BackupRow[];
   settings: BackupSettingsView;
   warnings: string[];
+  action?: string;
 }) {
   const [createState, createAction] = useActionState<ActionState, FormData>(createBackupAction, {});
   const [uploadState, uploadAction] = useActionState<ActionState, FormData>(uploadRestoreAction, {});
@@ -93,40 +97,6 @@ export function BackupPanel({
               ))}
             </div>
           )}
-          <form action={configAction} className="space-y-3">
-            <label className="flex items-start gap-3 rounded-lg border bg-background/60 p-3 text-sm">
-              <input
-                type="checkbox"
-                name="dailyEnabled"
-                defaultChecked={settings.dailyEnabled}
-                className="mt-0.5 h-4 w-4 accent-rose-700"
-              />
-              <span>
-                <span className="font-medium">Daily backup</span>
-                <span className="block text-xs text-muted-foreground">
-                  Runs automatically once per day (Nepal date) when any page is opened. A failed run
-                  is retried on the next page load.
-                </span>
-              </span>
-            </label>
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium">Second copy folder (USB drive or network folder)</span>
-              <Input
-                name="secondaryDir"
-                defaultValue={settings.secondaryDir}
-                maxLength={500}
-                placeholder="e.g. E:\\ParlourBackups or \\\\server\\share\\parlour-backups"
-              />
-              <span className="text-xs text-muted-foreground">
-                Leave empty to keep backups on this PC only. The folder must be writable; each manual
-                backup and daily backup is copied there, and daily copies are rotated to 10.
-              </span>
-            </label>
-            <div className="flex flex-wrap items-center gap-3">
-              <SubmitButton pendingText="Saving...">Save backup settings</SubmitButton>
-            </div>
-            <FormError error={configState.error} />
-          </form>
           <div className="grid gap-2 text-xs sm:grid-cols-2">
             <div className="rounded-lg border bg-background/60 px-3 py-2">
               <p className="font-medium">Last daily backup</p>
@@ -150,12 +120,19 @@ export function BackupPanel({
               )}
             </div>
           </div>
-          <form action={dailyAction} className="flex flex-wrap items-center gap-3">
-            <SubmitButton variant="outline" pendingText="Creating daily backup...">
-              Run daily backup now
-            </SubmitButton>
-            <FormError error={dailyState.error} />
-          </form>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild>
+              <Link href="/settings?action=backup-settings" scroll={false}>
+                Backup settings
+              </Link>
+            </Button>
+            <form action={dailyAction} className="inline">
+              <SubmitButton variant="outline" pendingText="Creating daily backup...">
+                Run daily backup now
+              </SubmitButton>
+            </form>
+          </div>
+          <FormError error={dailyState.error} />
         </CardContent>
       </Card>
 
@@ -182,8 +159,8 @@ export function BackupPanel({
           <FormError error={createState.error} />
           {!settings.secondaryDir && (
             <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
-              Keep a copy off this PC. Set a second folder on a USB drive or network folder above so
-              a lost or broken PC does not take every backup with it.
+              Keep a copy off this PC. Set a second folder on a USB drive or network folder in
+              Backup settings so a lost or broken PC does not take every backup with it.
             </p>
           )}
         </CardContent>
@@ -211,23 +188,23 @@ export function BackupPanel({
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="px-4 py-2 font-medium">File</th>
-                    <th className="px-4 py-2 font-medium">Created</th>
-                    <th className="px-4 py-2 text-right font-medium">Size</th>
-                    <th className="px-4 py-2 text-right font-medium">Actions</th>
+                    <th className="px-3 py-1.5 font-medium">File</th>
+                    <th className="px-3 py-1.5 font-medium">Created</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Size</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {backups.map((b) => (
                     <tr key={b.name} className="border-t last:border-b-0">
-                      <td className="px-4 py-2 font-mono text-xs">{b.name}</td>
-                      <td className="whitespace-nowrap px-4 py-2 text-xs text-muted-foreground">
+                      <td className="px-3 py-1.5 font-mono text-xs">{b.name}</td>
+                      <td className="whitespace-nowrap px-3 py-1.5 text-xs text-muted-foreground">
                         {b.createdText}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-xs">
+                      <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-xs">
                         {b.sizeText}
                       </td>
-                      <td className="px-4 py-2">
+                      <td className="px-3 py-1.5">
                         <div className="flex flex-wrap items-start justify-end gap-2">
                           <Button asChild variant="ghost" size="sm">
                             <a href={`/api/backups/${encodeURIComponent(b.name)}`}>
@@ -255,6 +232,62 @@ export function BackupPanel({
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
+          <Button asChild variant="outline">
+            <Link href="/settings?action=restore-upload" scroll={false}>
+              <Upload className="h-4 w-4" /> Restore from file
+            </Link>
+          </Button>
+          <p className="text-xs text-muted-foreground">Maximum file size: 50 MB.</p>
+        </CardContent>
+      </Card>
+
+      {action === "backup-settings" && (
+        <QuickActionDialog
+          title="Daily backup & second copy"
+          description="Set the daily backup and the second copy folder, then save."
+          closeHref="/settings"
+        >
+          <form action={configAction} className="space-y-4">
+            <label className="flex items-start gap-3 rounded-lg border bg-background/60 p-3 text-sm">
+              <input
+                type="checkbox"
+                name="dailyEnabled"
+                defaultChecked={settings.dailyEnabled}
+                className="mt-0.5 h-4 w-4 accent-rose-700"
+              />
+              <span>
+                <span className="font-medium">Daily backup</span>
+                <span className="block text-xs text-muted-foreground">
+                  Runs automatically once per day (Nepal date) when any page is opened. A failed run
+                  is retried on the next page load.
+                </span>
+              </span>
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium">Second copy folder (USB drive or network folder)</span>
+              <Input
+                name="secondaryDir"
+                defaultValue={settings.secondaryDir}
+                maxLength={500}
+                placeholder="e.g. E:\\ParlourBackups or \\\\server\\share\\parlour-backups"
+              />
+              <span className="text-xs text-muted-foreground">
+                Leave empty to keep backups on this PC only. The folder must be writable; each
+                manual backup and daily backup is copied there, and daily copies are rotated to 10.
+              </span>
+            </label>
+            <FormError error={configState.error} />
+            <SubmitButton pendingText="Saving...">Save backup settings</SubmitButton>
+          </form>
+        </QuickActionDialog>
+      )}
+
+      {action === "restore-upload" && (
+        <QuickActionDialog
+          title="Restore from an uploaded file"
+          description="The file is checked before anything is replaced. A safety copy of the current database is saved first."
+          closeHref="/settings"
+        >
           <form
             action={uploadAction}
             onSubmit={(e) => {
@@ -264,7 +297,7 @@ export function BackupPanel({
               );
               if (!ok) e.preventDefault();
             }}
-            className="flex flex-wrap items-end gap-3"
+            className="space-y-4"
           >
             <label className="flex flex-col gap-1.5">
               <span className="text-sm font-medium leading-none">Backup file (.db)</span>
@@ -273,17 +306,17 @@ export function BackupPanel({
                 name="file"
                 accept=".db,application/vnd.sqlite3,application/octet-stream"
                 required
-                className="h-9 w-72 py-1.5 text-xs file:mr-3 file:rounded file:border-0 file:bg-secondary file:px-2 file:py-1 file:text-xs file:font-medium file:text-secondary-foreground"
+                className="h-auto w-full py-1.5 text-xs file:mr-3 file:rounded file:border-0 file:bg-secondary file:px-2 file:py-1 file:text-xs file:font-medium file:text-secondary-foreground"
               />
             </label>
+            <FormError error={uploadState.error} />
             <SubmitButton variant="outline" pendingText="Uploading and restoring...">
               <Upload className="h-4 w-4" /> Upload and restore
             </SubmitButton>
+            <p className="text-xs text-muted-foreground">Maximum file size: 50 MB.</p>
           </form>
-          <FormError error={uploadState.error} />
-          <p className="text-xs text-muted-foreground">Maximum file size: 50 MB.</p>
-        </CardContent>
-      </Card>
+        </QuickActionDialog>
+      )}
     </div>
   );
 }

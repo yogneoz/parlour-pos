@@ -86,12 +86,12 @@ export function PayrollRunForm({
         <table className="w-full min-w-[820px] text-sm">
           <thead>
             <tr className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-              <th className="px-3 py-2 font-medium">Staff</th>
-              <th className="px-2 py-2 text-right font-medium">Basic salary</th>
-              <th className="px-2 py-2 text-right font-medium">Allowance / bonus</th>
-              <th className="px-2 py-2 text-right font-medium">Advance recovery</th>
-              <th className="px-2 py-2 text-right font-medium">TDS</th>
-              <th className="px-3 py-2 text-right font-medium">Net salary</th>
+              <th className="px-3 py-1.5 font-medium">Staff</th>
+              <th className="px-2 py-1.5 text-right font-medium">Basic salary</th>
+              <th className="px-2 py-1.5 text-right font-medium">Allowance / bonus</th>
+              <th className="px-2 py-1.5 text-right font-medium">Advance recovery</th>
+              <th className="px-2 py-1.5 text-right font-medium">TDS</th>
+              <th className="px-3 py-1.5 text-right font-medium">Net salary</th>
             </tr>
           </thead>
           <tbody>
@@ -100,7 +100,7 @@ export function PayrollRunForm({
               const net = toPaisa(v.basic) + toPaisa(v.allowance) - toPaisa(v.recovery) - toPaisa(v.tds);
               return (
                 <tr key={r.id} className="border-t align-top">
-                  <td className="px-3 py-3">
+                  <td className="px-3 py-1.5">
                     <input type="hidden" name="staffId" value={r.id} />
                     <p className="font-medium">{r.name}</p>
                     <p className="font-mono text-xs text-muted-foreground">{r.staffCode || "—"}</p>
@@ -108,7 +108,7 @@ export function PayrollRunForm({
                       Advance {formatNPR(r.advanceBalancePaisa)} · Commission {formatNPR(r.commissionBalancePaisa)}
                     </p>
                   </td>
-                  <td className="px-2 py-3">
+                  <td className="px-2 py-1.5">
                     <Input
                       name={`basic_${r.id}`}
                       value={v.basic}
@@ -118,7 +118,7 @@ export function PayrollRunForm({
                       placeholder="0.00"
                     />
                   </td>
-                  <td className="px-2 py-3">
+                  <td className="px-2 py-1.5">
                     <Input
                       name={`allowance_${r.id}`}
                       value={v.allowance}
@@ -128,7 +128,7 @@ export function PayrollRunForm({
                       placeholder="0.00"
                     />
                   </td>
-                  <td className="px-2 py-3">
+                  <td className="px-2 py-1.5">
                     <Input
                       name={`recovery_${r.id}`}
                       value={v.recovery}
@@ -138,7 +138,7 @@ export function PayrollRunForm({
                       placeholder="0.00"
                     />
                   </td>
-                  <td className="px-2 py-3">
+                  <td className="px-2 py-1.5">
                     <Input
                       name={`tds_${r.id}`}
                       value={v.tds}
@@ -148,7 +148,7 @@ export function PayrollRunForm({
                       placeholder="0.00"
                     />
                   </td>
-                  <td className="px-3 py-3 text-right font-mono text-xs font-semibold">
+                  <td className="px-3 py-1.5 text-right font-mono text-xs font-semibold">
                     {formatNPR(Math.max(net, 0))}
                     {net < 0 && <span className="block text-[11px] text-destructive">Negative</span>}
                   </td>
@@ -158,12 +158,12 @@ export function PayrollRunForm({
           </tbody>
           <tfoot>
             <tr className="border-t bg-muted/30 font-mono text-xs">
-              <td className="px-3 py-2 font-sans font-semibold">Totals</td>
-              <td className="px-2 py-2 text-right">{formatNPR(basicTotal)}</td>
-              <td className="px-2 py-2 text-right">{formatNPR(allowanceTotal)}</td>
-              <td className="px-2 py-2 text-right">{formatNPR(recoveryTotal)}</td>
-              <td className="px-2 py-2 text-right">{formatNPR(tdsTotal)}</td>
-              <td className="px-3 py-2 text-right font-semibold">{formatNPR(netTotal)}</td>
+              <td className="px-3 py-1.5 font-sans font-semibold">Totals</td>
+              <td className="px-2 py-1.5 text-right">{formatNPR(basicTotal)}</td>
+              <td className="px-2 py-1.5 text-right">{formatNPR(allowanceTotal)}</td>
+              <td className="px-2 py-1.5 text-right">{formatNPR(recoveryTotal)}</td>
+              <td className="px-2 py-1.5 text-right">{formatNPR(tdsTotal)}</td>
+              <td className="px-3 py-1.5 text-right font-semibold">{formatNPR(netTotal)}</td>
             </tr>
           </tfoot>
         </table>

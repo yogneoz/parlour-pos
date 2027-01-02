@@ -238,6 +238,35 @@ async function main() {
           reportCsv.includes("Registration No.: REG-2075-88412") &&
           reportCsv.includes("Logo: uploaded"),
       );
+      const injectionCsv = documentToCsv({
+        title: "CSV Safety",
+        subtitle: "",
+        meta: [],
+        blocks: [
+          {
+            kind: "table",
+            columns: [{ label: "Value" }],
+            rows: [
+              ["=2+2"],
+              ["+1"],
+              ["-1"],
+              ["@SUM(A1)"],
+              ["\tTab"],
+              ["plain text"],
+            ],
+          },
+        ],
+      });
+      check(
+        "report CSV neutralises spreadsheet formula cells",
+        injectionCsv.includes("'=2+2") &&
+          injectionCsv.includes("'+1") &&
+          injectionCsv.includes("'-1") &&
+          injectionCsv.includes("'@SUM(A1)") &&
+          injectionCsv.includes("'\tTab") &&
+          injectionCsv.includes("plain text"),
+        injectionCsv,
+      );
       const reportPdf = documentToPdf(report);
       const reportPdfText = Buffer.from(reportPdf).toString("latin1");
       check(

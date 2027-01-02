@@ -100,7 +100,7 @@ export function SearchableSelect({
     }
   };
 
-  const heightClass = size === "sm" ? "h-8 text-xs" : size === "md" ? "h-9 text-sm" : "h-10 text-sm";
+  const heightClass = size === "sm" ? "h-8 text-xs" : "h-9 text-sm";
   const display = open ? query : selected?.label ?? "";
 
   return (
@@ -207,7 +207,7 @@ export function SearchableSelect({
           {filtered.length === 0 ? (
             <p className="px-3 py-3 text-xs text-muted-foreground">{emptyText}</p>
           ) : (
-            <ul className="max-h-60 divide-y overflow-y-auto py-0.5">
+            <ul className="max-h-56 divide-y overflow-y-auto py-0.5">
               {filtered.map((option, idx) => {
                 const isSelected = option.value === selectedValue;
                 return (
@@ -220,7 +220,7 @@ export function SearchableSelect({
                       onMouseEnter={() => !option.disabled && setActiveIndex(idx)}
                       onClick={() => !option.disabled && choose(option.value)}
                       className={cn(
-                        "flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-accent/60 disabled:cursor-not-allowed disabled:opacity-50",
+                        "flex w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-accent/60 disabled:cursor-not-allowed disabled:opacity-50",
                         idx === activeIndex && "bg-accent/60",
                         isSelected && "font-semibold text-primary",
                       )}

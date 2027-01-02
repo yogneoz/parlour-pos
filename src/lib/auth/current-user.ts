@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/db";
+import { prisma, ensureWal } from "@/lib/db";
 import { ensureBsCalendarLoaded } from "@/lib/bs-calendar-server";
 import { SESSION_COOKIE, verifySessionToken, type UserRole } from "@/lib/auth/session";
 
@@ -13,6 +13,8 @@ export type CurrentUser = {
 
 /** Read and validate the session cookie, then confirm the user is still active. */
 export async function getCurrentUser(): Promise<CurrentUser | null> {
+  // Configure SQLite WAL and busy_timeout before any query on a fresh server process.
+  await ensureWal();
   // Load calendar years added from Settings -> BS Calendar before any page builds dates.
   await ensureBsCalendarLoaded();
   const store = await cookies();

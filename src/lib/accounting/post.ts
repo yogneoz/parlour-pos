@@ -4,6 +4,7 @@
 import type { Prisma } from "@prisma/client";
 import { assertBalanced, type VoucherLineInput } from "@/lib/accounting/voucher";
 import { dualDate, nepalToday } from "@/lib/dates";
+import { assertOpenFiscalYearForDate } from "@/lib/fiscal-year-lookup";
 
 export type Tx = Prisma.TransactionClient;
 
@@ -80,17 +81,9 @@ export async function postVoucher(tx: Tx, input: PostVoucherInput) {
     throw new Error("Cannot post to an inactive account.");
   }
 
-  const { adDate, bsDate, bsFiscalYear } = dualDate(input.adDate);
-  const closed = await tx.fiscalYearClose.findUnique({
-    where: { fiscalYear: bsFiscalYear },
-    select: { fiscalYear: true },
-  });
-  if (closed) {
-    throw new Error(
-      `Fiscal year ${closed.fiscalYear} is closed. Post this entry in the current open fiscal year instead.`,
-    );
-  }
-  const voucherNo = await nextVoucherNo(tx, input.type, bsFiscalYear);
+  const { adDate, bsDate } = dualDate(input.adDate);
+  const fiscalYear = await assertOpenFiscalYearForDate(tx, adDate);
+  const voucherNo = await nextVoucherNo(tx, input.type, fiscalYear.name);
 
   return tx.voucher.create({
     data: {
@@ -98,7 +91,8 @@ export async function postVoucher(tx: Tx, input: PostVoucherInput) {
       type: input.type,
       adDate,
       bsDate,
-      bsFiscalYear,
+      bsFiscalYear: fiscalYear.name,
+      fiscalYearId: fiscalYear.id,
       narration: input.narration ?? null,
       totalPaisa: totalDebit,
       createdById: input.createdById,
@@ -165,8 +159,16 @@ export async function reverseVoucher(
     where: { fiscalYear: original.bsFiscalYear },
     select: { fiscalYear: true },
   });
-  if (lockedYear) {
-    throw new Error(`Cannot reverse ${original.voucherNo}: fiscal year ${lockedYear.fiscalYear} is closed.`);
+  const linkedYear = original.fiscalYearId
+    ? await tx.fiscalYear.findUnique({
+        where: { id: original.fiscalYearId },
+        select: { name: true, status: true },
+      })
+    : null;
+  if (lockedYear || linkedYear?.status === "CLOSED") {
+    throw new Error(
+      `Cannot reverse ${original.voucherNo}: fiscal year ${lockedYear?.fiscalYear ?? linkedYear?.name} is closed.`,
+    );
   }
 
   const reversal = await postVoucher(tx, {

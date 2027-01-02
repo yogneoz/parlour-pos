@@ -34,11 +34,11 @@ export default async function PayrollRunPage({
   const reversed = run.voucher.status === "REVERSED";
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto w-full max-w-7xl space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight">Payroll {run.payrollNo}</h1>
+            <h1 className="text-xl font-bold tracking-tight">Payroll {run.payrollNo}</h1>
             <Badge variant={reversed ? "warning" : "success"}>{reversed ? "Reversed" : "Posted"}</Badge>
           </div>
           <p className="text-sm text-muted-foreground">
@@ -120,34 +120,34 @@ export default async function PayrollRunPage({
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                  <th className="px-4 py-2 font-medium">Staff</th>
-                  <th className="px-4 py-2 text-right font-medium">Basic</th>
-                  <th className="px-4 py-2 text-right font-medium">Allowance</th>
-                  <th className="px-4 py-2 text-right font-medium">Advance recovery</th>
-                  <th className="px-4 py-2 text-right font-medium">TDS</th>
-                  <th className="px-4 py-2 text-right font-medium">Net salary</th>
-                  <th className="px-4 py-2 text-right font-medium">Commission due</th>
-                  <th className="px-4 py-2 text-right font-medium">Payslip</th>
+                  <th className="px-3 py-1.5 font-medium">Staff</th>
+                  <th className="px-3 py-1.5 text-right font-medium">Basic</th>
+                  <th className="px-3 py-1.5 text-right font-medium">Allowance</th>
+                  <th className="px-3 py-1.5 text-right font-medium">Advance recovery</th>
+                  <th className="px-3 py-1.5 text-right font-medium">TDS</th>
+                  <th className="px-3 py-1.5 text-right font-medium">Net salary</th>
+                  <th className="px-3 py-1.5 text-right font-medium">Commission due</th>
+                  <th className="px-3 py-1.5 text-right font-medium">Payslip</th>
                 </tr>
               </thead>
               <tbody>
                 {run.lines.map((l) => (
                   <tr key={l.id} className="border-t last:border-b-0">
-                    <td className="px-4 py-2">
+                    <td className="px-3 py-1.5">
                       <p className="font-medium">{l.staffName}</p>
                       <p className="font-mono text-xs text-muted-foreground">{l.staffCode || "—"}</p>
                     </td>
-                    <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(l.basicSalaryPaisa)}</td>
-                    <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(l.allowancePaisa)}</td>
-                    <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(l.advanceRecoveryPaisa)}</td>
-                    <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(l.tdsPaisa)}</td>
-                    <td className="px-4 py-2 text-right font-mono text-xs font-semibold">
+                    <td className="px-3 py-1.5 text-right font-mono text-xs">{formatNPR(l.basicSalaryPaisa)}</td>
+                    <td className="px-3 py-1.5 text-right font-mono text-xs">{formatNPR(l.allowancePaisa)}</td>
+                    <td className="px-3 py-1.5 text-right font-mono text-xs">{formatNPR(l.advanceRecoveryPaisa)}</td>
+                    <td className="px-3 py-1.5 text-right font-mono text-xs">{formatNPR(l.tdsPaisa)}</td>
+                    <td className="px-3 py-1.5 text-right font-mono text-xs font-semibold">
                       {formatNPR(l.netSalaryPaisa)}
                     </td>
-                    <td className="px-4 py-2 text-right font-mono text-xs text-muted-foreground">
+                    <td className="px-3 py-1.5 text-right font-mono text-xs text-muted-foreground">
                       {formatNPR(l.commissionBalancePaisa)}
                     </td>
-                    <td className="px-4 py-2 text-right">
+                    <td className="px-3 py-1.5 text-right">
                       <Button asChild variant="outline" size="sm">
                         <Link href={`/payroll/payslip/${l.id}`}>View payslip</Link>
                       </Button>

@@ -6,6 +6,7 @@ import { formatAdDate, formatBsReadable } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { QuickActionDialog } from "@/components/ui/quick-action-dialog";
 import { PurchaseReturnForm } from "../../return-forms";
 
 export const metadata: Metadata = { title: "New Purchase Return" };
@@ -26,9 +27,9 @@ export default async function NewPurchaseReturnPage({
       include: { vendor: { select: { name: true } } },
     });
     return (
-      <div className="mx-auto max-w-5xl space-y-6">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold tracking-tight">New purchase return</h1>
+      <div className="mx-auto w-full max-w-5xl space-y-4">
+        <div className="flex flex-col gap-0.5">
+          <h1 className="text-xl font-bold tracking-tight">New purchase return</h1>
           <p className="text-sm text-muted-foreground">
             Choose the vendor bill that has items going back.
           </p>
@@ -40,7 +41,7 @@ export default async function NewPurchaseReturnPage({
           </CardHeader>
           <CardContent className="p-0">
             {purchases.length === 0 ? (
-              <p className="px-6 py-10 text-center text-sm text-muted-foreground">
+              <p className="px-4 py-8 text-center text-sm text-muted-foreground">
                 No purchase bills available for return.
               </p>
             ) : (
@@ -48,25 +49,27 @@ export default async function NewPurchaseReturnPage({
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                      <th className="px-4 py-2 font-medium">Purchase no.</th>
-                      <th className="px-4 py-2 font-medium">Date</th>
-                      <th className="px-4 py-2 font-medium">Vendor</th>
-                      <th className="px-4 py-2 text-right font-medium">Total</th>
-                      <th className="px-4 py-2 text-right font-medium">Action</th>
+                      <th className="px-3 py-1.5 font-medium">Purchase no.</th>
+                      <th className="px-3 py-1.5 font-medium">Date</th>
+                      <th className="px-3 py-1.5 font-medium">Vendor</th>
+                      <th className="px-3 py-1.5 text-right font-medium">Total</th>
+                      <th className="px-3 py-1.5 text-right font-medium">Action</th>
                     </tr>
                   </thead>
                   <tbody>
                     {purchases.map((p) => (
                       <tr key={p.id} className="border-t last:border-b-0">
-                        <td className="whitespace-nowrap px-4 py-2 font-mono text-xs font-semibold">
+                        <td className="whitespace-nowrap px-3 py-1.5 font-mono text-xs font-semibold">
                           {p.purchaseNo}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-2 text-xs">{formatBsReadable(p.bsDate)} BS</td>
-                        <td className="px-4 py-2 text-xs">{p.vendor.name}</td>
-                        <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(p.totalPaisa)}</td>
-                        <td className="px-4 py-2 text-right">
+                        <td className="whitespace-nowrap px-3 py-1.5 text-xs">{formatBsReadable(p.bsDate)} BS</td>
+                        <td className="px-3 py-1.5 text-xs">{p.vendor.name}</td>
+                        <td className="px-3 py-1.5 text-right font-mono text-xs">{formatNPR(p.totalPaisa)}</td>
+                        <td className="px-3 py-1.5 text-right">
                           <Button asChild size="sm" variant="outline">
-                            <Link href={`/returns/purchases/new?purchaseId=${p.id}`}>Return items</Link>
+                            <Link href={`/returns/purchases/new?purchaseId=${p.id}`} scroll={false}>
+                              Return items
+                            </Link>
                           </Button>
                         </td>
                       </tr>
@@ -108,14 +111,14 @@ export default async function NewPurchaseReturnPage({
   const returnBatchById = new Map(returnBatches.map((b) => [b.id, b]));
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
+    <div className="mx-auto w-full max-w-7xl space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold tracking-tight">Purchase return</h1>
+        <div className="flex flex-col gap-0.5">
+          <h1 className="text-xl font-bold tracking-tight">Purchase return</h1>
           <p className="text-sm text-muted-foreground">Partial or full return to one vendor bill.</p>
         </div>
         <Button asChild variant="outline" size="sm">
-          <Link href="/returns">All returns</Link>
+          <Link href="/returns/purchases">All purchase returns</Link>
         </Button>
       </div>
       {!purchase ? (
@@ -134,8 +137,14 @@ export default async function NewPurchaseReturnPage({
           </CardContent>
         </Card>
       ) : (
-        <PurchaseReturnForm
-          purchase={{
+        <QuickActionDialog
+          title={`Return items from ${purchase.purchaseNo}`}
+          description={`${purchase.vendor.name} · ${formatBsReadable(purchase.bsDate)} BS · purchase total ${formatNPR(purchase.totalPaisa)}${purchase.vatPaisa > 0 ? ` (includes VAT ${formatNPR(purchase.vatPaisa)})` : ""}. Stock goes out at purchase cost; weighted average cost is restated.`}
+          closeHref="/returns/purchases/new"
+          className="max-w-4xl"
+        >
+          <PurchaseReturnForm
+            purchase={{
             id: purchase.id,
             purchaseNo: purchase.purchaseNo,
             bsDate: formatBsReadable(purchase.bsDate),
@@ -168,7 +177,8 @@ export default async function NewPurchaseReturnPage({
               batchRemainingMilli: batch?.remainingQtyMilli ?? null,
             };
           })}
-        />
+          />
+        </QuickActionDialog>
       )}
     </div>
   );

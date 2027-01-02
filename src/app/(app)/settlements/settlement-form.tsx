@@ -1,7 +1,6 @@
 "use client";
 
 import { useActionState } from "react";
-import { useRouter } from "next/navigation";
 import { recordSettlementAction } from "./actions";
 import { Input } from "@/components/ui/input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
@@ -39,32 +38,6 @@ export type SettlementFormGroup = {
   grossPaisa: number;
   postedFeePaisa: number;
 };
-
-/** "Use" button in the pending collections table: fill the form from one group. */
-export function UseSettlementLink({ href }: { href: string }) {
-  const router = useRouter();
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      onClick={() => {
-        const target = new URL(href, window.location.origin);
-        const sameQuery =
-          target.pathname === window.location.pathname && target.search === window.location.search;
-        if (sameQuery) {
-          // Clicking the row that is already in the URL: reload so the form fills again.
-          window.location.hash = target.hash;
-          window.location.reload();
-        } else {
-          router.push(href);
-        }
-      }}
-    >
-      Use
-    </Button>
-  );
-}
 
 export function SettlementForm({
   banks,
@@ -115,7 +88,7 @@ export function SettlementForm({
         hint={
           groups.length === 0
             ? "No pending QR collections right now."
-            : "Choose a pending group here or click Use on a row above."
+            : "Choose a pending group here or click Use on a pending row."
         }
       >
         <Select

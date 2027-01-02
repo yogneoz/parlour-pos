@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
+import type { Prisma } from "@prisma/client";
 import Link from "next/link";
-import { CheckCircle2 } from "lucide-react";
+import { CheckCircle2, Plus } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
 import { studentAdvanceBalancePaisa } from "@/lib/accounting/control-accounts";
 import { prisma } from "@/lib/db";
@@ -11,7 +12,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Pagination } from "@/components/ui/pagination";
+import { QuickActionDialog } from "@/components/ui/quick-action-dialog";
+import { RegisterFilterCard } from "@/components/register-filter-card";
 import { pageOffset, parsePage } from "@/lib/pagination";
+import {
+  REGISTER_SEARCH_MAX,
+  filterText,
+  registerDateRange,
+  type FilterParam,
+} from "@/lib/register-filters";
+import { parseRegisterDateFilter } from "@/lib/register-date-server";
 import {
   ApplyAdvanceForm,
   CollectFeeForm,
@@ -44,10 +54,18 @@ export default async function AcademyFeesPage({
     done?: string;
     rpage?: string;
     apage?: string;
+    action?: string;
+    q?: FilterParam;
+    fromBs?: FilterParam;
+    toBs?: FilterParam;
+    bsMonth?: FilterParam;
+    bsQuarter?: FilterParam;
+    dateAll?: FilterParam;
   }>;
 }) {
   const user = await requireUser();
   const isAdmin = user.role === "ADMIN";
+  const params = await searchParams;
   const {
     collected,
     student: selectedStudent,
@@ -55,11 +73,61 @@ export default async function AcademyFeesPage({
     done,
     rpage,
     apage,
-  } = await searchParams;
+    action,
+  } = params;
   const receiptPage = parsePage(rpage);
   const adjustmentPage = parsePage(apage);
   const PAGE_SIZE = 20;
-  const listSearch = { rpage: rpage || undefined, apage: apage || undefined };
+  const q = filterText(params.q);
+  const dateFilter = await parseRegisterDateFilter(params, { defaultRange: "fytd" });
+  const adRange = registerDateRange(dateFilter);
+  const receiptWhere: Prisma.StudentFeeReceiptWhereInput = {};
+  if (q) {
+    receiptWhere.OR = [
+      { receiptNo: { contains: q } },
+      { note: { contains: q } },
+      { student: { is: { name: { contains: q } } } },
+    ];
+  }
+  if (adRange) receiptWhere.adDate = adRange;
+  const adjustmentWhere: Prisma.FeeAdjustmentWhereInput = {};
+  if (q) {
+    adjustmentWhere.OR = [
+      { adjustmentNo: { contains: q } },
+      { note: { contains: q } },
+      { student: { is: { name: { contains: q } } } },
+    ];
+  }
+  if (adRange) adjustmentWhere.adDate = adRange;
+  const filterQuery: Record<string, string | undefined> = {
+    q: q || undefined,
+    ...dateFilter.query,
+  };
+  const activeFilterCount = (q ? 1 : 0) + dateFilter.activeCount;
+  const listSearch = {
+    ...filterQuery,
+    rpage: rpage || undefined,
+    apage: apage || undefined,
+  };
+  const closeParams = new URLSearchParams();
+  if (rpage) closeParams.set("rpage", rpage);
+  if (apage) closeParams.set("apage", apage);
+  for (const [key, value] of Object.entries(filterQuery)) {
+    if (value) closeParams.set(key, value);
+  }
+  const closeHref = closeParams.size > 0 ? `/academy/fees?${closeParams.toString()}` : "/academy/fees";
+  const actionHref = (name: string) => {
+    const params = new URLSearchParams(closeParams);
+    params.set("action", name);
+    return `/academy/fees?${params.toString()}`;
+  };
+  const collectForDuesHref = (studentId: string, enrollmentId: string) => {
+    const params = new URLSearchParams(closeParams);
+    params.set("student", studentId);
+    params.set("enrollment", enrollmentId);
+    params.set("action", "collect");
+    return `/academy/fees?${params.toString()}`;
+  };
 
   const [students, enrollments, banks, receipts, totalReceipts, adjustments, totalAdjustments] =
     await Promise.all([
@@ -78,7 +146,8 @@ export default async function AcademyFeesPage({
       select: { id: true, name: true },
     }),
     prisma.studentFeeReceipt.findMany({
-      orderBy: { createdAt: "desc" },
+      where: receiptWhere,
+      orderBy: [{ adDate: "desc" }, { createdAt: "desc" }],
       skip: pageOffset(receiptPage, PAGE_SIZE),
       take: PAGE_SIZE,
       include: {
@@ -88,9 +157,10 @@ export default async function AcademyFeesPage({
         voucher: { select: { status: true } },
       },
     }),
-    prisma.studentFeeReceipt.count(),
+    prisma.studentFeeReceipt.count({ where: receiptWhere }),
     prisma.feeAdjustment.findMany({
-      orderBy: { createdAt: "desc" },
+      where: adjustmentWhere,
+      orderBy: [{ adDate: "desc" }, { createdAt: "desc" }],
       skip: pageOffset(adjustmentPage, PAGE_SIZE),
       take: PAGE_SIZE,
       include: {
@@ -99,7 +169,7 @@ export default async function AcademyFeesPage({
         voucher: { select: { status: true } },
       },
     }),
-    prisma.feeAdjustment.count(),
+    prisma.feeAdjustment.count({ where: adjustmentWhere }),
   ]);
 
   const today = nepalToday();
@@ -170,16 +240,74 @@ export default async function AcademyFeesPage({
   const defaultEnrollmentId = dues.find((d) => d.id === selectedEnrollment)?.id;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto w-full max-w-7xl space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold tracking-tight">Fees &amp; Dues</h1>
+          <h1 className="text-xl font-bold tracking-tight">Fees &amp; Dues</h1>
           <p className="text-sm text-muted-foreground">
             Collect academy fees by cash or bank. Outstanding total:{" "}
             <span className="font-semibold text-foreground">{formatNPR(totalDue)}</span>
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {collectOptions.length > 0 ? (
+            <Button asChild>
+              <Link href={actionHref("collect")} scroll={false}>
+                <Plus className="h-4 w-4" /> Collect fee
+              </Link>
+            </Button>
+          ) : (
+            <Button type="button" disabled title="No outstanding fee to collect right now.">
+              <Plus className="h-4 w-4" /> Collect fee
+            </Button>
+          )}
+          {activeStudents.length > 0 ? (
+            <Button asChild>
+              <Link href={actionHref("advance")} scroll={false}>
+                <Plus className="h-4 w-4" /> Fee advance
+              </Link>
+            </Button>
+          ) : (
+            <Button type="button" disabled title="No active students. Add a student profile first.">
+              <Plus className="h-4 w-4" /> Fee advance
+            </Button>
+          )}
+          {isAdmin &&
+            (collectOptions.length > 0 ? (
+              <Button asChild>
+                <Link href={actionHref("waive")} scroll={false}>
+                  <Plus className="h-4 w-4" /> Waive fee
+                </Link>
+              </Button>
+            ) : (
+              <Button type="button" disabled title="No unpaid fee to waive.">
+                <Plus className="h-4 w-4" /> Waive fee
+              </Button>
+            ))}
+          {isAdmin &&
+            (advanceStudents.length > 0 ? (
+              <Button asChild>
+                <Link href={actionHref("apply-advance")} scroll={false}>
+                  <Plus className="h-4 w-4" /> Apply advance
+                </Link>
+              </Button>
+            ) : (
+              <Button type="button" disabled title="No advance fee balance to apply.">
+                <Plus className="h-4 w-4" /> Apply advance
+              </Button>
+            ))}
+          {isAdmin &&
+            (refundOptions.length > 0 ? (
+              <Button asChild>
+                <Link href={actionHref("refund")} scroll={false}>
+                  <Plus className="h-4 w-4" /> Refund fee
+                </Link>
+              </Button>
+            ) : (
+              <Button type="button" disabled title="No paid fee to refund.">
+                <Plus className="h-4 w-4" /> Refund fee
+              </Button>
+            ))}
           <Button asChild variant="outline" size="sm">
             <Link href="/academy/students">Students</Link>
           </Button>
@@ -223,42 +351,42 @@ export default async function AcademyFeesPage({
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="px-4 py-2 font-medium">Student</th>
-                    <th className="px-4 py-2 font-medium">Course / batch</th>
-                    <th className="px-4 py-2 font-medium">Invoice</th>
-                    <th className="px-4 py-2 font-medium">Due date</th>
-                    <th className="px-4 py-2 text-right font-medium">Overdue</th>
-                    <th className="px-4 py-2 text-right font-medium">Net payable</th>
-                    <th className="px-4 py-2 text-right font-medium">Paid</th>
-                    <th className="px-4 py-2 text-right font-medium">Due</th>
-                    <th className="px-4 py-2 text-right font-medium">Action</th>
+                    <th className="px-3 py-1.5 font-medium">Student</th>
+                    <th className="px-3 py-1.5 font-medium">Course / batch</th>
+                    <th className="px-3 py-1.5 font-medium">Invoice</th>
+                    <th className="px-3 py-1.5 font-medium">Due date</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Overdue</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Net payable</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Paid</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Due</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Action</th>
                   </tr>
                 </thead>
                 <tbody>
                   {dues.map((d) => (
                     <tr key={d.id} className="border-t last:border-b-0">
-                      <td className="px-4 py-2 font-medium">{d.studentName}</td>
-                      <td className="px-4 py-2 text-xs">
+                      <td className="px-3 py-1.5 font-medium">{d.studentName}</td>
+                      <td className="px-3 py-1.5 text-xs">
                         <p>{d.courseName}</p>
                         <p className="text-muted-foreground">{d.batchName}</p>
                       </td>
-                      <td className="px-4 py-2 font-mono text-xs">{d.invoiceNo}</td>
-                      <td className="px-4 py-2 text-xs">
+                      <td className="px-3 py-1.5 font-mono text-xs">{d.invoiceNo}</td>
+                      <td className="px-3 py-1.5 text-xs">
                         {d.dueBsDate ? formatBsReadable(d.dueBsDate) : "—"}
                       </td>
-                      <td className="px-4 py-2 text-right text-xs">
+                      <td className="px-3 py-1.5 text-right text-xs">
                         {d.overdueDays > 0 ? (
                           <span className="font-semibold text-destructive">{d.overdueDays} days</span>
                         ) : (
                           <span className="text-muted-foreground">—</span>
                         )}
                       </td>
-                      <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(d.netPayablePaisa)}</td>
-                      <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(d.paidPaisa)}</td>
-                      <td className="px-4 py-2 text-right font-mono text-xs font-semibold">{formatNPR(d.duePaisa)}</td>
-                      <td className="px-4 py-2 text-right">
+                      <td className="px-3 py-1.5 text-right font-mono text-xs">{formatNPR(d.netPayablePaisa)}</td>
+                      <td className="px-3 py-1.5 text-right font-mono text-xs">{formatNPR(d.paidPaisa)}</td>
+                      <td className="px-3 py-1.5 text-right font-mono text-xs font-semibold">{formatNPR(d.duePaisa)}</td>
+                      <td className="px-3 py-1.5 text-right">
                         <Button asChild variant="outline" size="sm">
-                          <Link href={`/academy/fees?student=${d.studentId}&enrollment=${d.id}#collect`}>
+                          <Link href={collectForDuesHref(d.studentId, d.id)} scroll={false}>
                             Collect
                           </Link>
                         </Button>
@@ -272,105 +400,29 @@ export default async function AcademyFeesPage({
         </CardContent>
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card id="collect">
-          <CardHeader>
-            <CardTitle className="text-base">Collect course fee</CardTitle>
-            <CardDescription>Partial or full fee receipt against one admission invoice.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {collectOptions.length === 0 ? (
-              <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-                No outstanding fee to collect right now.
-              </p>
-            ) : (
-              <CollectFeeForm
-                enrollments={collectOptions}
-                banks={banks}
-                defaultEnrollmentId={defaultEnrollmentId}
-              />
-            )}
-          </CardContent>
-        </Card>
-
-        <Card id="advance">
-          <CardHeader>
-            <CardTitle className="text-base">Receive fee advance</CardTitle>
-            <CardDescription>Fee collected before admission. Apply it to a fee later.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {activeStudents.length === 0 ? (
-              <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-                No active students. Add a student profile first.
-              </p>
-            ) : (
-              <FeeAdvanceForm students={activeStudents} banks={banks} />
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {isAdmin ? (
-        <div className="space-y-3">
-          <div>
-            <h2 className="text-lg font-semibold tracking-tight">Fee adjustments (admin)</h2>
-            <p className="text-sm text-muted-foreground">
-              Waivers, advance application and refunds post vouchers. Nothing is deleted.
-            </p>
-          </div>
-          <div id="adjust" className="grid gap-6 lg:grid-cols-3">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Waive fee</CardTitle>
-                <CardDescription>Reduce an unpaid fee due.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {collectOptions.length === 0 ? (
-                  <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-                    No unpaid fee to waive.
-                  </p>
-                ) : (
-                  <WaiveFeeForm enrollments={collectOptions} />
-                )}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Apply advance</CardTitle>
-                <CardDescription>Use a student&apos;s advance balance on a fee due.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {advanceStudents.length === 0 ? (
-                  <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-                    No advance fee balance to apply.
-                  </p>
-                ) : (
-                  <ApplyAdvanceForm students={advanceStudents} enrollments={collectOptions} />
-                )}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Refund fee</CardTitle>
-                <CardDescription>Refund a paid fee by cash or bank.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {refundOptions.length === 0 ? (
-                  <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-                    No paid fee to refund.
-                  </p>
-                ) : (
-                  <RefundFeeForm enrollments={refundOptions} banks={banks} />
-                )}
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-      ) : (
+      {!isAdmin && (
         <p className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
           An admin can post fee waivers, apply advance fees and make refunds.
         </p>
       )}
+
+      <RegisterFilterCard
+        action="/academy/fees"
+        dateFilter={dateFilter}
+        activeFilterCount={activeFilterCount}
+        resultCount={totalReceipts + totalAdjustments}
+        resultLabel="fee records"
+        fields={[
+          {
+            kind: "text",
+            name: "q",
+            label: "Search",
+            value: q,
+            placeholder: "Receipt no., voucher no., student or note",
+            maxLength: REGISTER_SEARCH_MAX,
+          },
+        ]}
+      />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
@@ -382,37 +434,50 @@ export default async function AcademyFeesPage({
           </CardHeader>
           <CardContent className="p-0">
             {receipts.length === 0 ? (
-              <p className="px-6 py-6 text-center text-sm text-muted-foreground">No fee receipts yet.</p>
+              <p className="px-6 py-6 text-center text-sm text-muted-foreground">
+                {activeFilterCount > 0 ? (
+                  <>
+                    No fee receipts match these filters.{" "}
+                    <Link href="/academy/fees" className="font-medium text-primary hover:underline">
+                      Clear filters
+                    </Link>
+                  </>
+                ) : dateFilter.isDefault ? (
+                  "No fee receipts in the current fiscal year. Change the BS date range, month or quarter."
+                ) : (
+                  "No fee receipts yet."
+                )}
+              </p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                      <th className="px-4 py-2 font-medium">Receipt</th>
-                      <th className="px-4 py-2 font-medium">Student</th>
-                      <th className="px-4 py-2 font-medium">For</th>
-                      <th className="px-4 py-2 text-right font-medium">Amount</th>
-                      <th className="px-4 py-2 font-medium">Mode</th>
+                      <th className="px-3 py-1.5 font-medium">Receipt</th>
+                      <th className="px-3 py-1.5 font-medium">Student</th>
+                      <th className="px-3 py-1.5 font-medium">For</th>
+                      <th className="px-3 py-1.5 text-right font-medium">Amount</th>
+                      <th className="px-3 py-1.5 font-medium">Mode</th>
                     </tr>
                   </thead>
                   <tbody>
                     {receipts.map((r) => (
                       <tr key={r.id} className="border-t last:border-b-0">
-                        <td className="px-4 py-2 text-xs">
+                        <td className="px-3 py-1.5 text-xs">
                           <Link href={`/academy/receipt/${r.id}`} className="font-mono underline-offset-2 hover:underline">
                             {r.receiptNo}
                           </Link>
                           <span className="block text-muted-foreground">{formatBsReadable(r.bsDate)}</span>
                         </td>
-                        <td className="px-4 py-2 text-xs">{r.student.name}</td>
-                        <td className="px-4 py-2 text-xs">
+                        <td className="px-3 py-1.5 text-xs">{r.student.name}</td>
+                        <td className="px-3 py-1.5 text-xs">
                           {r.kind === "ADVANCE" ? "Fee advance" : r.enrollment?.invoiceNo ?? "—"}
                           {r.voucher.status === "REVERSED" && (
                             <span className="block text-[11px] text-muted-foreground">Reversed</span>
                           )}
                         </td>
-                        <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(r.amountPaisa)}</td>
-                        <td className="px-4 py-2 text-xs">
+                        <td className="px-3 py-1.5 text-right font-mono text-xs">{formatNPR(r.amountPaisa)}</td>
+                        <td className="px-3 py-1.5 text-xs">
                           {r.mode === "BANK" ? r.bankAccount?.name ?? "Bank" : "Cash"}
                         </td>
                       </tr>
@@ -442,34 +507,47 @@ export default async function AcademyFeesPage({
           </CardHeader>
           <CardContent className="p-0">
             {adjustments.length === 0 ? (
-              <p className="px-6 py-6 text-center text-sm text-muted-foreground">No adjustments yet.</p>
+              <p className="px-6 py-6 text-center text-sm text-muted-foreground">
+                {activeFilterCount > 0 ? (
+                  <>
+                    No fee adjustments match these filters.{" "}
+                    <Link href="/academy/fees" className="font-medium text-primary hover:underline">
+                      Clear filters
+                    </Link>
+                  </>
+                ) : dateFilter.isDefault ? (
+                  "No fee adjustments in the current fiscal year. Change the BS date range, month or quarter."
+                ) : (
+                  "No adjustments yet."
+                )}
+              </p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                      <th className="px-4 py-2 font-medium">Voucher</th>
-                      <th className="px-4 py-2 font-medium">Student</th>
-                      <th className="px-4 py-2 font-medium">Type</th>
-                      <th className="px-4 py-2 font-medium">For</th>
-                      <th className="px-4 py-2 text-right font-medium">Amount</th>
-                      <th className="px-4 py-2 font-medium">Status</th>
+                      <th className="px-3 py-1.5 font-medium">Voucher</th>
+                      <th className="px-3 py-1.5 font-medium">Student</th>
+                      <th className="px-3 py-1.5 font-medium">Type</th>
+                      <th className="px-3 py-1.5 font-medium">For</th>
+                      <th className="px-3 py-1.5 text-right font-medium">Amount</th>
+                      <th className="px-3 py-1.5 font-medium">Status</th>
                     </tr>
                   </thead>
                   <tbody>
                     {adjustments.map((a) => (
                       <tr key={a.id} className="border-t last:border-b-0">
-                        <td className="px-4 py-2 text-xs">
+                        <td className="px-3 py-1.5 text-xs">
                           <Link href={`/reversals/${a.voucherId}`} className="font-mono underline-offset-2 hover:underline">
                             {a.adjustmentNo}
                           </Link>
                           <span className="block text-muted-foreground">{formatBsReadable(a.bsDate)}</span>
                         </td>
-                        <td className="px-4 py-2 text-xs">{a.student.name}</td>
-                        <td className="px-4 py-2 text-xs">{ADJUSTMENT_LABELS[a.kind] ?? a.kind}</td>
-                        <td className="px-4 py-2 text-xs">{a.enrollment?.invoiceNo ?? "—"}</td>
-                        <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(a.amountPaisa)}</td>
-                        <td className="px-4 py-2">
+                        <td className="px-3 py-1.5 text-xs">{a.student.name}</td>
+                        <td className="px-3 py-1.5 text-xs">{ADJUSTMENT_LABELS[a.kind] ?? a.kind}</td>
+                        <td className="px-3 py-1.5 text-xs">{a.enrollment?.invoiceNo ?? "—"}</td>
+                        <td className="px-3 py-1.5 text-right font-mono text-xs">{formatNPR(a.amountPaisa)}</td>
+                        <td className="px-3 py-1.5">
                           <Badge variant={a.voucher.status === "REVERSED" ? "warning" : "success"}>
                             {a.voucher.status === "REVERSED" ? "Reversed" : "Posted"}
                           </Badge>
@@ -492,6 +570,56 @@ export default async function AcademyFeesPage({
           </CardContent>
         </Card>
       </div>
+
+      {action === "collect" && collectOptions.length > 0 && (
+        <QuickActionDialog
+          title="Collect course fee"
+          description="Partial or full fee receipt against one admission invoice."
+          closeHref={closeHref}
+        >
+          <CollectFeeForm
+            enrollments={collectOptions}
+            banks={banks}
+            defaultEnrollmentId={defaultEnrollmentId}
+          />
+        </QuickActionDialog>
+      )}
+      {action === "advance" && activeStudents.length > 0 && (
+        <QuickActionDialog
+          title="Receive fee advance"
+          description="Fee collected before admission. Apply it to a fee later."
+          closeHref={closeHref}
+        >
+          <FeeAdvanceForm students={activeStudents} banks={banks} />
+        </QuickActionDialog>
+      )}
+      {isAdmin && action === "waive" && collectOptions.length > 0 && (
+        <QuickActionDialog
+          title="Waive fee"
+          description="Reduce an unpaid fee due."
+          closeHref={closeHref}
+        >
+          <WaiveFeeForm enrollments={collectOptions} />
+        </QuickActionDialog>
+      )}
+      {isAdmin && action === "apply-advance" && advanceStudents.length > 0 && (
+        <QuickActionDialog
+          title="Apply advance"
+          description="Use a student's advance balance on a fee due."
+          closeHref={closeHref}
+        >
+          <ApplyAdvanceForm students={advanceStudents} enrollments={collectOptions} />
+        </QuickActionDialog>
+      )}
+      {isAdmin && action === "refund" && refundOptions.length > 0 && (
+        <QuickActionDialog
+          title="Refund fee"
+          description="Refund a paid fee by cash or bank."
+          closeHref={closeHref}
+        >
+          <RefundFeeForm enrollments={refundOptions} banks={banks} />
+        </QuickActionDialog>
+      )}
     </div>
   );
 }

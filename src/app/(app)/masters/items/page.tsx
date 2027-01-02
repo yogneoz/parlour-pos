@@ -10,7 +10,13 @@ import { ITEM_KIND_LABELS, ITEM_KINDS, tracksStock, type ItemKind } from "@/lib/
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { SearchableSelect } from "@/components/ui/searchable-select";
+import { QuickActionDialog } from "@/components/ui/quick-action-dialog";
+import { RegisterFilterCard } from "@/components/register-filter-card";
+import {
+  REGISTER_SEARCH_MAX,
+  filterText,
+  type FilterParam,
+} from "@/lib/register-filters";
 import { cn } from "@/lib/utils";
 import { ItemForm } from "./item-form";
 
@@ -25,10 +31,20 @@ const KIND_BADGE: Record<string, string> = {
 export default async function ItemsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ edit?: string; saved?: string; kind?: string; category?: string; q?: string }>;
+  searchParams: Promise<{
+    edit?: string;
+    saved?: string;
+    kind?: FilterParam;
+    category?: FilterParam;
+    q?: FilterParam;
+  }>;
 }) {
   await requireUser();
-  const { edit, saved, kind: kindFilter, category: categoryParam, q: searchParam } = await searchParams;
+  const params = await searchParams;
+  const { edit, saved } = params;
+  const kindFilter = filterText(params.kind, 32).toUpperCase();
+  const categoryParam = filterText(params.category, 64);
+  const searchParam = filterText(params.q);
 
   const items = await prisma.item.findMany({
     orderBy: [{ kind: "asc" }, { name: "asc" }],
@@ -67,11 +83,12 @@ export default async function ItemsPage({
   ]);
   const showForm = editingNew || Boolean(editing);
   const activeFilter = ITEM_KINDS.includes(kindFilter as ItemKind) ? (kindFilter as ItemKind) : null;
-  const categoryFilter = (categoryParam ?? "").trim();
+  const categoryFilter = categoryParam.trim();
   const categoryKnown =
     categoryFilter === "none" || categories.some((c) => c.id === categoryFilter);
   const activeCategory = categoryKnown ? categoryFilter : "";
-  const searchQuery = (searchParam ?? "").trim().toLowerCase();
+  const searchText = searchParam.trim();
+  const searchQuery = searchText.toLowerCase();
   const visible = items.filter(
     (i) =>
       (!activeFilter || i.kind === activeFilter) &&
@@ -88,28 +105,35 @@ export default async function ItemsPage({
         ].some((t) => t.toLowerCase().includes(searchQuery))),
   );
 
+  const activeFilterCount = [searchText, activeFilter, activeCategory].filter(Boolean).length;
+  const listParams = new URLSearchParams();
+  if (activeFilter) listParams.set("kind", activeFilter);
+  if (activeCategory) listParams.set("category", activeCategory);
+  if (searchText) listParams.set("q", searchText);
+  const closeHref =
+    listParams.size > 0 ? `/masters/items?${listParams.toString()}` : "/masters/items";
+  const editBase = `${closeHref}${listParams.size > 0 ? "&" : "?"}edit=`;
+
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto w-full max-w-[1600px] space-y-4">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold tracking-tight">Items &amp; Services</h1>
+          <h1 className="text-xl font-bold tracking-tight">Items &amp; Services</h1>
           <p className="text-sm text-muted-foreground">
             Services, retail products and salon consumables with SKU/barcode, price and reorder level.
           </p>
         </div>
-        {!showForm && (
-          <div className="flex flex-wrap gap-2">
-            <Button asChild variant="outline">
-              <Link href="/inventory/labels">Print labels</Link>
-            </Button>
-            <Button asChild>
-              <Link href="/masters/items?edit=new">
-                <Plus className="h-4 w-4" />
-                Add item
-              </Link>
-            </Button>
-          </div>
-        )}
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline">
+            <Link href="/inventory/labels">Print labels</Link>
+          </Button>
+          <Button asChild>
+            <Link href={`${editBase}new`} scroll={false}>
+              <Plus className="h-4 w-4" />
+              Add item
+            </Link>
+          </Button>
+        </div>
       </div>
 
       {saved && (
@@ -120,17 +144,13 @@ export default async function ItemsPage({
       )}
 
       {showForm && (
-        <Card id="form">
-          <CardHeader>
-            <CardTitle>{editing ? `Edit ${editing.name}` : "New item"}</CardTitle>
-            <CardDescription>
-              Prices are stored in paisa. Salon consumables use a base unit (ml, g or pcs).
-              Services can link their usual consumables here; staff record the actual used
-              quantity on the POS bill.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ItemForm
+        <QuickActionDialog
+          title={editing ? `Edit ${editing.name}` : "Add item"}
+          description="Services, retail products and salon consumables. Services can link their usual consumables."
+          closeHref={closeHref}
+          className="max-w-3xl"
+        >
+          <ItemForm
               item={
                 editing
                   ? {
@@ -152,12 +172,11 @@ export default async function ItemsPage({
                     }
                   : null
               }
-              consumables={consumableOptions}
-              categories={categories}
-              linkedConsumables={linkedConsumables}
-            />
-          </CardContent>
-        </Card>
+            consumables={consumableOptions}
+            categories={categories}
+            linkedConsumables={linkedConsumables}
+          />
+        </QuickActionDialog>
       )}
 
       {editing && editing.skuHistory.length > 0 && (
@@ -192,26 +211,26 @@ export default async function ItemsPage({
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="px-4 py-2 font-medium">When</th>
-                    <th className="px-4 py-2 font-medium">Field</th>
-                    <th className="px-4 py-2 text-right font-medium">Old</th>
-                    <th className="px-4 py-2 text-right font-medium">New</th>
-                    <th className="hidden px-4 py-2 font-medium sm:table-cell">Changed by</th>
+                    <th className="px-3 py-1.5 font-medium">When</th>
+                    <th className="px-3 py-1.5 font-medium">Field</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Old</th>
+                    <th className="px-3 py-1.5 text-right font-medium">New</th>
+                    <th className="hidden px-3 py-1.5 font-medium sm:table-cell">Changed by</th>
                   </tr>
                 </thead>
                 <tbody>
                   {priceHistory.map((h) => (
                     <tr key={h.id} className="border-t last:border-b-0">
-                      <td className="whitespace-nowrap px-4 py-2 text-xs">
+                      <td className="whitespace-nowrap px-3 py-1.5 text-xs">
                         {formatNepalDateTime(h.changedAt)}
                         <span className="block text-[11px] text-muted-foreground">
                           {formatBsReadable(h.changedBsDate || adToBs(h.changedAt))} BS
                         </span>
                       </td>
-                      <td className="px-4 py-2 text-xs">{h.field === "SALE" ? "Sale price" : "Purchase cost"}</td>
-                      <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(h.oldPaisa)}</td>
-                      <td className="px-4 py-2 text-right font-mono text-xs font-semibold">{formatNPR(h.newPaisa)}</td>
-                      <td className="hidden px-4 py-2 text-xs sm:table-cell">{h.changedBy?.name ?? "—"}</td>
+                      <td className="px-3 py-1.5 text-xs">{h.field === "SALE" ? "Sale price" : "Purchase cost"}</td>
+                      <td className="px-3 py-1.5 text-right font-mono text-xs">{formatNPR(h.oldPaisa)}</td>
+                      <td className="px-3 py-1.5 text-right font-mono text-xs font-semibold">{formatNPR(h.newPaisa)}</td>
+                      <td className="hidden px-3 py-1.5 text-xs sm:table-cell">{h.changedBy?.name ?? "—"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -221,73 +240,46 @@ export default async function ItemsPage({
         </Card>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <form method="get" action="/masters/items" className="flex items-center gap-2">
-          {activeFilter && <input type="hidden" name="kind" value={activeFilter} />}
-          {activeCategory && <input type="hidden" name="category" value={activeCategory} />}
-          <label htmlFor="item-search" className="sr-only">
-            Search items
-          </label>
-          <input
-            id="item-search"
-            name="q"
-            defaultValue={searchQuery}
-            placeholder="Search name, SKU, old SKU, supplier code..."
-            className="h-8 w-64 rounded-md border border-input bg-card px-2 text-xs shadow-sm"
-          />
-          <Button type="submit" variant="outline" size="sm">
-            Search
-          </Button>
-          {searchQuery && (
-            <Link href="/masters/items" className="text-xs text-primary hover:underline">
-              Clear
-            </Link>
-          )}
-        </form>
-        <Button asChild variant={activeFilter === null ? "default" : "outline"} size="sm">
-          <Link href={activeCategory ? `/masters/items?category=${activeCategory}` : "/masters/items"}>
-            All ({items.length})
-          </Link>
-        </Button>
-        {ITEM_KINDS.map((k) => (
-          <Button key={k} asChild variant={activeFilter === k ? "default" : "outline"} size="sm">
-            <Link
-              href={`/masters/items?kind=${k}${activeCategory ? `&category=${activeCategory}` : ""}`}
-            >
-              {ITEM_KIND_LABELS[k]} ({items.filter((i) => i.kind === k).length})
-            </Link>
-          </Button>
-        ))}
-        {categories.length > 0 && (
-          <form method="get" action="/masters/items" className="ml-auto flex items-center gap-2">
-            {activeFilter && <input type="hidden" name="kind" value={activeFilter} />}
-            <label htmlFor="category-filter" className="text-xs text-muted-foreground">
-              Category
-            </label>
-            <SearchableSelect
-              id="category-filter"
-              name="category"
-              defaultValue={activeCategory}
-              options={[
-                { value: "", label: "All categories" },
-                { value: "none", label: "Uncategorised" },
-                ...categories.map((c) => ({
-                  value: c.id,
-                  label: `${c.name}${c.active ? "" : " (inactive)"}`,
-                  keywords: c.name,
-                })),
-              ]}
-              placeholder="All categories"
-              searchPlaceholder="Search category..."
-              size="sm"
-              className="w-56"
-            />
-            <Button type="submit" variant="outline" size="sm">
-              Filter
-            </Button>
-          </form>
-        )}
-      </div>
+      <RegisterFilterCard
+        action="/masters/items"
+        activeFilterCount={activeFilterCount}
+        resultCount={visible.length}
+        resultLabel="items"
+        fields={[
+          {
+            kind: "text",
+            name: "q",
+            label: "Search",
+            value: searchText,
+            placeholder: "Name, SKU, old SKU, supplier code...",
+            maxLength: REGISTER_SEARCH_MAX,
+          },
+          {
+            kind: "select",
+            name: "kind",
+            label: "Kind",
+            value: activeFilter ?? "",
+            options: [
+              { value: "", label: "All kinds" },
+              ...ITEM_KINDS.map((k) => ({ value: k, label: ITEM_KIND_LABELS[k] ?? k })),
+            ],
+          },
+          {
+            kind: "select",
+            name: "category",
+            label: "Category",
+            value: activeCategory,
+            options: [
+              { value: "", label: "All categories" },
+              { value: "none", label: "Uncategorised" },
+              ...categories.map((c) => ({
+                value: c.id,
+                label: `${c.name}${c.active ? "" : " (inactive)"}`,
+              })),
+            ],
+          },
+        ]}
+      />
 
       <Card>
         <CardHeader className="pb-3">
@@ -301,29 +293,38 @@ export default async function ItemsPage({
           {visible.length === 0 ? (
             <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-sm text-muted-foreground">
               <Package className="h-8 w-8 text-muted-foreground/50" />
-              No items here yet. Add a service, a retail product or a salon consumable.
+              {activeFilterCount > 0 ? (
+                <>
+                  No items match these filters.{" "}
+                  <Link href="/masters/items" className="font-medium text-primary hover:underline">
+                    Clear filters
+                  </Link>
+                </>
+              ) : (
+                "No items here yet. Add a service, a retail product or a salon consumable."
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="px-4 py-2 font-medium">Kind</th>
-                    <th className="px-4 py-2 font-medium">Item</th>
-                    <th className="hidden px-4 py-2 font-medium md:table-cell">Category</th>
-                    <th className="hidden px-4 py-2 font-medium lg:table-cell">SKU / Barcode</th>
-                    <th className="px-4 py-2 font-medium">Unit</th>
-                    <th className="px-4 py-2 text-right font-medium">Sale price</th>
-                    <th className="hidden px-4 py-2 text-right font-medium sm:table-cell">Cost</th>
-                    <th className="hidden px-4 py-2 text-right font-medium sm:table-cell">Reorder</th>
-                    <th className="px-4 py-2 font-medium">Status</th>
-                    <th className="px-4 py-2 text-right font-medium">Action</th>
+                    <th className="px-3 py-1.5 font-medium">Kind</th>
+                    <th className="px-3 py-1.5 font-medium">Item</th>
+                    <th className="hidden px-3 py-1.5 font-medium md:table-cell">Category</th>
+                    <th className="hidden px-3 py-1.5 font-medium lg:table-cell">SKU / Barcode</th>
+                    <th className="px-3 py-1.5 font-medium">Unit</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Sale price</th>
+                    <th className="hidden px-3 py-1.5 text-right font-medium sm:table-cell">Cost</th>
+                    <th className="hidden px-3 py-1.5 text-right font-medium sm:table-cell">Reorder</th>
+                    <th className="px-3 py-1.5 font-medium">Status</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Action</th>
                   </tr>
                 </thead>
                 <tbody>
                   {visible.map((i) => (
                     <tr key={i.id} className="border-t last:border-b-0">
-                      <td className="px-4 py-2">
+                      <td className="px-3 py-1.5">
                         <span
                           className={cn(
                             "inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium",
@@ -333,7 +334,7 @@ export default async function ItemsPage({
                           {ITEM_KIND_LABELS[i.kind as ItemKind] ?? i.kind}
                         </span>
                       </td>
-                      <td className="px-4 py-2 font-medium">
+                      <td className="px-3 py-1.5 font-medium">
                         {i.name}
                         {i.requireBatchExpiry && (
                           <Badge variant="warning" className="ml-2 align-middle">
@@ -346,8 +347,8 @@ export default async function ItemsPage({
                           </span>
                         ) : null}
                       </td>
-                      <td className="hidden px-4 py-2 text-xs md:table-cell">{i.category?.name ?? "—"}</td>
-                      <td className="hidden px-4 py-2 font-mono text-xs text-muted-foreground lg:table-cell">
+                      <td className="hidden px-3 py-1.5 text-xs md:table-cell">{i.category?.name ?? "—"}</td>
+                      <td className="hidden px-3 py-1.5 font-mono text-xs text-muted-foreground lg:table-cell">
                         {[i.sku, i.barcode].filter(Boolean).join(" · ") || "—"}
                         {i.supplierItemCode && (
                           <span className="block font-sans text-[11px]">
@@ -355,22 +356,22 @@ export default async function ItemsPage({
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-2 text-xs">{i.unit}</td>
-                      <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(i.salePricePaisa)}</td>
-                      <td className="hidden px-4 py-2 text-right font-mono text-xs sm:table-cell">
+                      <td className="px-3 py-1.5 text-xs">{i.unit}</td>
+                      <td className="px-3 py-1.5 text-right font-mono text-xs">{formatNPR(i.salePricePaisa)}</td>
+                      <td className="hidden px-3 py-1.5 text-right font-mono text-xs sm:table-cell">
                         {formatNPR(i.purchasePricePaisa)}
                       </td>
-                      <td className="hidden px-4 py-2 text-right font-mono text-xs sm:table-cell">
+                      <td className="hidden px-3 py-1.5 text-right font-mono text-xs sm:table-cell">
                         {tracksStock(i.kind) && i.reorderLevelMilli > 0
                           ? `${formatQtyFromMilli(i.reorderLevelMilli)} ${i.unit}`
                           : "—"}
                       </td>
-                      <td className="px-4 py-2">
+                      <td className="px-3 py-1.5">
                         <Badge variant={i.active ? "success" : "muted"}>
                           {i.active ? "Active" : "Inactive"}
                         </Badge>
                       </td>
-                      <td className="px-4 py-2 text-right">
+                      <td className="px-3 py-1.5 text-right">
                         <div className="flex items-center justify-end gap-1">
                           {tracksStock(i.kind) && (
                             <Button asChild variant="ghost" size="sm">
@@ -380,7 +381,7 @@ export default async function ItemsPage({
                             </Button>
                           )}
                           <Button asChild variant="ghost" size="sm">
-                            <Link href={`/masters/items?edit=${i.id}#form`}>
+                            <Link href={`${editBase}${i.id}`} scroll={false}>
                               <Pencil className="h-3.5 w-3.5" />
                               Edit
                             </Link>

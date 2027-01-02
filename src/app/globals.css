@@ -1,4 +1,6 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
+@source "../**/*.{js,jsx,ts,tsx}";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   --background: #fbf7f6;
@@ -21,8 +23,32 @@
   --border: #eadcdc;
   --input: #e2d3d4;
   --ring: #be185d;
-  --radius: 0.75rem;
-  --sidebar-width: 288px;
+  --radius: 0.625rem;
+  --sidebar-width: 256px;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #130f12;
+  --foreground: #f5ecf0;
+  --card: #1c151a;
+  --card-foreground: #f5ecf0;
+  --popover: #1c151a;
+  --popover-foreground: #f5ecf0;
+  --primary: #f472b6;
+  --primary-foreground: #2a0915;
+  --secondary: #2b1d25;
+  --secondary-foreground: #f9d5e4;
+  --muted: #241b20;
+  --muted-foreground: #b9a6ae;
+  --accent: #3b1d2d;
+  --accent-foreground: #fbcfe8;
+  --destructive: #f87171;
+  --destructive-foreground: #2a0909;
+  --success: #4ade80;
+  --border: #352730;
+  --input: #41303a;
+  --ring: #f472b6;
 }
 
 @theme inline {
@@ -72,6 +98,65 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
   }
+}
+
+/* Soft alert boxes keep readable colors in dark mode. */
+.dark .bg-green-50,
+.dark .bg-green-50\/40 {
+  background-color: rgb(22 101 52 / 0.25);
+}
+.dark .bg-green-100 {
+  background-color: rgb(22 101 52 / 0.35);
+}
+.dark .border-green-200,
+.dark .border-green-300 {
+  border-color: rgb(74 222 128 / 0.35);
+}
+.dark .text-green-900,
+.dark .text-green-800 {
+  color: #86efac;
+}
+.dark .bg-amber-50,
+.dark .bg-amber-50\/40,
+.dark .bg-amber-50\/60 {
+  background-color: rgb(146 64 14 / 0.3);
+}
+.dark .bg-amber-100 {
+  background-color: rgb(146 64 14 / 0.4);
+}
+.dark .border-amber-200,
+.dark .border-amber-300 {
+  border-color: rgb(251 191 36 / 0.4);
+}
+.dark .text-amber-900,
+.dark .text-amber-800,
+.dark .text-amber-700,
+.dark .text-amber-600 {
+  color: #fcd34d;
+}
+.dark .bg-red-50,
+.dark .bg-red-50\/40 {
+  background-color: rgb(153 27 27 / 0.28);
+}
+.dark .bg-red-100 {
+  background-color: rgb(153 27 27 / 0.4);
+}
+.dark .border-red-200 {
+  border-color: rgb(248 113 113 / 0.4);
+}
+.dark .text-red-800,
+.dark .text-red-700 {
+  color: #fca5a5;
+}
+.dark .bg-slate-100 {
+  background-color: #2a2027;
+}
+.dark .border-rose-100 {
+  border-color: #3a2430;
+}
+.dark .bg-rose-200\/50,
+.dark .bg-pink-200\/50 {
+  background-color: rgb(190 24 93 / 0.18);
 }
 
 @media print {

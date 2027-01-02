@@ -3,8 +3,6 @@
 import { useActionState } from "react";
 import { createPurchaseReturnAction, createSalesReturnAction } from "./actions";
 import { FormError } from "@/components/form-field";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select } from "@/components/ui/select";
@@ -39,118 +37,109 @@ export function SalesReturnForm({
 }) {
   const [state, formAction] = useActionState<ActionState, FormData>(createSalesReturnAction, {});
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Return items from {sale.invoiceNo}</CardTitle>
-        <CardDescription>
-          {sale.customerName ?? "Walk-in customer"} · {sale.bsDate} BS · bill total{" "}
-          {formatNPR(sale.totalPaisa)}. Choose the condition of the returned goods. Only Restock
-          puts products back into batches and restores service consumables. Hold aside and Write
-          off still refund the customer but do not add stock. The refund is posted as a Sales
-          Return voucher.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form action={formAction} className="space-y-4">
-          <input type="hidden" name="saleId" value={sale.id} />
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
-                  <th className="py-2 pr-3 font-medium">Item</th>
-                  <th className="px-3 py-2 text-right font-medium">Sold</th>
-                  <th className="px-3 py-2 text-right font-medium">Returnable</th>
-                  <th className="px-3 py-2 text-right font-medium">Net price</th>
-                  <th className="py-2 pl-3 text-right font-medium">Return qty</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lines.map((l) => (
-                  <tr key={l.id} className="border-b last:border-b-0">
-                    <td className="py-2 pr-3">
-                      <span className="font-medium">{l.itemName}</span>
-                      <span className="block text-xs text-muted-foreground">
-                        {l.kind === "SERVICE" ? "Service" : "Product"}
-                        {l.discountPaisa > 0 ? ` · line discount ${formatNPR(l.discountPaisa)}` : ""}
-                      </span>
-                      {l.consumables.length > 0 && (
-                        <span className="block text-xs text-muted-foreground">
-                          Consumables recorded:{" "}
-                          {l.consumables
-                            .map((c) => `${formatQtyFromMilli(c.qtyMilli)} ${c.unit} ${c.itemName}`)
-                            .join(", ")}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-right text-xs">
-                      {formatQtyFromMilli(l.qtyMilli)} {l.unit}
-                    </td>
-                    <td className="px-3 py-2 text-right text-xs">
-                      {formatQtyFromMilli(l.returnableMilli)} {l.unit}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono text-xs">
-                      {formatNPR(l.lineTotalPaisa - l.discountPaisa)}
-                    </td>
-                    <td className="py-2 pl-3 text-right">
-                      {l.returnableMilli > 0 ? (
-                        <Input
-                          name={`qty_${l.id}`}
-                          inputMode="decimal"
-                          placeholder="0"
-                          className="ml-auto h-8 w-24 text-right"
-                          aria-label={`Return quantity for ${l.itemName}`}
-                        />
-                      ) : (
-                        <span className="text-xs text-muted-foreground">Already returned</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+    <form action={formAction} className="space-y-3">
+      <input type="hidden" name="saleId" value={sale.id} />
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs sm:text-sm">
+          <thead>
+            <tr className="border-b text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+              <th className="py-1.5 pr-2 font-medium">Item</th>
+              <th className="hidden px-2 py-1.5 text-right font-medium sm:table-cell">Sold</th>
+              <th className="hidden px-2 py-1.5 text-right font-medium sm:table-cell">Returnable</th>
+              <th className="hidden px-2 py-1.5 text-right font-medium sm:table-cell">Net price</th>
+              <th className="py-1.5 pl-2 text-right font-medium">Return qty</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((l) => (
+              <tr key={l.id} className="border-b align-top last:border-b-0">
+                <td className="min-w-0 py-2 pr-2">
+                  <span className="font-medium">{l.itemName}</span>
+                  <span className="block text-[11px] text-muted-foreground">
+                    {l.kind === "SERVICE" ? "Service" : "Product"}
+                    {l.discountPaisa > 0 ? ` · line discount ${formatNPR(l.discountPaisa)}` : ""}
+                  </span>
+                  <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground sm:hidden">
+                    Sold {formatQtyFromMilli(l.qtyMilli)} {l.unit} · Returnable{" "}
+                    {formatQtyFromMilli(l.returnableMilli)} {l.unit} · Net{" "}
+                    {formatNPR(l.lineTotalPaisa - l.discountPaisa)}
+                  </span>
+                  {l.consumables.length > 0 && (
+                    <span className="block text-[11px] leading-snug text-muted-foreground">
+                      Consumables recorded:{" "}
+                      {l.consumables
+                        .map((c) => `${formatQtyFromMilli(c.qtyMilli)} ${c.unit} ${c.itemName}`)
+                        .join(", ")}
+                    </span>
+                  )}
+                </td>
+                <td className="hidden px-2 py-2 text-right text-xs whitespace-nowrap sm:table-cell">
+                  {formatQtyFromMilli(l.qtyMilli)} {l.unit}
+                </td>
+                <td className="hidden px-2 py-2 text-right text-xs whitespace-nowrap sm:table-cell">
+                  {formatQtyFromMilli(l.returnableMilli)} {l.unit}
+                </td>
+                <td className="hidden px-2 py-2 text-right font-mono text-xs whitespace-nowrap sm:table-cell">
+                  {formatNPR(l.lineTotalPaisa - l.discountPaisa)}
+                </td>
+                <td className="py-2 pl-2 text-right">
+                  {l.returnableMilli > 0 ? (
+                    <Input
+                      name={`qty_${l.id}`}
+                      inputMode="decimal"
+                      placeholder="0"
+                      className="ml-auto h-8 w-20 text-right sm:w-24"
+                      aria-label={`Return quantity for ${l.itemName}`}
+                    />
+                  ) : (
+                    <span className="text-[11px] whitespace-nowrap text-muted-foreground">
+                      Already returned
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium">Returned stock condition</span>
-              <Select name="condition" defaultValue="RESTOCK">
-                <option value="RESTOCK">Restock — good, unopened stock</option>
-                <option value="HOLD">Hold aside — opened or damaged, not for sale</option>
-                <option value="WRITE_OFF">Write off — destroy or discard</option>
-              </Select>
-            </label>
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium">Refund by</span>
-              <Select name="refundMode" defaultValue="CASH">
-                <option value="CASH">Cash refund</option>
-                <option value="BANK">Bank refund</option>
-                {hasCustomer && <option value="DUE">Reduce customer due</option>}
-              </Select>
-            </label>
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium">Bank account (for bank refund)</span>
-              <SearchableSelect
-                name="bankAccountId"
-                options={banks.map((b) => ({ value: b.id, label: b.name, keywords: b.name }))}
-                placeholder="Choose bank account..."
-                searchPlaceholder="Search bank account..."
-              />
-            </label>
-          </div>
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="font-medium">Note (optional)</span>
-            <Input name="note" maxLength={300} placeholder="Reason for return" />
-          </label>
-          <FormError error={state.error} />
-          <div className="flex flex-wrap gap-2">
-            <SubmitButton pendingText="Posting return...">Post sales return</SubmitButton>
-            <Button asChild variant="outline">
-              <a href="/returns">Cancel</a>
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+      <div className="grid grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-3">
+        <label className="flex min-w-0 flex-col gap-1 text-xs">
+          <span className="font-medium">Returned stock condition</span>
+          <Select name="condition" defaultValue="RESTOCK" className="w-full">
+            <option value="RESTOCK">Restock — good, unopened stock</option>
+            <option value="HOLD">Hold aside — opened or damaged, not for sale</option>
+            <option value="WRITE_OFF">Write off — destroy or discard</option>
+          </Select>
+        </label>
+        <label className="flex min-w-0 flex-col gap-1 text-xs">
+          <span className="font-medium">Refund by</span>
+          <Select name="refundMode" defaultValue="CASH" className="w-full">
+            <option value="CASH">Cash refund</option>
+            <option value="BANK">Bank refund</option>
+            {hasCustomer && <option value="DUE">Reduce customer due</option>}
+          </Select>
+        </label>
+        <label className="flex min-w-0 flex-col gap-1 text-xs">
+          <span className="font-medium">Bank account (for bank refund)</span>
+          <SearchableSelect
+            name="bankAccountId"
+            options={banks.map((b) => ({ value: b.id, label: b.name, keywords: b.name }))}
+            placeholder="Choose bank account..."
+            searchPlaceholder="Search bank account..."
+            className="w-full"
+          />
+        </label>
+      </div>
+      <label className="flex flex-col gap-1 text-xs">
+        <span className="font-medium">Note (optional)</span>
+        <Input name="note" maxLength={300} placeholder="Reason for return" />
+      </label>
+      <FormError error={state.error} />
+      <SubmitButton className="w-full sm:w-auto" pendingText="Posting return...">
+        Post sales return
+      </SubmitButton>
+    </form>
   );
 }
 
@@ -188,103 +177,93 @@ export function PurchaseReturnForm({
     {},
   );
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Return items from {purchase.purchaseNo}</CardTitle>
-        <CardDescription>
-          {purchase.vendorName} · {purchase.bsDate} BS · purchase total{" "}
-          {formatNPR(purchase.totalPaisa)}
-          {purchase.vatPaisa > 0 ? ` (includes VAT ${formatNPR(purchase.vatPaisa)})` : ""}. Stock goes
-          out at purchase cost from the batch that the purchase line brought in (legacy unbatch
-          lines use FIFO), weighted average cost is restated, input VAT is reversed and the vendor
-          payable is reduced. Add the supplier claim reason so the credit note matches the bill.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form action={formAction} className="space-y-4">
-          <input type="hidden" name="purchaseId" value={purchase.id} />
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
-                  <th className="py-2 pr-3 font-medium">Item / batch</th>
-                  <th className="px-3 py-2 text-right font-medium">Bought</th>
-                  <th className="px-3 py-2 text-right font-medium">Returnable</th>
-                  <th className="px-3 py-2 text-right font-medium">Unit cost</th>
-                  <th className="px-3 py-2 text-right font-medium">In stock</th>
-                  <th className="py-2 pl-3 text-right font-medium">Return qty</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lines.map((l) => (
-                  <tr key={l.id} className="border-b last:border-b-0">
-                    <td className="py-2 pr-3 font-medium">
-                      {l.itemName}
-                      {l.batchId ? (
-                        <span className="block text-xs font-normal text-muted-foreground">
-                          Batch {l.batchNo || "(no number)"}
-                          {l.batchExpiryLabel ? ` · expiry ${l.batchExpiryLabel}` : ""} · remaining{" "}
-                          {formatQtyFromMilli(l.batchRemainingMilli ?? 0)} {l.unit}
-                        </span>
-                      ) : (
-                        <span className="block text-xs font-normal text-muted-foreground">
-                          Legacy line — no batch link, uses FIFO
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-right text-xs">
-                      {formatQtyFromMilli(l.qtyMilli)} {l.unit}
-                    </td>
-                    <td className="px-3 py-2 text-right text-xs">
-                      {formatQtyFromMilli(l.returnableMilli)} {l.unit}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono text-xs">
-                      {formatNPR(l.unitCostPaisa)}
-                    </td>
-                    <td className="px-3 py-2 text-right text-xs">
-                      {formatQtyFromMilli(l.stockQtyMilli)} {l.unit}
-                    </td>
-                    <td className="py-2 pl-3 text-right">
-                      {l.returnableMilli > 0 ? (
-                        <Input
-                          name={`qty_${l.id}`}
-                          inputMode="decimal"
-                          placeholder="0"
-                          className="ml-auto h-8 w-24 text-right"
-                          aria-label={`Return quantity for ${l.itemName}`}
-                        />
-                      ) : (
-                        <span className="text-xs text-muted-foreground">Already returned</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium">Supplier claim reason</span>
-              <Input
-                name="claimReason"
-                maxLength={200}
-                placeholder="e.g. Damaged in transit, short expiry, wrong batch"
-              />
-            </label>
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium">Note (optional)</span>
-              <Input name="note" maxLength={300} placeholder="Internal note" />
-            </label>
-          </div>
-          <FormError error={state.error} />
-          <div className="flex flex-wrap gap-2">
-            <SubmitButton pendingText="Posting return...">Post purchase return</SubmitButton>
-            <Button asChild variant="outline">
-              <a href="/returns">Cancel</a>
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+    <form action={formAction} className="space-y-3">
+      <input type="hidden" name="purchaseId" value={purchase.id} />
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs sm:text-sm">
+          <thead>
+            <tr className="border-b text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+              <th className="py-1.5 pr-2 font-medium">Item / batch</th>
+              <th className="hidden px-2 py-1.5 text-right font-medium sm:table-cell">Bought</th>
+              <th className="hidden px-2 py-1.5 text-right font-medium sm:table-cell">Returnable</th>
+              <th className="hidden px-2 py-1.5 text-right font-medium sm:table-cell">Unit cost</th>
+              <th className="hidden px-2 py-1.5 text-right font-medium sm:table-cell">In stock</th>
+              <th className="py-1.5 pl-2 text-right font-medium">Return qty</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((l) => (
+              <tr key={l.id} className="border-b align-top last:border-b-0">
+                <td className="min-w-0 py-2 pr-2 font-medium">
+                  {l.itemName}
+                  {l.batchId ? (
+                    <span className="block text-[11px] leading-snug font-normal text-muted-foreground">
+                      Batch {l.batchNo || "(no number)"}
+                      {l.batchExpiryLabel ? ` · expiry ${l.batchExpiryLabel}` : ""} · remaining{" "}
+                      {formatQtyFromMilli(l.batchRemainingMilli ?? 0)} {l.unit}
+                    </span>
+                  ) : (
+                    <span className="block text-[11px] font-normal text-muted-foreground">
+                      Legacy line — no batch link, uses FIFO
+                    </span>
+                  )}
+                  <span className="mt-0.5 block text-[11px] leading-snug font-normal text-muted-foreground sm:hidden">
+                    Bought {formatQtyFromMilli(l.qtyMilli)} {l.unit} · Returnable{" "}
+                    {formatQtyFromMilli(l.returnableMilli)} {l.unit} · Cost{" "}
+                    {formatNPR(l.unitCostPaisa)} · In stock {formatQtyFromMilli(l.stockQtyMilli)}{" "}
+                    {l.unit}
+                  </span>
+                </td>
+                <td className="hidden px-2 py-2 text-right text-xs whitespace-nowrap sm:table-cell">
+                  {formatQtyFromMilli(l.qtyMilli)} {l.unit}
+                </td>
+                <td className="hidden px-2 py-2 text-right text-xs whitespace-nowrap sm:table-cell">
+                  {formatQtyFromMilli(l.returnableMilli)} {l.unit}
+                </td>
+                <td className="hidden px-2 py-2 text-right font-mono text-xs whitespace-nowrap sm:table-cell">
+                  {formatNPR(l.unitCostPaisa)}
+                </td>
+                <td className="hidden px-2 py-2 text-right text-xs whitespace-nowrap sm:table-cell">
+                  {formatQtyFromMilli(l.stockQtyMilli)} {l.unit}
+                </td>
+                <td className="py-2 pl-2 text-right">
+                  {l.returnableMilli > 0 ? (
+                    <Input
+                      name={`qty_${l.id}`}
+                      inputMode="decimal"
+                      placeholder="0"
+                      className="ml-auto h-8 w-20 text-right sm:w-24"
+                      aria-label={`Return quantity for ${l.itemName}`}
+                    />
+                  ) : (
+                    <span className="text-[11px] whitespace-nowrap text-muted-foreground">
+                      Already returned
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="grid grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-2">
+        <label className="flex min-w-0 flex-col gap-1 text-xs">
+          <span className="font-medium">Supplier claim reason</span>
+          <Input
+            name="claimReason"
+            maxLength={200}
+            placeholder="e.g. Damaged in transit, short expiry, wrong batch"
+          />
+        </label>
+        <label className="flex min-w-0 flex-col gap-1 text-xs">
+          <span className="font-medium">Note (optional)</span>
+          <Input name="note" maxLength={300} placeholder="Internal note" />
+        </label>
+      </div>
+      <FormError error={state.error} />
+      <SubmitButton className="w-full sm:w-auto" pendingText="Posting return...">
+        Post purchase return
+      </SubmitButton>
+    </form>
   );
 }

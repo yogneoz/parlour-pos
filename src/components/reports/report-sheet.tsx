@@ -34,22 +34,22 @@ export function ReportSheet({ doc }: { doc: ReportDocument }) {
     : doc.meta.slice(1);
 
   return (
-    <article className="report-sheet mx-auto w-full max-w-5xl rounded-xl border bg-white p-5 text-sm text-slate-900 shadow-sm sm:p-8 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none">
+    <article className="report-sheet w-full rounded-lg border bg-white p-4 text-sm text-slate-900 shadow-sm sm:p-6 print:rounded-none print:border-0 print:p-0 print:shadow-none">
       <style>{PRINT_CSS}</style>
 
-      <header className="mb-6 border-b-2 border-slate-900 pb-4">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+      <header className="mb-4 border-b-2 border-slate-900 pb-3">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
           <div className="flex min-w-0 items-start gap-3">
             {company.logoDataUrl ? (
               <span
                 role="img"
                 aria-label={`${company.name} logo`}
-                className="h-14 w-14 shrink-0 rounded-lg border bg-white bg-contain bg-center bg-no-repeat [-webkit-print-color-adjust:exact] [print-color-adjust:exact]"
+                className="h-12 w-12 shrink-0 rounded-md border bg-white bg-contain bg-center bg-no-repeat [-webkit-print-color-adjust:exact] [print-color-adjust:exact]"
                 style={{ backgroundImage: `url("${company.logoDataUrl}")` }}
               />
             ) : null}
             <div className="min-w-0">
-              <p className="text-lg font-bold leading-tight tracking-tight text-slate-900 sm:text-xl">
+              <p className="text-base font-bold leading-tight tracking-tight text-slate-900 sm:text-lg">
                 {company.name}
               </p>
               {company.tagline ? (
@@ -71,15 +71,15 @@ export function ReportSheet({ doc }: { doc: ReportDocument }) {
           </div>
         </div>
 
-        <div className="mt-4 border-t border-slate-200 pt-3">
-          <h2 className="text-xl font-bold tracking-tight sm:text-2xl">{doc.title}</h2>
+        <div className="mt-3 border-t border-slate-200 pt-2">
+          <h2 className="text-lg font-bold tracking-tight sm:text-xl">{doc.title}</h2>
           {doc.subtitle && (
             <p className="mt-1 text-xs leading-relaxed text-slate-600">{doc.subtitle}</p>
           )}
         </div>
       </header>
 
-      <div className="space-y-4">
+      <div className="space-y-3">
         {doc.blocks.map((block, index) => {
           if (block.kind === "heading") {
             return (
@@ -108,8 +108,8 @@ export function ReportSheet({ doc }: { doc: ReportDocument }) {
                     key={r}
                     className={
                       row.bold
-                        ? "mt-1 flex items-baseline justify-between gap-4 border-t border-slate-200 py-1.5 text-sm font-semibold first:mt-0 first:border-t-0"
-                        : "flex items-baseline justify-between gap-4 py-1 text-sm"
+                        ? "mt-1 flex items-baseline justify-between gap-4 border-t border-slate-200 py-1 text-sm font-semibold first:mt-0 first:border-t-0"
+                        : "flex items-baseline justify-between gap-4 py-0.5 text-sm"
                     }
                   >
                     <span className={row.indent ? "pl-4 text-slate-700" : ""}>{row.label}</span>
@@ -124,7 +124,13 @@ export function ReportSheet({ doc }: { doc: ReportDocument }) {
 
           return (
             <div key={index} className="overflow-x-auto">
-              <table className="w-full border-collapse text-xs">
+              <table
+                className={
+                  block.columns.length >= 4
+                    ? "w-full min-w-[560px] border-collapse text-xs sm:min-w-0"
+                    : "w-full border-collapse text-xs"
+                }
+              >
                 <thead>
                   <tr className="border-b-2 border-slate-800">
                     {block.columns.map((col, c) => (
@@ -132,9 +138,10 @@ export function ReportSheet({ doc }: { doc: ReportDocument }) {
                         key={c}
                         scope="col"
                         className={
-                          col.align === "right"
-                            ? "px-2 py-1.5 text-right font-semibold whitespace-nowrap"
-                            : "px-2 py-1.5 text-left font-semibold"
+                          col.align === "right" || col.nowrap
+                            ? "px-1.5 py-1 font-semibold whitespace-nowrap" +
+                              (col.align === "right" ? " text-right" : " text-left")
+                            : "px-1.5 py-1 text-left font-semibold"
                         }
                       >
                         {col.label}
@@ -147,7 +154,7 @@ export function ReportSheet({ doc }: { doc: ReportDocument }) {
                     <tr>
                       <td
                         colSpan={block.columns.length}
-                        className="px-2 py-6 text-center text-slate-500"
+                        className="px-2 py-4 text-center text-slate-500"
                       >
                         {block.emptyText ?? "No data."}
                       </td>
@@ -160,8 +167,10 @@ export function ReportSheet({ doc }: { doc: ReportDocument }) {
                             key={c}
                             className={
                               block.columns[c]?.align === "right"
-                                ? "px-2 py-1.5 text-right font-mono whitespace-nowrap tabular-nums"
-                                : "px-2 py-1.5"
+                                ? "px-1.5 py-1 text-right font-mono whitespace-nowrap tabular-nums"
+                                : block.columns[c]?.nowrap
+                                  ? "px-1.5 py-1 whitespace-nowrap"
+                                  : "px-1.5 py-1"
                             }
                           >
                             {cell}
@@ -180,8 +189,10 @@ export function ReportSheet({ doc }: { doc: ReportDocument }) {
                             key={c}
                             className={
                               block.columns[c]?.align === "right"
-                                ? "px-2 py-1.5 text-right font-mono whitespace-nowrap tabular-nums"
-                                : "px-2 py-1.5"
+                                ? "px-1.5 py-1 text-right font-mono whitespace-nowrap tabular-nums"
+                                : block.columns[c]?.nowrap
+                                  ? "px-1.5 py-1 whitespace-nowrap"
+                                  : "px-1.5 py-1"
                             }
                           >
                             {cell}
@@ -197,7 +208,7 @@ export function ReportSheet({ doc }: { doc: ReportDocument }) {
         })}
       </div>
 
-      <footer className="mt-6 flex items-center justify-between border-t border-slate-200 pt-2 text-[10px] text-slate-400">
+      <footer className="mt-4 flex items-center justify-between border-t border-slate-200 pt-2 text-[10px] text-slate-400">
         <span>{company.name} · Local offline accounting</span>
         <span>Amounts in NPR (Rs.)</span>
       </footer>

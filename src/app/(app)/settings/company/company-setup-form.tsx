@@ -269,7 +269,7 @@ export function CompanySetupForm({
   })();
 
   return (
-    <form action={formAction} className="mx-auto max-w-7xl space-y-5">
+    <form action={formAction} className="mx-auto w-full max-w-7xl space-y-4">
       <div className="overflow-hidden rounded-2xl bg-gradient-to-br from-slate-950 via-slate-900 to-primary p-5 text-white shadow-lg sm:p-6">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
           <div className="space-y-2">
@@ -314,7 +314,7 @@ export function CompanySetupForm({
       </div>
 
       {saved ? (
-        <div className="flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
+        <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
           <CheckCircle2 className="h-4 w-4 shrink-0" /> Company profile saved. Billing, receipts,
           purchases and reports now use this setup.
         </div>
@@ -322,7 +322,7 @@ export function CompanySetupForm({
 
       <div
         className={cn(
-          "rounded-xl border px-4 py-3",
+          "rounded-lg border px-4 py-3",
           requiredDone ? "border-green-200 bg-green-50/80" : "border-amber-200 bg-amber-50/80",
         )}
       >
@@ -727,7 +727,7 @@ export function CompanySetupForm({
             </CardContent>
           </Card>
 
-          <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs leading-relaxed text-muted-foreground">
               Saving writes an audit entry and applies the new setup everywhere. Posted bills keep
               the VAT amounts saved when they were posted.
@@ -750,7 +750,7 @@ export function CompanySetupForm({
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-muted/30 p-5 text-center">
+              <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed bg-muted/30 p-4 text-center">
                 <CompanyMark
                   name={form.name.trim() || "Company"}
                   logoPreset={form.logoPreset}
@@ -860,7 +860,7 @@ export function CompanySetupForm({
               </div>
             </CardHeader>
             <CardContent>
-              <div className="space-y-3 rounded-xl border bg-background/60 p-3">
+              <div className="space-y-3 rounded-lg border bg-background/60 p-3">
                 <div className="flex items-start gap-3">
                   <CompanyMark
                     name={form.name.trim() || "Company"}

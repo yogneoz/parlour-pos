@@ -3,6 +3,8 @@
 import { PrismaClient } from "@prisma/client";
 import { COA_SEED } from "../src/lib/coa";
 import { BS_CALENDAR_SEED } from "../src/lib/bs-calendar-seed";
+import { buildBsCalendarSnapshot, isValidMonthArray } from "../src/lib/bs-calendar";
+import { syncBsReferenceData } from "../src/lib/bs-reference-data";
 import { hashPin, isValidPin } from "../src/lib/auth/password";
 
 const prisma = new PrismaClient();
@@ -130,6 +132,30 @@ async function main() {
     });
   }
   console.log(`BS calendar: ${await prisma.bsCalendarYear.count()} years ready.`);
+
+  // ---- BS day/month reference tables for filter cards ----
+  const allCalendarRows = await prisma.bsCalendarYear.findMany({ orderBy: { yearBs: "asc" } });
+  const calendarSnapshotRows = allCalendarRows.flatMap((row) => {
+    try {
+      const months: unknown = JSON.parse(row.monthsJson);
+      if (!isValidMonthArray(months)) return [];
+      return [
+        {
+          year: row.yearBs,
+          startAd: row.startAdDate,
+          months,
+          source: row.source,
+        },
+      ];
+    } catch {
+      return [];
+    }
+  });
+  const reference = await syncBsReferenceData(
+    prisma,
+    buildBsCalendarSnapshot(calendarSnapshotRows),
+  );
+  console.log(`BS reference tables: ${reference.days} days, ${reference.months} months ready.`);
 
   // ---- Opening seed audit ----
   await prisma.auditLog.create({

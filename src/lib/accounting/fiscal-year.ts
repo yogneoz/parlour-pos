@@ -1,20 +1,26 @@
-// Fiscal year closing and lock. A closed fiscal year rejects new vouchers, reversals and
-// backdated entries through postVoucher()/reverseVoucher(). Closing entries move all
-// income, COGS and expense balances to Retained Earnings (3100) at the year end.
+// Fiscal year closing and lock. Fiscal years are user-created rows in FiscalYear.
+// A closed fiscal year rejects new vouchers, reversals and backdated entries through
+// postVoucher()/reverseVoucher(). Closing entries move all income, COGS and expense
+// balances to Retained Earnings (3100) at the end of the user-defined period.
 
 import { CODES } from "@/lib/coa";
-import { formatBsReadable, fiscalYearRange, nepalToday, requireDualDate } from "@/lib/dates";
+import { formatBsReadable, nepalToday, requireDualDate } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
 import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/post";
 import type { VoucherLineInput } from "@/lib/accounting/voucher";
 import { loadBalances } from "@/lib/reports/balances";
 
 export async function isFiscalYearClosed(tx: Tx, fiscalYear: string): Promise<boolean> {
-  const row = await tx.fiscalYearClose.findUnique({
+  const row = await tx.fiscalYear.findUnique({
+    where: { name: fiscalYear },
+    select: { status: true },
+  });
+  if (row) return row.status === "CLOSED";
+  const close = await tx.fiscalYearClose.findUnique({
     where: { fiscalYear },
     select: { id: true },
   });
-  return Boolean(row);
+  return Boolean(close);
 }
 
 export async function closeFiscalYear(
@@ -22,19 +28,23 @@ export async function closeFiscalYear(
   input: { fiscalYear: string; userId: string },
 ) {
   const fy = input.fiscalYear.trim();
-  if (!/^\d{4}\/\d{2}$/.test(fy)) throw new Error("Choose a valid fiscal year.");
-  const range = fiscalYearRange(fy);
+  const record = await tx.fiscalYear.findUnique({ where: { name: fy } });
+  if (!record) {
+    throw new Error("Fiscal year not found. Create it first in Settings → Fiscal years.");
+  }
+  if (record.status === "CLOSED") throw new Error(`Fiscal year ${fy} is already closed.`);
+
   const today = nepalToday();
-  if (range.endAd.getTime() >= today.getTime()) {
+  if (record.endAdDate.getTime() >= today.getTime()) {
     throw new Error(
-      `Fiscal year ${fy} ends on ${formatBsReadable(range.endBs)} BS. You can close it only after it ends.`,
+      `Fiscal year ${fy} ends on ${formatBsReadable(record.endBsDate)} BS. You can close it only after it ends.`,
     );
   }
 
   const existing = await tx.fiscalYearClose.findUnique({ where: { fiscalYear: fy } });
   if (existing) throw new Error(`Fiscal year ${fy} is already closed.`);
 
-  const balances = await loadBalances(tx, { from: range.startAd, to: range.endAd });
+  const balances = await loadBalances(tx, { from: record.startAdDate, to: record.endAdDate });
   const lines: VoucherLineInput[] = [];
   let totalIncome = 0;
   let totalExpense = 0;
@@ -72,7 +82,7 @@ export async function closeFiscalYear(
     }
     voucher = await postVoucher(tx, {
       type: "CLOSING",
-      adDate: range.endAd,
+      adDate: record.endAdDate,
       narration: `Year-end closing ${fy}`,
       createdById: input.userId,
       lines,
@@ -84,10 +94,11 @@ export async function closeFiscalYear(
   const close = await tx.fiscalYearClose.create({
     data: {
       fiscalYear: fy,
-      fromAd: range.startAd,
-      toAd: range.endAd,
-      fromBs: range.startBs,
-      toBs: range.endBs,
+      fiscalYearId: record.id,
+      fromAd: record.startAdDate,
+      toAd: record.endAdDate,
+      fromBs: record.startBsDate,
+      toBs: record.endBsDate,
       closedAt,
       closedBsDate: closedDual.bsDate,
       closedById: input.userId,
@@ -97,6 +108,11 @@ export async function closeFiscalYear(
       totalExpensePaisa: totalExpense,
     },
     include: { closingVoucher: true, closedBy: { select: { name: true } } },
+  });
+
+  await tx.fiscalYear.update({
+    where: { id: record.id },
+    data: { status: "CLOSED", closedAt },
   });
 
   await audit(tx, {

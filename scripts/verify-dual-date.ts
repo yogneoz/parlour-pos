@@ -26,6 +26,7 @@ import { ensureBsCalendarLoaded } from "../src/lib/bs-calendar-server";
 import { createPurchase } from "../src/lib/purchases-service";
 import { createBatch } from "../src/lib/batches";
 import { closeFiscalYear } from "../src/lib/accounting/fiscal-year";
+import { createFiscalYear } from "../src/lib/fiscal-year-service";
 import { previousBsMonthKey, saveVatReturn } from "../src/lib/vat-return-service";
 import { recordItemPriceChange } from "../src/lib/item-price-history";
 import { backfillDualDates } from "../src/lib/dual-date-backfill";
@@ -304,6 +305,12 @@ async function main() {
 
       // Fiscal year close snapshots.
       const range = fiscalYearRange("2082/83");
+      await createFiscalYear(tx, {
+        name: "2082/83",
+        startBsDate: range.startBs,
+        endBsDate: range.endBs,
+        userId: admin.id,
+      });
       const closed = await closeFiscalYear(tx, { fiscalYear: "2082/83", userId: admin.id });
       check(
         "fiscal year close stores BS start and end dates",

@@ -30,7 +30,13 @@ export type StudentFormValues = {
   notes: string;
 };
 
-export function StudentForm({ student }: { student: StudentFormValues }) {
+export function StudentForm({
+  student,
+  cancelHref = "/academy/students",
+}: {
+  student: StudentFormValues;
+  cancelHref?: string;
+}) {
   const [state, formAction] = useActionState<ActionState, FormData>(saveStudentAction, {});
   return (
     <form action={formAction} className="grid gap-4 sm:grid-cols-2">
@@ -69,7 +75,7 @@ export function StudentForm({ student }: { student: StudentFormValues }) {
         </SubmitButton>
         {student.id && (
           <Button asChild variant="outline">
-            <Link href="/academy/students">Cancel edit</Link>
+            <Link href={cancelHref} scroll={false}>Cancel edit</Link>
           </Button>
         )}
       </div>

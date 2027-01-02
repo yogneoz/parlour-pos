@@ -47,7 +47,7 @@ export function StaffPaymentForm({ staff, banks }: { staff: PayableStaff[]; bank
   const total = toPaisa(salary) + toPaisa(commission);
 
   return (
-    <form action={formAction} className="space-y-4">
+    <form action={formAction} className="space-y-3">
       <Field label="Staff member">
         <SearchableSelect
           name="staffId"
@@ -63,7 +63,7 @@ export function StaffPaymentForm({ staff, banks }: { staff: PayableStaff[]; bank
           required
         />
       </Field>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2">
         <Field
           label="Salary payment (Rs.)"
           hint={selected ? `Salary payable ${formatNPR(selected.salaryPaisa)}` : "Unpaid salary only."}
@@ -89,7 +89,7 @@ export function StaffPaymentForm({ staff, banks }: { staff: PayableStaff[]; bank
           />
         </Field>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Paid by">
           <Select name="mode" value={mode} onChange={(e) => setMode(e.target.value as "CASH" | "BANK")}>
             <option value="CASH">Cash (from till)</option>
@@ -114,13 +114,13 @@ export function StaffPaymentForm({ staff, banks }: { staff: PayableStaff[]; bank
       <Field label="Note (optional)">
         <Input name="note" maxLength={200} placeholder="e.g. Poush salary and commission" />
       </Field>
-      <p className="rounded-md bg-muted/60 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+      <p className="rounded-md bg-muted/60 px-2.5 py-1.5 text-[11px] leading-snug text-muted-foreground">
         Posts a Payment voucher: Dr 2160 salary payable and/or Dr 2150 commission payable / Cr
         Cash or Bank. Total: <span className="font-semibold text-foreground">{formatNPR(total)}</span>.
         Cash payments need an open till.
       </p>
       <FormError error={state.error} />
-      <SubmitButton pendingText="Posting payment...">
+      <SubmitButton className="w-full sm:w-auto" pendingText="Posting payment...">
         <HandCoins className="h-4 w-4" /> Pay staff
       </SubmitButton>
     </form>

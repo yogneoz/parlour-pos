@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
+import { prisma, ensureWal } from "@/lib/db";
 import { isHttpsRequest } from "@/lib/auth/secure-request";
 import { getLoginBlock } from "@/lib/auth/throttle";
 import {
@@ -15,6 +15,7 @@ import {
 
 // Step 1 of passkey sign-in: return a challenge and the user's registered credentials.
 export async function POST(request: Request) {
+  await ensureWal();
   let body: { username?: unknown } = {};
   try {
     body = (await request.json()) as { username?: unknown };

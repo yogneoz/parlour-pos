@@ -7,6 +7,7 @@ import { formatNPR } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { QuickActionDialog } from "@/components/ui/quick-action-dialog";
 import { SalesReturnForm } from "../../return-forms";
 
 export const metadata: Metadata = { title: "New Sales Return" };
@@ -30,9 +31,9 @@ export default async function NewSalesReturnPage({
       },
     });
     return (
-      <div className="mx-auto max-w-5xl space-y-6">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold tracking-tight">New sales return</h1>
+      <div className="mx-auto w-full max-w-5xl space-y-4">
+        <div className="flex flex-col gap-0.5">
+          <h1 className="text-xl font-bold tracking-tight">New sales return</h1>
           <p className="text-sm text-muted-foreground">Choose the bill that has items coming back.</p>
         </div>
         <Card>
@@ -42,7 +43,7 @@ export default async function NewSalesReturnPage({
           </CardHeader>
           <CardContent className="p-0">
             {sales.length === 0 ? (
-              <p className="px-6 py-10 text-center text-sm text-muted-foreground">
+              <p className="px-4 py-8 text-center text-sm text-muted-foreground">
                 No bills available for return.
               </p>
             ) : (
@@ -50,25 +51,27 @@ export default async function NewSalesReturnPage({
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-t bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                      <th className="px-4 py-2 font-medium">Bill no.</th>
-                      <th className="px-4 py-2 font-medium">Date</th>
-                      <th className="px-4 py-2 font-medium">Customer</th>
-                      <th className="px-4 py-2 text-right font-medium">Total</th>
-                      <th className="px-4 py-2 text-right font-medium">Action</th>
+                      <th className="px-3 py-1.5 font-medium">Bill no.</th>
+                      <th className="px-3 py-1.5 font-medium">Date</th>
+                      <th className="px-3 py-1.5 font-medium">Customer</th>
+                      <th className="px-3 py-1.5 text-right font-medium">Total</th>
+                      <th className="px-3 py-1.5 text-right font-medium">Action</th>
                     </tr>
                   </thead>
                   <tbody>
                     {sales.map((s) => (
                       <tr key={s.id} className="border-t last:border-b-0">
-                        <td className="whitespace-nowrap px-4 py-2 font-mono text-xs font-semibold">
+                        <td className="whitespace-nowrap px-3 py-1.5 font-mono text-xs font-semibold">
                           {s.invoiceNo}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-2 text-xs">{formatBsReadable(s.bsDate)} BS</td>
-                        <td className="px-4 py-2 text-xs">{s.customer?.name ?? "Walk-in"}</td>
-                        <td className="px-4 py-2 text-right font-mono text-xs">{formatNPR(s.totalPaisa)}</td>
-                        <td className="px-4 py-2 text-right">
+                        <td className="whitespace-nowrap px-3 py-1.5 text-xs">{formatBsReadable(s.bsDate)} BS</td>
+                        <td className="px-3 py-1.5 text-xs">{s.customer?.name ?? "Walk-in"}</td>
+                        <td className="px-3 py-1.5 text-right font-mono text-xs">{formatNPR(s.totalPaisa)}</td>
+                        <td className="px-3 py-1.5 text-right">
                           <Button asChild size="sm" variant="outline">
-                            <Link href={`/returns/sales/new?saleId=${s.id}`}>Return items</Link>
+                            <Link href={`/returns/sales/new?saleId=${s.id}`} scroll={false}>
+                              Return items
+                            </Link>
                           </Button>
                         </td>
                       </tr>
@@ -103,14 +106,14 @@ export default async function NewSalesReturnPage({
   });
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
+    <div className="mx-auto w-full max-w-7xl space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold tracking-tight">Sales return</h1>
+        <div className="flex flex-col gap-0.5">
+          <h1 className="text-xl font-bold tracking-tight">Sales return</h1>
           <p className="text-sm text-muted-foreground">Partial or full return against one bill.</p>
         </div>
         <Button asChild variant="outline" size="sm">
-          <Link href="/returns">All returns</Link>
+          <Link href="/returns">All sales returns</Link>
         </Button>
       </div>
       {!sale ? (
@@ -129,7 +132,12 @@ export default async function NewSalesReturnPage({
           </CardContent>
         </Card>
       ) : (
-        <>
+        <QuickActionDialog
+          title={`Return items from ${sale.invoiceNo}`}
+          description={`${sale.customer?.name ?? "Walk-in customer"} · ${formatBsReadable(sale.bsDate)} BS · bill total ${formatNPR(sale.totalPaisa)}. Choose the goods condition. Only Restock returns add stock back.`}
+          closeHref="/returns/sales/new"
+          className="max-w-4xl"
+        >
           <SalesReturnForm
             sale={{
               id: sale.id,
@@ -164,13 +172,13 @@ export default async function NewSalesReturnPage({
               };
             })}
           />
-          <p className="text-xs text-muted-foreground">
+          <p className="mt-3 text-[11px] leading-snug text-muted-foreground">
             <Badge variant="secondary">Accounting</Badge> Only Restock returns put products and
             consumables back into stock at their recorded cost. Hold aside and Write off returns
             refund the customer but do not add stock. VAT and discounts are reversed in proportion
             to the returned quantity.
           </p>
-        </>
+        </QuickActionDialog>
       )}
     </div>
   );

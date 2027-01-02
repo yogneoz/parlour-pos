@@ -1228,7 +1228,7 @@ export function PosTerminal({
                 </Field>
               </div>
 
-              <div className="flex flex-col gap-2 rounded-xl border bg-muted/20 p-3 text-sm md:col-span-2">
+              <div className="flex flex-col gap-2 rounded-lg border bg-muted/20 p-3 text-sm md:col-span-2">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-muted-foreground">Subtotal:</span>
                   <span className="font-mono font-semibold">{formatNPR(subtotalPaisa)}</span>
@@ -1283,7 +1283,7 @@ export function PosTerminal({
 
             <form
               action={formAction}
-              className="space-y-3 rounded-xl border bg-background/40 p-3"
+              className="space-y-3 rounded-lg border bg-background/40 p-3"
             >
               <input type="hidden" name="payload" value={JSON.stringify(payload)} />
 

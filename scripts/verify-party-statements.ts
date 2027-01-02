@@ -15,6 +15,7 @@ import { CODES } from "../src/lib/coa";
 import {
   adToBs,
   adToFiscalYear,
+  fiscalYearRange,
   formatAdDate,
   formatBsReadable,
   nepalToday,
@@ -23,6 +24,7 @@ import { formatNPR } from "../src/lib/money";
 import { postManualVoucher } from "../src/lib/manual-voucher-service";
 import { partyBalancePaisa } from "../src/lib/accounting/parties";
 import { reversePostedVoucher } from "../src/lib/reversal-service";
+import { createFiscalYear } from "../src/lib/fiscal-year-service";
 import { resolvePeriod } from "../src/lib/reports/period";
 import {
   buildCustomerStatement,
@@ -105,6 +107,16 @@ async function main() {
       const day = 86_400_000;
       const prevDate1 = new Date(fyPeriod.from.getTime() - 2 * day);
       const prevDate2 = new Date(fyPeriod.from.getTime() - day);
+      const prevFy = adToFiscalYear(prevDate1);
+      if (!(await tx.fiscalYear.findUnique({ where: { name: prevFy } }))) {
+        const prevRange = fiscalYearRange(prevFy);
+        await createFiscalYear(tx, {
+          name: prevFy,
+          startBsDate: prevRange.startBs,
+          endBsDate: prevRange.endBs,
+          userId: admin.id,
+        });
+      }
       const d1 = new Date(fyPeriod.from.getTime() + day);
       const d2 = new Date(fyPeriod.from.getTime() + 2 * day);
       const d3 = new Date(fyPeriod.from.getTime() + 3 * day);

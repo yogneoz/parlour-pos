@@ -5,6 +5,7 @@
 //   purchase, service links and an open till). Refuses to run on a non-empty database.
 // - resetDemoData: clear, then seed fresh demo data.
 
+import { nepalToday } from "@/lib/dates";
 import { accountIdByCode, audit, type Tx } from "@/lib/accounting/post";
 import { CODES } from "@/lib/coa";
 import { createPurchase } from "@/lib/purchases-service";
@@ -104,6 +105,7 @@ export async function clearPracticeData(
   await tx.appointment.deleteMany();
   await tx.itemBatch.deleteMany();
   await tx.fiscalYearClose.deleteMany();
+  await tx.fiscalYear.updateMany({ data: { status: "OPEN", closedAt: null } });
   await tx.serviceConsumable.deleteMany();
   await tx.paymentSettlement.deleteMany();
   await tx.vatReturn.deleteMany();
@@ -214,6 +216,23 @@ export async function seedDemoData(
     0
   ) {
     throw new Error("The database is not empty. Use reset to clear practice data and load fresh demo data.");
+  }
+
+  // Demo posts a purchase and an opening till voucher dated today. A user-created open
+  // fiscal year must cover today; demo never creates one from the calendar.
+  const today = nepalToday();
+  const fy = await tx.fiscalYear.findFirst({
+    where: { startAdDate: { lte: today }, endAdDate: { gte: today } },
+    orderBy: { startAdDate: "asc" },
+    select: { name: true, status: true },
+  });
+  if (!fy) {
+    throw new Error(
+      "No fiscal year covers today. Create the fiscal year in Settings → Fiscal years before loading demo data.",
+    );
+  }
+  if (fy.status === "CLOSED") {
+    throw new Error(`Fiscal year ${fy.name} is closed. Create or open a fiscal year for today first.`);
   }
 
   // ---- Items ----

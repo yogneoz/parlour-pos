@@ -10,6 +10,10 @@ import {
   setBsCalendarRows,
   type BsCalendarYearRow,
 } from "@/lib/bs-calendar";
+import {
+  isBsReferenceDataCurrent,
+  syncBsReferenceData,
+} from "@/lib/bs-reference-data";
 
 const store = globalThis as unknown as {
   __parlourBsCalendarLoaded?: boolean;
@@ -38,13 +42,21 @@ function rowsFromDb(rows: DbCalendarRow[]): BsCalendarYearRow[] {
   return out;
 }
 
-async function loadCalendarRows(): Promise<void> {
+async function loadCalendarRows(refreshReference = false): Promise<void> {
   try {
     const rows = await prisma.bsCalendarYear.findMany({ orderBy: { yearBs: "asc" } });
     setBsCalendarRows(rowsFromDb(rows));
   } catch {
     // Table missing (before migration) or database busy: keep only the bundled years.
     setBsCalendarRows([]);
+  }
+  try {
+    // Keep BsDayRecord/BsMonth in step with the calendar for BS filter cards.
+    if (refreshReference || !(await isBsReferenceDataCurrent(prisma))) {
+      await syncBsReferenceData(prisma);
+    }
+  } catch {
+    // Reference tables missing before migration or database busy: filters still work from the calendar.
   }
 }
 
@@ -62,6 +74,6 @@ export async function ensureBsCalendarLoaded(): Promise<void> {
 
 /** Re-read database calendar rows now (after a save, restore, or test change). */
 export async function refreshBsCalendarCache(): Promise<void> {
-  await loadCalendarRows();
+  await loadCalendarRows(true);
   store.__parlourBsCalendarLoaded = true;
 }

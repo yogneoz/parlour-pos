@@ -164,10 +164,10 @@ export default async function PosPage() {
   const vat = vatSettingsFromCompany(company);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
+    <div className="mx-auto w-full max-w-7xl space-y-4">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold tracking-tight">POS Billing</h1>
+          <h1 className="text-xl font-bold tracking-tight">POS Billing</h1>
           <p className="text-sm text-muted-foreground">
             {formatDualDate(today)} · Services and retail products, with cash, bank/QR,
             credit, wallet or split payments.
@@ -187,7 +187,7 @@ export default async function PosPage() {
       {!openTill ? (
         <Card className="border-dashed">
           <CardHeader className="items-center text-center">
-            <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-accent text-primary">
+            <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-lg bg-accent text-primary">
               <CreditCard className="h-6 w-6" />
             </div>
             <CardTitle>Open the till to start billing</CardTitle>

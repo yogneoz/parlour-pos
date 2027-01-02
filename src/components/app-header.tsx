@@ -1,11 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { LogOut, Menu, X } from "lucide-react";
 import { logoutAction } from "@/lib/auth/actions";
+import { setFiscalYearAction } from "@/lib/fiscal-year-actions";
 import { CompanyMark } from "@/components/company-mark";
+import { GlobalSearch } from "@/components/global-search";
+import { RefreshButton } from "@/components/refresh-button";
 import { SidebarNav } from "@/components/sidebar-nav";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 
 type Props = {
   companyName: string;
@@ -14,6 +21,8 @@ type Props = {
   dateLabel: string;
   userName: string;
   userRole: string;
+  selectedFiscalYear: string;
+  fiscalYearOptions: string[];
 };
 
 export function AppHeader({
@@ -23,37 +32,85 @@ export function AppHeader({
   dateLabel,
   userName,
   userRole,
+  selectedFiscalYear,
+  fiscalYearOptions,
 }: Props) {
   const [open, setOpen] = useState(false);
+  const pathname = usePathname();
+  const [fyPending, startTransition] = useTransition();
+
+  const changeFiscalYear = (next: string) => {
+    startTransition(() => {
+      void setFiscalYearAction(next, pathname || "/");
+    });
+  };
 
   return (
     <>
-      <header className="no-print sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b bg-card/90 px-4 backdrop-blur lg:px-8">
-        <div className="flex items-center gap-3">
+      <header className="no-print sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b bg-card/90 px-3 backdrop-blur lg:gap-3 lg:px-5">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <Button
             variant="ghost"
             size="icon"
-            className="lg:hidden"
+            className="h-8 w-8 shrink-0 lg:hidden"
             onClick={() => setOpen(true)}
             aria-label="Open menu"
           >
             <Menu className="h-5 w-5" />
           </Button>
-          <div>
-            <p className="text-sm font-semibold leading-tight sm:text-base">{companyName}</p>
-            <p className="text-xs text-muted-foreground">{dateLabel}</p>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold leading-tight sm:text-base">
+              {companyName}
+            </p>
+            <p className="truncate text-[11px] text-muted-foreground sm:text-xs">{dateLabel}</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="hidden text-right sm:block">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+          <GlobalSearch />
+
+          {fiscalYearOptions.length === 0 ? (
+            userRole === "ADMIN" ? (
+              <Button asChild variant="outline" size="sm" className="h-8 px-2 text-xs">
+                <Link href="/settings/fiscal-years">Create fiscal year</Link>
+              </Button>
+            ) : (
+              <span className="hidden text-xs text-muted-foreground sm:inline">
+                No fiscal year
+              </span>
+            )
+          ) : (
+            <label className="flex items-center gap-1" title="Fiscal year for filters and reports">
+              <span className="hidden text-[10px] font-semibold uppercase tracking-wide text-muted-foreground xl:inline">
+                FY
+              </span>
+              <Select
+                aria-label="Fiscal year"
+                value={selectedFiscalYear}
+                disabled={fyPending}
+                onChange={(event) => changeFiscalYear(event.currentTarget.value)}
+                className="h-8 w-[6.9rem] px-1.5 text-xs"
+              >
+                {fiscalYearOptions.map((fy) => (
+                  <option key={fy} value={fy}>
+                    FY {fy}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          )}
+
+          <RefreshButton variant="ghost" size="icon" showLabel={false} className="h-8 w-8" />
+          <ThemeToggle />
+
+          <div className="hidden text-right lg:block">
             <p className="text-sm font-medium leading-tight">{userName}</p>
             <p className="text-xs uppercase tracking-wide text-muted-foreground">{userRole}</p>
           </div>
           <form action={logoutAction}>
-            <Button type="submit" variant="outline" size="sm">
+            <Button type="submit" variant="outline" size="sm" className="h-8 px-2 sm:px-3">
               <LogOut className="h-4 w-4" />
-              <span className="hidden sm:inline">Sign out</span>
+              <span className="hidden md:inline">Sign out</span>
             </Button>
           </form>
         </div>
