@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth/current-user";
+import { getCurrentUser, userHasPermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { friendlyError } from "@/lib/errors";
 import { fiscalYearRangeMap, getSelectedFiscalYear, listFiscalYears } from "@/lib/fiscal-year";
@@ -15,6 +15,9 @@ export async function GET(
 ) {
   const user = await getCurrentUser();
   if (!user) return new NextResponse("Sign in required.", { status: 401 });
+  if (!(await userHasPermission(user, "reports.view"))) {
+    return new NextResponse("You do not have permission to export reports.", { status: 403 });
+  }
 
   const { slug } = await ctx.params;
   const def = getReportDef(slug);

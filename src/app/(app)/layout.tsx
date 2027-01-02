@@ -9,9 +9,11 @@ import { ensureDailyBackup } from "@/lib/backup-service";
 import { getBsCalendarSnapshot, isoFromStoredAd } from "@/lib/bs-calendar";
 import { BsCalendarClientSync } from "@/components/bs-calendar-client-sync";
 import { fiscalYearSwitcherOptions, getSelectedFiscalYear } from "@/lib/fiscal-year";
+import { getRolePermissions } from "@/lib/permission-service";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
+  const permissions = await getRolePermissions(user.role);
   // Runs at most once per Nepal day; failures are saved and shown as warnings.
   await ensureDailyBackup(user.id);
   const company = await prisma.companyProfile.findUnique({ where: { id: 1 } });
@@ -44,7 +46,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <p className="text-xs text-muted-foreground">Offline · NFRS/NAS</p>
             </div>
           </div>
-          <SidebarNav variant="rail" />
+          <SidebarNav variant="rail" userRole={user.role} permissions={permissions} />
           <p className="border-t px-4 py-2.5 text-[10px] leading-snug text-muted-foreground">
             Local-first. Your data stays on this computer.
           </p>
@@ -58,6 +60,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             dateLabel={formatDualDate(nepalToday())}
             userName={user.name}
             userRole={user.role}
+            permissions={permissions}
             selectedFiscalYear={selectedFiscalYear}
             fiscalYearOptions={fiscalYearOptions}
           />

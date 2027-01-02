@@ -13,6 +13,7 @@ import { SidebarNav } from "@/components/sidebar-nav";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { hasPermission, roleLabel } from "@/lib/permissions";
 
 type Props = {
   companyName: string;
@@ -21,6 +22,7 @@ type Props = {
   dateLabel: string;
   userName: string;
   userRole: string;
+  permissions: readonly string[];
   selectedFiscalYear: string;
   fiscalYearOptions: string[];
 };
@@ -32,11 +34,13 @@ export function AppHeader({
   dateLabel,
   userName,
   userRole,
+  permissions,
   selectedFiscalYear,
   fiscalYearOptions,
 }: Props) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
+  const canManageFiscalYears = hasPermission(permissions, "admin.fiscal_years");
   const [fyPending, startTransition] = useTransition();
 
   const changeFiscalYear = (next: string) => {
@@ -70,7 +74,7 @@ export function AppHeader({
           <GlobalSearch />
 
           {fiscalYearOptions.length === 0 ? (
-            userRole === "ADMIN" ? (
+            canManageFiscalYears ? (
               <Button asChild variant="outline" size="sm" className="h-8 px-2 text-xs">
                 <Link href="/settings/fiscal-years">Create fiscal year</Link>
               </Button>
@@ -105,7 +109,9 @@ export function AppHeader({
 
           <div className="hidden text-right lg:block">
             <p className="text-sm font-medium leading-tight">{userName}</p>
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">{userRole}</p>
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">
+              {roleLabel(userRole)}
+            </p>
           </div>
           <form action={logoutAction}>
             <Button type="submit" variant="outline" size="sm" className="h-8 px-2 sm:px-3">
@@ -138,7 +144,12 @@ export function AppHeader({
                 <X className="h-5 w-5" />
               </Button>
             </div>
-            <SidebarNav variant="drawer" onNavigate={() => setOpen(false)} />
+            <SidebarNav
+              variant="drawer"
+              userRole={userRole}
+              permissions={permissions}
+              onNavigate={() => setOpen(false)}
+            />
           </aside>
         </div>
       )}

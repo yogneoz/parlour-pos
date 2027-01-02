@@ -7,8 +7,8 @@ retail shop in Nepal. Runs on one Windows PC over the shop Wi-Fi and installs as
 - SQLite through Prisma, WAL mode, database file at `prisma/parlour.db`
 - Dual AD / BS dates. Fiscal years are created by the admin in Settings → Fiscal years with standard BS dates (Shrawan 1 to the last day of Asar); vouchers link to their fiscal year.
 - Money stored as integer paisa
-- Local sign-in with PIN, optional password and passkeys (Admin, Cashier), lockout after 5
-  wrong tries. Passkeys need localhost or an HTTPS shop name, not an IP address (see
+- Local sign-in with PIN, optional password and passkeys (Cashier, Supervisor, Manager and
+  Admin), lockout after 5 wrong tries. Passkeys need localhost or an HTTPS shop name, not an IP address (see
   [LAN_HTTPS.md](LAN_HTTPS.md)). No cloud, no CDN, no third-party auth.
 
 Backups are saved automatically each time a till is closed, once a day when the app is opened,
@@ -28,7 +28,7 @@ npm run db:seed
 
 After first sign-in on a new database, open **Settings → Fiscal years** and create the first fiscal year with standard BS dates (Shrawan 1 to the last day of Asar; for example 2084/85, 2084-04-01 to 2085-03-31 BS) before billing, posting vouchers, loading demo data or running `npm run check`. The date form fills the name and end date from the start date. Create the next fiscal year there when a new fiscal year starts. The app does not create fiscal years from the BS calendar.
 
-On an existing database, run `npm run db:migrate` and then `npm run db:backfill-dates` after a schema update that adds BS date snapshots. For the stock ledger upgrade also run `npm run db:backfill-stock` once to post the cutover opening stock entry. Both backfills are safe to run again.
+On an existing database, run `npm run db:migrate` and then `npm run db:backfill-dates` after a schema update that adds BS date snapshots. For the stock ledger upgrade also run `npm run db:backfill-stock` once to post the cutover opening stock entry. Both backfills are safe to run again. Run `npm run db:migrate` to create the `RolePermission` table before saving changes in Settings → Roles & Permissions; without that table the app uses the built-in default role permissions.
 
 ## Run on the shop LAN
 
@@ -52,7 +52,9 @@ IP address. See [LAN_HTTPS.md](LAN_HTTPS.md).
 | `cashier` | `1111` | Cashier |
 
 Change these PINs in **My Account** after first sign-in. You can also set a password and add
-passkeys there. Admin can add or disable users and reset PINs in Settings.
+passkeys there. Admin can add, disable or change the role of users and reset PINs in Settings.
+Settings → Roles & Permissions lets Admin choose what Cashier, Supervisor and Manager can open
+and do; Admin always has all 40 operations.
 
 ## Practice / demo data
 
@@ -77,9 +79,14 @@ tills, vouchers and audit history.
   trading, P&L, balance sheet, cash flow, aging, MIS; CSV/PDF export; backup and restore)
 - Voucher reversal: done (admin-only screen to reverse posted vouchers; stock, average cost and
   till entries are corrected; original and reversal vouchers both stay in reports and net to zero)
-- Admin security & shop settings: done (shop profile edit, add/disable/enable users, change own
-  PIN, reset user PIN, block after 5 wrong sign-in attempts in 15 minutes for 15 minutes, audit
+- Admin security & shop settings: done (shop profile edit, add/disable/enable users, change user
+  role, reset user PIN, block after 5 wrong sign-in attempts in 15 minutes for 15 minutes, audit
   log viewer with search)
+- Roles & permissions: done (Cashier, Supervisor, Manager and Admin; editable 40-operation
+  matrix at Settings → Roles & Permissions with role cards, module filter, search, collapsible
+  modules, per-role Enable all/Disable all and a users table with inline role change; changes
+  guard pages, actions, API routes, sidebar menus, dashboard cards and global search; Admin
+  always has all operations)
 - Automatic backups: done (a backup is saved on every till close, the newest 10 automatic
   backups are kept, the dashboard shows the last backup age and reminds you to copy backups
   to a USB drive or another computer)
@@ -148,7 +155,9 @@ tills, vouchers and audit history.
 - Sidebar menu: groups are Overview, Sales & Customers, Purchases & Stock, Finance & Accounts,
   Payroll & Staff, Academy, Reports & Tax, Master Data & Setup and Administration, with
   collapsible groups, menu search, Expand all/Collapse all, saved open groups and active
-  highlighting. Fiscal Years has a direct link under Administration.
+  highlighting. Fiscal Years and Roles & Permissions have direct links under Administration.
+  Each link is filtered by the signed-in role's permission keys, and empty groups are hidden.
+  Collapse, search and active highlighting work on the visible links.
 - Service consumable tracking: done (salon consumables use base units ml, g or pcs; services
   link their usual consumables with hint amounts; on each POS service line staff search and
   select any number of consumables used and enter the actual quantity, nothing is added

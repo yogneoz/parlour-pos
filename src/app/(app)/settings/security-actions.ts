@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { refreshOwnSessionCookie } from "@/lib/auth/session-server";
 import { prisma } from "@/lib/db";
 import { friendlyError } from "@/lib/errors";
@@ -12,13 +12,14 @@ import {
   createUser,
   resetUserPin,
   setUserActive,
+  setUserRole,
 } from "@/lib/security-service";
 
 export async function changeOwnPinAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("admin.settings");
   try {
     await prisma.$transaction((tx) =>
       changeOwnPin(tx, {
@@ -40,7 +41,7 @@ export async function createUserAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("admin.settings");
   let username = "";
   try {
     const created = await prisma.$transaction((tx) =>
@@ -65,7 +66,7 @@ export async function setUserActiveAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("admin.settings");
   let username = "";
   let active = false;
   try {
@@ -81,11 +82,35 @@ export async function setUserActiveAction(
   redirect(`/settings?saved=${active ? "enabled" : "disabled"}&u=${encodeURIComponent(username)}`);
 }
 
+export async function setUserRoleAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const user = await requirePermission("admin.settings");
+  let username = "";
+  let returnTo = "/settings";
+  try {
+    const userId = requiredField(formData, "userId", "User");
+    if (textField(formData, "returnTo") === "/settings/roles") returnTo = "/settings/roles";
+    username = await prisma.$transaction((tx) =>
+      setUserRole(tx, {
+        userId,
+        role: textField(formData, "role"),
+        actorId: user.id,
+      }),
+    );
+  } catch (err) {
+    return { error: friendlyError(err, "Could not change the role.") };
+  }
+  revalidatePath("/", "layout");
+  redirect(`${returnTo}?saved=role&u=${encodeURIComponent(username)}`);
+}
+
 export async function resetUserPinAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("admin.settings");
   let username = "";
   try {
     const userId = requiredField(formData, "userId", "User");

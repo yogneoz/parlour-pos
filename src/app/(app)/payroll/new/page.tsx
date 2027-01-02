@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, UserRound } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import {
   staffAdvanceBalancePaisa,
   staffCommissionPayablePaisa,
@@ -23,7 +23,7 @@ export default async function NewPayrollPage({
 }: {
   searchParams: Promise<{ year?: string; month?: string }>;
 }) {
-  await requireAdmin();
+  await requirePermission("payroll.runs");
   const params = await searchParams;
   const current = bsMonthKey(nepalToday());
   const requestedYear = Number(params.year);

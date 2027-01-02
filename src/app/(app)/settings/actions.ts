@@ -3,7 +3,7 @@
 import { existsSync, unlinkSync } from "node:fs";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { friendlyError } from "@/lib/errors";
 import { refreshBsCalendarCache } from "@/lib/bs-calendar-server";
 import type { ActionState } from "@/lib/forms";
@@ -25,7 +25,7 @@ export async function createBackupAction(
 ): Promise<ActionState> {
   void _prev;
   void _formData;
-  const user = await requireAdmin();
+  const user = await requirePermission("admin.settings");
   let name = "";
   try {
     const backup = await createBackup(user.id);
@@ -42,7 +42,7 @@ export async function updateBackupConfigAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("admin.settings");
   try {
     const dailyEnabled = formData.get("dailyEnabled") === "on";
     const secondaryDir = String(formData.get("secondaryDir") ?? "");
@@ -61,7 +61,7 @@ export async function runDailyBackupAction(
 ): Promise<ActionState> {
   void _prev;
   void _formData;
-  const user = await requireAdmin();
+  const user = await requirePermission("admin.settings");
   let name = "";
   try {
     const result = await createDailyBackup(user.id);
@@ -78,7 +78,7 @@ export async function restoreBackupAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  await requireAdmin();
+  await requirePermission("admin.settings");
   let restored = "";
   try {
     const name = String(formData.get("name") ?? "").trim();
@@ -99,7 +99,7 @@ export async function uploadRestoreAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  await requireAdmin();
+  await requirePermission("admin.settings");
   let restored = "";
   let savedPath: string | null = null;
   try {

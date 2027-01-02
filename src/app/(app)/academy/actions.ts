@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin, requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { parseAdDate } from "@/lib/dates";
 import { prisma } from "@/lib/db";
 import { friendlyError } from "@/lib/errors";
@@ -58,7 +58,7 @@ export async function saveCourseAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("academy.courses");
   try {
     const id = textField(formData, "id");
     const code = requiredField(formData, "code", "Course code", 30);
@@ -83,7 +83,7 @@ export async function saveBatchAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("academy.courses");
   try {
     const id = textField(formData, "id");
     const courseId = requiredField(formData, "courseId", "Course");
@@ -134,7 +134,7 @@ export async function saveStudentAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("academy.students");
   try {
     const id = textField(formData, "id");
     const name = requiredField(formData, "name", "Student name", 100);
@@ -182,7 +182,7 @@ export async function enrollStudentAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("academy.students");
   let studentId = "";
   let invoiceNo = "";
   try {
@@ -217,7 +217,7 @@ export async function updateEnrollmentStatusAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("academy.students");
   let studentId = "";
   try {
     studentId = requiredField(formData, "studentId", "Student");
@@ -237,7 +237,7 @@ export async function collectFeeAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireUser();
+  const user = await requirePermission("academy.fees");
   let receiptNo = "";
   let studentId = "";
   try {
@@ -271,7 +271,7 @@ export async function applyAdvanceAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("academy.fee_adjustments");
   let studentId = "";
   try {
     studentId = requiredField(formData, "studentId", "Student");
@@ -292,7 +292,7 @@ export async function waiveFeeAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("academy.fee_adjustments");
   let studentId = "";
   try {
     const enrollmentId = requiredField(formData, "enrollmentId", "Enrollment");
@@ -313,7 +313,7 @@ export async function refundFeeAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("academy.fee_adjustments");
   let studentId = "";
   try {
     const enrollmentId = requiredField(formData, "enrollmentId", "Enrollment");

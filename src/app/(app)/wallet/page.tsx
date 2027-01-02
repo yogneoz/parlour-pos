@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { CheckCircle2, Plus, Wallet } from "lucide-react";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatAdReadable, formatBsReadable } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
@@ -57,7 +57,7 @@ export default async function WalletPage({
     dateAll?: FilterParam;
   }>;
 }) {
-  await requireUser();
+  await requirePermission("sales.wallet");
   const params = await searchParams;
   const { saved, page: pageParam, action } = params;
   const page = parsePage(pageParam);

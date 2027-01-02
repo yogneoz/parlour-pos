@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatAdDate, formatBsReadable } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
@@ -48,7 +48,7 @@ export default async function LabelsPage({
 }: {
   searchParams: Promise<{ type?: string; itemId?: string; batchId?: string }>;
 }) {
-  await requireUser();
+  await requirePermission("stock.labels");
   const sp = await searchParams;
   const type = sp.type === "item" || sp.type === "batch" ? sp.type : "shelf";
   const itemId = (sp.itemId ?? "").trim();

@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { audit } from "@/lib/accounting/post";
 import { friendlyError } from "@/lib/errors";
 import {
@@ -19,7 +19,7 @@ export async function saveCategoryAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireUser();
+  const user = await requirePermission("masters.categories");
   try {
     const id = textField(formData, "id");
     const name = requiredField(formData, "name", "Category name", 60);

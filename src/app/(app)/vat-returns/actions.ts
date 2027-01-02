@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { parseAdDate } from "@/lib/dates";
 import { friendlyError } from "@/lib/errors";
 import { saveVatReturn, isBsMonthKey } from "@/lib/vat-return-service";
@@ -13,7 +13,7 @@ export async function saveVatReturnAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("reports.vat");
   let periodKey = "";
   let markFiled = false;
   try {

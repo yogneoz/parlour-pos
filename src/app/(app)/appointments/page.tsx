@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { CheckCircle2, ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import {
   adToBs,
@@ -68,7 +68,7 @@ export default async function AppointmentsPage({
     dateAll?: FilterParam;
   }>;
 }) {
-  await requireUser();
+  await requirePermission("sales.appointments");
   const params = await searchParams;
   const { date: dateRaw, saved, action } = params;
   const legacyDay = dateRaw ? resolveDate(dateRaw) : null;

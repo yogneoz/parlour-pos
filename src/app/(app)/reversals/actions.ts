@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { nepalToday, parseAdDate } from "@/lib/dates";
 import { friendlyError } from "@/lib/errors";
@@ -13,7 +13,7 @@ export async function reverseVoucherAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("finance.reversals");
   let reversalId = "";
   try {
     const voucherId = requiredField(formData, "voucherId", "Voucher");

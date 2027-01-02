@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { CheckCircle2, Plus, UserRound } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatAdDate, nepalToday } from "@/lib/dates";
 import { formatNPR, paisaToInput } from "@/lib/money";
@@ -42,7 +42,7 @@ export default async function StaffPage({
     active?: FilterParam;
   }>;
 }) {
-  await requireAdmin();
+  await requirePermission("staff.manage");
   const params = await searchParams;
   const { saved, edit } = params;
   const q = filterText(params.q);

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { createBackup } from "@/lib/backup-service";
 import { prisma } from "@/lib/db";
 import { clearPracticeData, resetDemoData } from "@/lib/demo-data";
@@ -15,7 +15,7 @@ export async function resetDemoDataAction(
 ): Promise<ActionState> {
   void _prev;
   void _formData;
-  const user = await requireAdmin();
+  const user = await requirePermission("admin.settings");
   let backupName = "";
   try {
     const backup = await createBackup(user.id);
@@ -37,7 +37,7 @@ export async function clearDemoDataAction(
 ): Promise<ActionState> {
   void _prev;
   void _formData;
-  const user = await requireAdmin();
+  const user = await requirePermission("admin.settings");
   let backupName = "";
   try {
     const backup = await createBackup(user.id);

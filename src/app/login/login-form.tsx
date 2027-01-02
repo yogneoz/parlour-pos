@@ -14,6 +14,8 @@ import {
 } from "@/lib/passkey-client";
 import { cn } from "@/lib/utils";
 
+import { roleLabel } from "@/lib/permissions";
+
 export type LoginUser = { username: string; name: string; role: string };
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "clear", "0", "back"];
@@ -95,6 +97,7 @@ export function LoginForm({ next, users }: { next: string; users: LoginUser[] })
                   <button
                     key={u.username}
                     type="button"
+                    title={roleLabel(u.role)}
                     onClick={() => chooseUser(u.username)}
                     className={cn(
                       "flex min-w-0 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors cursor-pointer",

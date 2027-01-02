@@ -28,7 +28,7 @@ function maintenanceResponse(pathname: string): NextResponse {
   );
 }
 
-// Optimistic route guard only. Server pages and actions still call requireUser()/requireAdmin().
+// Optimistic route guard only. Server pages and actions still call requireUser()/requirePermission().
 // Next.js 16: proxy.ts replaces the old middleware.ts.
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CheckCircle2, CornerDownRight, Lock, Pencil, Plus } from "lucide-react";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import {
   ACCOUNT_CLASS_LABELS,
@@ -21,8 +21,8 @@ export default async function AccountsPage({
 }: {
   searchParams: Promise<{ edit?: string; parent?: string; saved?: string }>;
 }) {
-  const user = await requireUser();
-  const isAdmin = user.role === "ADMIN";
+  await requirePermission("finance.accounts");
+  const isAdmin = true;
   const { edit, saved, parent: parentParam } = await searchParams;
 
   const accounts = await prisma.account.findMany({

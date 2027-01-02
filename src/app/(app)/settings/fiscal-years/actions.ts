@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { friendlyError } from "@/lib/errors";
 import { textField, type ActionState } from "@/lib/forms";
@@ -22,7 +22,7 @@ export async function createFiscalYearAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("admin.fiscal_years");
   let name = "";
   try {
     name = textField(formData, "name");
@@ -42,7 +42,7 @@ export async function updateFiscalYearAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("admin.fiscal_years");
   let name = "";
   try {
     const id = textField(formData, "id");
@@ -64,7 +64,7 @@ export async function deleteFiscalYearAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("admin.fiscal_years");
   let deletedName = "";
   try {
     const id = textField(formData, "id");

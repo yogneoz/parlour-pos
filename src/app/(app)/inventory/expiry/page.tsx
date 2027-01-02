@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AlertTriangle, CalendarClock, PackageCheck, Plus } from "lucide-react";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { adToBs, formatAdReadable, formatBsReadable, nepalToday } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
@@ -41,7 +41,7 @@ export default async function ExpiryPage({
     status?: FilterParam;
   }>;
 }) {
-  await requireUser();
+  await requirePermission("stock.expiry");
   const params = await searchParams;
   const { action } = params;
   const q = filterText(params.q);

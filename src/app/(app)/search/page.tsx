@@ -13,6 +13,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
+import { getRolePermissions } from "@/lib/permission-service";
+import { hasPermission } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { formatBsReadable } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
@@ -94,6 +96,8 @@ export default async function SearchPage({
   searchParams: Promise<{ q?: FilterParam }>;
 }) {
   const user = await requireUser();
+  const permissions = await getRolePermissions(user.role);
+  const can = (permission: string) => hasPermission(permissions, permission);
   const params = await searchParams;
   const q = filterText(params.q);
   const needle = q;
@@ -131,13 +135,15 @@ export default async function SearchPage({
         </Card>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {[
-            { href: "/sales", label: "Sales & Receipts", icon: Receipt },
-            { href: "/purchases", label: "Purchase Entry", icon: ShoppingBag },
-            { href: "/masters/customers", label: "Customers", icon: Users },
-            { href: "/masters/vendors", label: "Vendors", icon: Truck },
-            { href: "/masters/items", label: "Items & Services", icon: Package },
-            { href: "/academy/students", label: "Students", icon: BookOpen },
-          ].map((item) => {
+            { href: "/sales", label: "Sales & Receipts", icon: Receipt, permission: "sales.list" },
+            { href: "/purchases", label: "Purchase Entry", icon: ShoppingBag, permission: "purchases.entry" },
+            { href: "/masters/customers", label: "Customers", icon: Users, permission: "masters.customers" },
+            { href: "/masters/vendors", label: "Vendors", icon: Truck, permission: "masters.vendors" },
+            { href: "/masters/items", label: "Items & Services", icon: Package, permission: "masters.items" },
+            { href: "/academy/students", label: "Students", icon: BookOpen, permission: "academy.students" },
+          ]
+            .filter((item) => can(item.permission))
+            .map((item) => {
             const Icon = item.icon;
             return (
               <Button key={item.href} asChild variant="outline" className="justify-start">
@@ -154,7 +160,8 @@ export default async function SearchPage({
 
   const [sales, purchases, customers, vendors, items, students, staff, vouchers, appointments] =
     await Promise.all([
-      prisma.sale.findMany({
+      can("sales.list")
+        ? prisma.sale.findMany({
         where: {
           OR: [
             { invoiceNo: { contains: needle } },
@@ -172,8 +179,10 @@ export default async function SearchPage({
           customer: { select: { name: true } },
           voucher: { select: { status: true } },
         },
-      }),
-      prisma.purchase.findMany({
+      })
+        : Promise.resolve([]),
+      can("purchases.entry")
+        ? prisma.purchase.findMany({
         where: {
           OR: [
             { purchaseNo: { contains: needle } },
@@ -192,8 +201,10 @@ export default async function SearchPage({
           totalPaisa: true,
           vendor: { select: { name: true } },
         },
-      }),
-      prisma.customer.findMany({
+      })
+        : Promise.resolve([]),
+      can("masters.customers")
+        ? prisma.customer.findMany({
         where: {
           OR: [
             { name: { contains: needle } },
@@ -204,8 +215,10 @@ export default async function SearchPage({
         orderBy: { name: "asc" },
         take: 6,
         select: { id: true, name: true, phone: true, address: true, active: true },
-      }),
-      prisma.vendor.findMany({
+      })
+        : Promise.resolve([]),
+      can("masters.vendors")
+        ? prisma.vendor.findMany({
         where: {
           OR: [
             { name: { contains: needle } },
@@ -224,8 +237,10 @@ export default async function SearchPage({
           address: true,
           active: true,
         },
-      }),
-      prisma.item.findMany({
+      })
+        : Promise.resolve([]),
+      can("masters.items")
+        ? prisma.item.findMany({
         where: {
           OR: [
             { name: { contains: needle } },
@@ -236,8 +251,10 @@ export default async function SearchPage({
         orderBy: { name: "asc" },
         take: 6,
         select: { id: true, name: true, sku: true, kind: true, unit: true, active: true },
-      }),
-      prisma.student.findMany({
+      })
+        : Promise.resolve([]),
+      can("academy.students")
+        ? prisma.student.findMany({
         where: {
           OR: [
             { name: { contains: needle } },
@@ -250,8 +267,10 @@ export default async function SearchPage({
         orderBy: { name: "asc" },
         take: 6,
         select: { id: true, name: true, studentNo: true, phone: true, status: true },
-      }),
-      prisma.staff.findMany({
+      })
+        : Promise.resolve([]),
+      can("staff.manage")
+        ? prisma.staff.findMany({
         where: {
           OR: [
             { name: { contains: needle } },
@@ -262,8 +281,9 @@ export default async function SearchPage({
         orderBy: { name: "asc" },
         take: 6,
         select: { id: true, name: true, staffCode: true, phone: true, active: true },
-      }),
-      user.role === "ADMIN"
+      })
+        : Promise.resolve([]),
+      can("finance.journals") && can("finance.reversals")
         ? prisma.voucher.findMany({
             where: {
               OR: [{ voucherNo: { contains: needle } }, { narration: { contains: needle } }],
@@ -281,7 +301,8 @@ export default async function SearchPage({
             },
           })
         : Promise.resolve([]),
-      prisma.appointment.findMany({
+      can("sales.appointments")
+        ? prisma.appointment.findMany({
         where: {
           OR: [
             { customerName: { contains: needle } },
@@ -300,7 +321,8 @@ export default async function SearchPage({
           status: true,
           staff: { select: { name: true } },
         },
-      }),
+      })
+        : Promise.resolve([]),
     ]);
 
   const groups: Array<{ title: string; icon: LucideIcon; items: SearchResult[] }> = [

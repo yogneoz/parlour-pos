@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatDualDate } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
@@ -14,7 +14,7 @@ import { PrintButton } from "@/components/reports/print-button";
 export const metadata: Metadata = { title: "Payslip" };
 
 export default async function PayslipPage({ params }: { params: Promise<{ lineId: string }> }) {
-  await requireAdmin();
+  await requirePermission("payroll.runs");
   const { lineId } = await params;
   const [data, company] = await Promise.all([
     prisma.$transaction((tx) => payrollLineStatement(tx, lineId)),

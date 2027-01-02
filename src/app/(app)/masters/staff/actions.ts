@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { parseAdDate } from "@/lib/dates";
 import { prisma } from "@/lib/db";
 import { friendlyError } from "@/lib/errors";
@@ -24,7 +24,7 @@ export async function saveStaffAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("staff.manage");
   try {
     const id = textField(formData, "id");
     const name = requiredField(formData, "name", "Staff name", 80);

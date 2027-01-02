@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { CheckCircle2, Plus, Truck } from "lucide-react";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { CODES } from "@/lib/coa";
 import { formatBsReadable } from "@/lib/dates";
@@ -50,7 +50,7 @@ export default async function VendorPaymentsPage({
     dateAll?: FilterParam;
   }>;
 }) {
-  await requireUser();
+  await requirePermission("purchases.vendor_payments");
   const params = await searchParams;
   const { vendor, paid, page: pageParam, action } = params;
   const page = parsePage(pageParam);

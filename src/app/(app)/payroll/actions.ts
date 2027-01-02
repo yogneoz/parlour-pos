@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { parseAdDate } from "@/lib/dates";
 import { prisma } from "@/lib/db";
 import { friendlyError } from "@/lib/errors";
@@ -41,7 +41,7 @@ export async function createPayrollRunAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("payroll.runs");
   let runId = "";
   try {
     const periodYear = Number(requiredField(formData, "periodYear", "BS year"));
@@ -75,7 +75,7 @@ export async function payStaffAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("payroll.payments");
   let paymentNo = "";
   try {
     const staffId = requiredField(formData, "staffId", "Staff member");
@@ -108,7 +108,7 @@ export async function giveAdvanceAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("payroll.advances");
   let advanceNo = "";
   try {
     const staffId = requiredField(formData, "staffId", "Staff member");
@@ -132,7 +132,7 @@ export async function repayAdvanceAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("payroll.advances");
   let receiptNo = "";
   try {
     const staffId = requiredField(formData, "staffId", "Staff member");

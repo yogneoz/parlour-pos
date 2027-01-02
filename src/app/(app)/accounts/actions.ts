@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { saveAccount, type SaveAccountInput } from "@/lib/accounts-service";
 import { friendlyError } from "@/lib/errors";
 import {
@@ -18,7 +18,7 @@ export async function saveAccountAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("finance.accounts");
   try {
     const code = requiredField(formData, "code", "Code", 10);
     if (!/^\d{3,6}$/.test(code)) throw new Error("Code must be 3 to 6 digits, e.g. 1110.");

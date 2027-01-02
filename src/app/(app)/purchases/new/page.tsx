@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatAdDate, nepalToday } from "@/lib/dates";
 import { vatSettingsFromCompany } from "@/lib/tax";
@@ -12,7 +12,7 @@ import { PurchaseForm } from "../purchase-form";
 export const metadata: Metadata = { title: "New Purchase" };
 
 export default async function NewPurchasePage() {
-  await requireUser();
+  await requirePermission("purchases.entry");
 
   const [vendors, items, banks, company] = await Promise.all([
     prisma.vendor.findMany({

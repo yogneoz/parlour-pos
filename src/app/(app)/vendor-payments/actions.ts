@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { friendlyError } from "@/lib/errors";
 import { optionalField, paisaField, requiredField, type ActionState } from "@/lib/forms";
 import { payVendor } from "@/lib/purchases-service";
@@ -12,7 +12,7 @@ export async function payVendorAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireUser();
+  const user = await requirePermission("purchases.vendor_payments");
   let paymentNo = "";
   try {
     const vendorId = requiredField(formData, "vendorId", "Vendor");

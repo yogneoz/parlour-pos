@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { ArrowLeft, ScrollText } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatNepalDateTime } from "@/lib/dates";
 import { Badge } from "@/components/ui/badge";
@@ -34,7 +34,7 @@ export default async function AuditLogPage({
     dateAll?: FilterParam;
   }>;
 }) {
-  await requireAdmin();
+  await requirePermission("admin.settings");
   const params = await searchParams;
   const query = filterText(params.q);
   const dateFilter = await parseRegisterDateFilter(params, { defaultRange: "fytd" });

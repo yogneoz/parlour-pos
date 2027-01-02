@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CalendarClock, CheckCircle2, LockKeyhole, LockOpen } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { adToBs, formatBsReadable, formatNepalDateTime, nepalToday } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
@@ -18,7 +18,7 @@ export default async function YearEndPage({
 }: {
   searchParams: Promise<{ closed?: string; action?: string; fy?: string }>;
 }) {
-  await requireAdmin();
+  await requirePermission("admin.fiscal_years");
   const { closed, action, fy } = await searchParams;
 
   const today = nepalToday();

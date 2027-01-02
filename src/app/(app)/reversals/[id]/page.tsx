@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AlertTriangle, ArrowLeft, CheckCircle2, Info, Lock, RotateCcw } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatAdDate, formatAdReadable, formatBsReadable, nepalToday } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
@@ -23,7 +23,7 @@ export default async function VoucherDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ done?: string; action?: string }>;
 }) {
-  await requireAdmin();
+  await requirePermission("finance.reversals");
   const { id } = await params;
   const { done, action } = await searchParams;
 

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { CheckCircle2, Plus, ShoppingBag } from "lucide-react";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatAdReadable, formatBsReadable, nepalToday } from "@/lib/dates";
 import { overdueDays } from "@/lib/credit";
@@ -66,7 +66,7 @@ export default async function PurchasesPage({
     dateAll?: FilterParam;
   }>;
 }) {
-  await requireUser();
+  await requirePermission("purchases.entry");
   const params = await searchParams;
   const { created, page: pageParam } = params;
   const today = nepalToday();

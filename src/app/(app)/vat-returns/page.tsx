@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CheckCircle2, FileCheck2, Lock, ReceiptText } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { adToBs, formatAdDate, formatAdReadable, formatBsReadable, nepalToday } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
@@ -50,7 +50,7 @@ export default async function VatReturnsPage({
 }: {
   searchParams: Promise<{ month?: string; saved?: string; filed?: string; action?: string }>;
 }) {
-  await requireAdmin();
+  await requirePermission("reports.vat");
   const params = await searchParams;
   const action = params.action;
   const selectedFiscalYear = await getSelectedFiscalYear();

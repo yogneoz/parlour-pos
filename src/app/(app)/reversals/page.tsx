@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { RotateCcw, Undo2 } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatAdReadable, formatBsReadable } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
@@ -46,7 +46,7 @@ export default async function ReversalsPage({
     dateAll?: FilterParam;
   }>;
 }) {
-  await requireAdmin();
+  await requirePermission("finance.reversals");
   const params = await searchParams;
   const { page: pageParam } = params;
   const query = filterText(params.q);

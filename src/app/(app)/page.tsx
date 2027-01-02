@@ -20,6 +20,8 @@ import {
   Wallet,
 } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
+import { getRolePermissions } from "@/lib/permission-service";
+import { hasPermission } from "@/lib/permissions";
 import { prisma, ensureWal } from "@/lib/db";
 import {
   adToBs,
@@ -59,6 +61,9 @@ export default async function DashboardPage({
   searchParams: Promise<{ denied?: string }>;
 }) {
   const user = await requireUser();
+  const permissions = await getRolePermissions(user.role);
+  const canManageFiscalYears = hasPermission(permissions, "admin.fiscal_years");
+  const canManageSettings = hasPermission(permissions, "admin.settings");
   const { denied } = await searchParams;
 
   await ensureWal();
@@ -328,30 +333,36 @@ export default async function DashboardPage({
   const summaryCards = [
     {
       title: "Today's Sales",
+      allowed: hasPermission(permissions, "sales.list"),
       icon: Receipt,
       value: formatNPR(todayTotal),
       sub: `${todaySales._count._all} bill${todaySales._count._all === 1 ? "" : "s"} today · ${formatBsReadable(bsToday)} BS`,
     },
     {
       title: "This Month Sales",
+      allowed: hasPermission(permissions, "sales.list"),
       icon: TrendingUp,
       value: formatNPR(monthTotal),
       sub: `${monthSales._count._all} bills in ${bsMonth} BS`,
     },
     {
       title: "Customer Dues",
+      allowed: hasPermission(permissions, "sales.dues"),
       icon: HandCoins,
       value: formatNPR(duesTotal),
       sub: `${dueCustomers} customer${dueCustomers === 1 ? "" : "s"} with dues`,
     },
     {
       title: "Vendor Payables",
+      allowed: hasPermission(permissions, "purchases.vendor_payments"),
       icon: Wallet,
       value: formatNPR(payablesTotal),
       sub: `${payableVendors} vendor${payableVendors === 1 ? "" : "s"} to pay`,
     },
     {
       title: "Cash & Bank",
+      allowed:
+        hasPermission(permissions, "finance.till") || hasPermission(permissions, "finance.banks"),
       icon: Landmark,
       value: formatNPR(expectedTillCash + bankBalance),
       sub: `Till ${openTill ? formatNPR(expectedTillCash) : "closed"} · Bank ${formatNPR(bankBalance)}`,
@@ -361,7 +372,7 @@ export default async function DashboardPage({
   return (
     <div className="mx-auto w-full max-w-[1600px] space-y-4">
       <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-bold tracking-tight">Owner Dashboard</h1>
+        <h1 className="text-xl font-bold tracking-tight">Dashboard</h1>
         <p className="text-sm text-muted-foreground">
           {formatDualDate(today)}
           {currentFiscalYear
@@ -372,7 +383,7 @@ export default async function DashboardPage({
 
       {denied && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          Only an Admin can open that page.
+          You do not have permission to open that page. Ask an Admin to allow it in Roles &amp; Permissions.
         </div>
       )}
 
@@ -388,7 +399,7 @@ export default async function DashboardPage({
               </p>
             </div>
           </div>
-          {user.role === "ADMIN" && (
+          {canManageFiscalYears && (
             <Button asChild size="sm">
               <Link href="/settings/fiscal-years">Create fiscal year</Link>
             </Button>
@@ -406,7 +417,7 @@ export default async function DashboardPage({
         </div>
       )}
 
-      {(expiredBatches.length > 0 ||
+      {hasPermission(permissions, "stock.expiry") && (expiredBatches.length > 0 ||
         nearExpiryBatches.length > 0 ||
         missingBatchItems.length > 0) && (
         <Card className="border-amber-300 bg-amber-50/40">
@@ -476,7 +487,9 @@ export default async function DashboardPage({
       )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-        {summaryCards.map((card) => {
+        {summaryCards
+          .filter((card) => card.allowed)
+          .map((card) => {
           const Icon = card.icon;
           return (
             <Card key={card.title}>
@@ -572,7 +585,7 @@ export default async function DashboardPage({
                 ? "Backups are copied to your second folder after each daily and manual backup. Check that the USB drive or network folder is connected."
                 : "Set a second folder on a USB drive or network folder in Settings so a lost or broken PC does not take every backup with it."}
             </p>
-            {user.role === "ADMIN" ? (
+            {canManageSettings ? (
               <Button asChild variant="outline" size="sm" className="mt-3">
                 <Link href="/settings">
                   <Settings className="h-4 w-4" /> Open Settings &amp; Backup
@@ -648,6 +661,7 @@ export default async function DashboardPage({
               </CardContent>
             </Card>
 
+            {hasPermission(permissions, "stock.inventory") && (
             <Card className={lowStock.length > 0 ? "border-amber-300" : undefined}>
               <CardHeader className="pb-3">
                 <div className="flex items-center justify-between gap-2">
@@ -688,8 +702,10 @@ export default async function DashboardPage({
                 )}
               </CardContent>
             </Card>
+            )}
           </div>
 
+          {hasPermission(permissions, "sales.appointments") && (
           <Card>
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between gap-2">
@@ -728,6 +744,7 @@ export default async function DashboardPage({
               </Button>
             </CardContent>
           </Card>
+          )}
         </div>
 
         <div className="space-y-4">
@@ -738,19 +755,21 @@ export default async function DashboardPage({
             </CardHeader>
             <CardContent className="grid grid-cols-2 gap-2">
               {[
-                { href: "/pos", label: "POS Billing", icon: Receipt },
-                { href: "/purchases/new", label: "New Purchase", icon: ShoppingBag },
-                { href: "/wallet", label: "Wallet", icon: Wallet },
-                { href: "/appointments", label: "Appointments", icon: CalendarClock },
-                { href: "/dues", label: "Dues", icon: HandCoins },
-                { href: "/vendor-payments", label: "Vendor Pay", icon: Wallet },
-                { href: "/inventory", label: "Inventory", icon: ClipboardList },
-                { href: "/inventory/stocktake", label: "Stocktake", icon: ClipboardList },
-                { href: "/till", label: "Till & Day", icon: CreditCard },
-                { href: "/returns", label: "Sales Return", icon: Package },
-                { href: "/reports", label: "Reports", icon: FileBarChart },
-                { href: "/settings", label: "Backup", icon: Settings },
-              ].map((a) => (
+                { href: "/pos", label: "POS Billing", icon: Receipt, permission: "sales.pos" },
+                { href: "/purchases/new", label: "New Purchase", icon: ShoppingBag, permission: "purchases.entry" },
+                { href: "/wallet", label: "Wallet", icon: Wallet, permission: "sales.wallet" },
+                { href: "/appointments", label: "Appointments", icon: CalendarClock, permission: "sales.appointments" },
+                { href: "/dues", label: "Dues", icon: HandCoins, permission: "sales.dues" },
+                { href: "/vendor-payments", label: "Vendor Pay", icon: Wallet, permission: "purchases.vendor_payments" },
+                { href: "/inventory", label: "Inventory", icon: ClipboardList, permission: "stock.inventory" },
+                { href: "/inventory/stocktake", label: "Stocktake", icon: ClipboardList, permission: "stock.stocktake" },
+                { href: "/till", label: "Till & Day", icon: CreditCard, permission: "finance.till" },
+                { href: "/returns", label: "Sales Return", icon: Package, permission: "sales.returns" },
+                { href: "/reports", label: "Reports", icon: FileBarChart, permission: "reports.view" },
+                { href: "/settings", label: "Backup", icon: Settings, permission: "admin.settings" },
+              ]
+                .filter((a) => hasPermission(permissions, a.permission))
+                .map((a) => (
                 <Button key={a.label} asChild variant="outline" size="sm" className="justify-start">
                   <Link href={a.href}>
                     <a.icon className="h-4 w-4" /> {a.label}
@@ -802,6 +821,7 @@ export default async function DashboardPage({
             </CardContent>
           </Card>
 
+          {hasPermission(permissions, "finance.accounts") && (
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-base">
@@ -828,6 +848,7 @@ export default async function DashboardPage({
               </Button>
             </CardContent>
           </Card>
+          )}
         </div>
       </div>
     </div>

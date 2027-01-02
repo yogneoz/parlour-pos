@@ -10,7 +10,14 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
-import { createUserAction, resetUserPinAction, setUserActiveAction } from "./security-actions";
+import { normalizeUserRole, roleLabel } from "@/lib/permissions";
+import { ROLE_OPTIONS } from "./role-styles";
+import {
+  createUserAction,
+  resetUserPinAction,
+  setUserActiveAction,
+  setUserRoleAction,
+} from "./security-actions";
 
 export type SettingsUser = {
   id: string;
@@ -65,6 +72,7 @@ function UserRow({ user, isSelf }: { user: SettingsUser; isSelf: boolean }) {
     setUserActiveAction,
     {},
   );
+  const [roleState, roleAction] = useActionState<ActionState, FormData>(setUserRoleAction, {});
   return (
     <tr className="border-b border-border align-top last:border-b-0">
       <td className="px-3 py-1.5">
@@ -72,7 +80,31 @@ function UserRow({ user, isSelf }: { user: SettingsUser; isSelf: boolean }) {
         <p className="text-xs text-muted-foreground">@{user.username}</p>
       </td>
       <td className="px-3 py-1.5">
-        <Badge variant="outline">{user.role === "ADMIN" ? "Admin" : "Cashier"}</Badge>
+        {isSelf ? (
+          <Badge variant="outline">{roleLabel(user.role)}</Badge>
+        ) : (
+          <form action={roleAction} className="flex flex-col gap-1">
+            <div className="flex items-center gap-1">
+              <input type="hidden" name="userId" value={user.id} />
+              <Select
+                name="role"
+                defaultValue={normalizeUserRole(user.role)}
+                aria-label={`Role for ${user.username}`}
+                className="h-8 w-[7.4rem] text-xs"
+              >
+                {ROLE_OPTIONS.map((role) => (
+                  <option key={role} value={role}>
+                    {roleLabel(role)}
+                  </option>
+                ))}
+              </Select>
+              <SubmitButton variant="outline" size="sm" pendingText="Saving...">
+                Save
+              </SubmitButton>
+            </div>
+            <FormError error={roleState.error} />
+          </form>
+        )}
       </td>
       <td className="px-3 py-1.5">
         <Badge variant={user.active ? "success" : "muted"}>
@@ -143,8 +175,11 @@ export function AddUserForm() {
         </Field>
         <Field label="Role">
           <Select name="role" defaultValue="CASHIER">
-            <option value="CASHIER">Cashier</option>
-            <option value="ADMIN">Admin</option>
+            {ROLE_OPTIONS.map((role) => (
+              <option key={role} value={role}>
+                {roleLabel(role)}
+              </option>
+            ))}
           </Select>
         </Field>
         <Field label="PIN">

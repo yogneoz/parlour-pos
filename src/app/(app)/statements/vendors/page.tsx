@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { PartyStatementView } from "@/components/statements/party-statement-view";
 
 export const metadata: Metadata = { title: "Vendor Statement" };
@@ -11,6 +11,6 @@ export default async function VendorStatementPage({
 }: {
   searchParams: Promise<SearchParams>;
 }) {
-  await requireUser();
+  await requirePermission("purchases.vendor_statements");
   return <PartyStatementView kind="VENDOR" searchParams={searchParams} />;
 }

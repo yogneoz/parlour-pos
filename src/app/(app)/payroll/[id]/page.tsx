@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, CheckCircle2, FileText } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatDualDate } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
@@ -19,7 +19,7 @@ export default async function PayrollRunPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ saved?: string }>;
 }) {
-  await requireAdmin();
+  await requirePermission("payroll.runs");
   const { id } = await params;
   const { saved } = await searchParams;
   const run = await prisma.payrollRun.findUnique({

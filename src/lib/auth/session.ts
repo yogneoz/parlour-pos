@@ -5,7 +5,9 @@ export const SESSION_COOKIE = "parlour_session";
 export const SESSION_TTL_SECONDS = 12 * 60 * 60; // 12 hours
 export const SESSION_IDLE_SECONDS = 15 * 60; // 15 minutes without activity
 
-export type UserRole = "ADMIN" | "CASHIER";
+import { normalizeUserRole, type UserRole } from "@/lib/permissions";
+
+export type { UserRole };
 
 export type SessionPayload = {
   sub: string; // user id
@@ -74,7 +76,7 @@ export async function createSessionToken(
     sub: user.id,
     username: user.username,
     name: user.name,
-    role: user.role === "ADMIN" ? "ADMIN" : "CASHIER",
+    role: normalizeUserRole(user.role),
     sv: user.sessionVersion ?? 0,
     iat,
     exp: iat + SESSION_TTL_SECONDS,

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CheckCircle2, FileUp } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatBsReadable } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
@@ -23,7 +23,7 @@ export default async function SetupPage({
     action?: string;
   }>;
 }) {
-  await requireAdmin();
+  await requirePermission("admin.settings");
   const { saved, kind, created, skipped, action } = await searchParams;
 
   const [customers, vendors, items, openingVouchers, counts] = await Promise.all([

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { CheckCircle2, Plus } from "lucide-react";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatAdReadable, formatBsReadable } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
@@ -37,7 +37,7 @@ export default async function StocktakePage({
     dateAll?: FilterParam;
   }>;
 }) {
-  await requireUser();
+  await requirePermission("stock.stocktake");
   const params = await searchParams;
   const { created, action } = params;
   const q = filterText(params.q);

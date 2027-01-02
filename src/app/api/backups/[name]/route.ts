@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { NextResponse, type NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth/current-user";
+import { getCurrentUser, userHasPermission } from "@/lib/auth/current-user";
 import { backupPathFor } from "@/lib/backup-service";
 
 export const runtime = "nodejs";
@@ -12,8 +12,8 @@ export async function GET(
 ) {
   const user = await getCurrentUser();
   if (!user) return new NextResponse("Sign in required.", { status: 401 });
-  if (user.role !== "ADMIN") {
-    return new NextResponse("Only an admin can download backups.", { status: 403 });
+  if (!(await userHasPermission(user, "admin.settings"))) {
+    return new NextResponse("You do not have permission to download backups.", { status: 403 });
   }
 
   const { name } = await ctx.params;

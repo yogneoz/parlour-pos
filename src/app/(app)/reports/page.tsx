@@ -18,7 +18,7 @@ import {
   Wallet,
   type LucideIcon,
 } from "lucide-react";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { REPORT_DEFS } from "@/lib/reports/builders";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,7 +47,7 @@ const REPORT_ICONS: Record<string, LucideIcon> = {
 };
 
 export default async function ReportsPage() {
-  await requireUser();
+  await requirePermission("reports.view");
 
   return (
     <div className="mx-auto w-full max-w-[1600px] space-y-4">

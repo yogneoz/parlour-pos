@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { friendlyError } from "@/lib/errors";
 import { textField, type ActionState } from "@/lib/forms";
@@ -12,7 +12,7 @@ export async function closeFiscalYearAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("admin.fiscal_years");
   let fiscalYear = "";
   try {
     fiscalYear = textField(formData, "fiscalYear");

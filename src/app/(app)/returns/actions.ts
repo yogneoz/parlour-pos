@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { friendlyError } from "@/lib/errors";
 import { textField, type ActionState } from "@/lib/forms";
 import { parseQtyToMilli } from "@/lib/quantity";
@@ -31,7 +31,7 @@ export async function createSalesReturnAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireUser();
+  const user = await requirePermission("sales.returns");
   let returnNo = "";
   try {
     const saleId = textField(formData, "saleId");
@@ -78,7 +78,7 @@ export async function createPurchaseReturnAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireUser();
+  const user = await requirePermission("purchases.returns");
   let returnNo = "";
   try {
     const purchaseId = textField(formData, "purchaseId");

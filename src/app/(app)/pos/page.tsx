@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CreditCard, Receipt } from "lucide-react";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatDualDate, nepalToday } from "@/lib/dates";
 import { isExpiredOn } from "@/lib/expiry";
@@ -22,7 +22,7 @@ import { PosTerminal } from "./pos-terminal";
 export const metadata: Metadata = { title: "POS Billing" };
 
 export default async function PosPage() {
-  const user = await requireUser();
+  const user = await requirePermission("sales.pos");
   const today = nepalToday();
 
   const [

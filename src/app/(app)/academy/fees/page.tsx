@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { CheckCircle2, Plus } from "lucide-react";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission, userHasPermission } from "@/lib/auth/current-user";
 import { studentAdvanceBalancePaisa } from "@/lib/accounting/control-accounts";
 import { prisma } from "@/lib/db";
 import { formatBsReadable, nepalToday } from "@/lib/dates";
@@ -63,8 +63,8 @@ export default async function AcademyFeesPage({
     dateAll?: FilterParam;
   }>;
 }) {
-  const user = await requireUser();
-  const isAdmin = user.role === "ADMIN";
+  const user = await requirePermission("academy.fees");
+  const canAdjustFees = await userHasPermission(user, "academy.fee_adjustments");
   const params = await searchParams;
   const {
     collected,
@@ -272,7 +272,7 @@ export default async function AcademyFeesPage({
               <Plus className="h-4 w-4" /> Fee advance
             </Button>
           )}
-          {isAdmin &&
+          {canAdjustFees &&
             (collectOptions.length > 0 ? (
               <Button asChild>
                 <Link href={actionHref("waive")} scroll={false}>
@@ -284,7 +284,7 @@ export default async function AcademyFeesPage({
                 <Plus className="h-4 w-4" /> Waive fee
               </Button>
             ))}
-          {isAdmin &&
+          {canAdjustFees &&
             (advanceStudents.length > 0 ? (
               <Button asChild>
                 <Link href={actionHref("apply-advance")} scroll={false}>
@@ -296,7 +296,7 @@ export default async function AcademyFeesPage({
                 <Plus className="h-4 w-4" /> Apply advance
               </Button>
             ))}
-          {isAdmin &&
+          {canAdjustFees &&
             (refundOptions.length > 0 ? (
               <Button asChild>
                 <Link href={actionHref("refund")} scroll={false}>
@@ -400,9 +400,10 @@ export default async function AcademyFeesPage({
         </CardContent>
       </Card>
 
-      {!isAdmin && (
+      {!canAdjustFees && (
         <p className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
-          An admin can post fee waivers, apply advance fees and make refunds.
+          A role with Fee Adjustments permission can post fee waivers, apply advance fees and
+          make refunds.
         </p>
       )}
 
@@ -593,7 +594,7 @@ export default async function AcademyFeesPage({
           <FeeAdvanceForm students={activeStudents} banks={banks} />
         </QuickActionDialog>
       )}
-      {isAdmin && action === "waive" && collectOptions.length > 0 && (
+      {canAdjustFees && action === "waive" && collectOptions.length > 0 && (
         <QuickActionDialog
           title="Waive fee"
           description="Reduce an unpaid fee due."
@@ -602,7 +603,7 @@ export default async function AcademyFeesPage({
           <WaiveFeeForm enrollments={collectOptions} />
         </QuickActionDialog>
       )}
-      {isAdmin && action === "apply-advance" && advanceStudents.length > 0 && (
+      {canAdjustFees && action === "apply-advance" && advanceStudents.length > 0 && (
         <QuickActionDialog
           title="Apply advance"
           description="Use a student's advance balance on a fee due."
@@ -611,7 +612,7 @@ export default async function AcademyFeesPage({
           <ApplyAdvanceForm students={advanceStudents} enrollments={collectOptions} />
         </QuickActionDialog>
       )}
-      {isAdmin && action === "refund" && refundOptions.length > 0 && (
+      {canAdjustFees && action === "refund" && refundOptions.length > 0 && (
         <QuickActionDialog
           title="Refund fee"
           description="Refund a paid fee by cash or bank."

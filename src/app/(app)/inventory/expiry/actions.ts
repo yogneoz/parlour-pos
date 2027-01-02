@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { parseAdDate } from "@/lib/dates";
 import { friendlyError } from "@/lib/errors";
 import { optionalField, requiredField, textField, type ActionState } from "@/lib/forms";
@@ -15,7 +15,7 @@ export async function writeOffBatchAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireUser();
+  const user = await requirePermission("stock.expiry");
   try {
     const batchId = requiredField(formData, "batchId", "Batch");
     const batch = await prisma.itemBatch.findUnique({
@@ -50,7 +50,7 @@ export async function addBatchAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireUser();
+  const user = await requirePermission("stock.expiry");
   try {
     const itemId = requiredField(formData, "itemId", "Item");
     const batchNo = optionalField(formData, "batchNo", 60);

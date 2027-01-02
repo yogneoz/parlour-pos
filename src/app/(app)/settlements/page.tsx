@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { CheckCircle2, Plus, Smartphone } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatAdDate, formatBsReadable, nepalToday } from "@/lib/dates";
 import { formatNPR, paisaToInput } from "@/lib/money";
@@ -43,7 +43,7 @@ export default async function SettlementsPage({
     dateAll?: FilterParam;
   }>;
 }) {
-  await requireAdmin();
+  await requirePermission("finance.settlements");
   const params = await searchParams;
   const q = filterText(params.q);
   const dateFilter = await parseRegisterDateFilter(params, { defaultRange: "fytd" });

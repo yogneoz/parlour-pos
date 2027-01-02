@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { audit } from "@/lib/accounting/post";
 import { assertBankAccountChangeAllowed } from "@/lib/bank-account-guards";
 import { CODES } from "@/lib/coa";
@@ -22,7 +22,7 @@ export async function saveBankAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("finance.banks");
   try {
     const id = textField(formData, "id");
     const name = requiredField(formData, "name", "Display name", 120);

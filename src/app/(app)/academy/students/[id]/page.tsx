@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Plus } from "lucide-react";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { studentAdvanceBalancePaisa, studentReceivablePaisa } from "@/lib/accounting/control-accounts";
 import { CODES } from "@/lib/coa";
 import { prisma } from "@/lib/db";
@@ -30,8 +30,8 @@ export default async function StudentProfilePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ enrolled?: string; updated?: string; action?: string }>;
 }) {
-  const user = await requireUser();
-  const isAdmin = user.role === "ADMIN";
+  await requirePermission("academy.students");
+  const isAdmin = true;
   const { id } = await params;
   const { enrolled, updated, action } = await searchParams;
 

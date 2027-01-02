@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import {
   staffAdvanceBalancePaisa,
   staffCommissionPayablePaisa,
@@ -20,7 +20,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 export const metadata: Metadata = { title: "Staff Statement" };
 
 export default async function StaffStatementPage({ params }: { params: Promise<{ id: string }> }) {
-  await requireAdmin();
+  await requirePermission("payroll.runs");
   const { id } = await params;
   const staff = await prisma.staff.findUnique({ where: { id } });
   if (!staff) notFound();

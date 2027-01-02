@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { parseAdDate } from "@/lib/dates";
 import { friendlyError } from "@/lib/errors";
 import { recordSettlement } from "@/lib/settlement-service";
@@ -13,7 +13,7 @@ export async function recordSettlementAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("finance.settlements");
   try {
     const provider = requiredField(formData, "provider", "Provider", 30);
     const sourceBankAccountId = requiredField(formData, "sourceBankAccountId", "QR settlement account");

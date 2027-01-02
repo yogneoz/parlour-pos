@@ -17,7 +17,8 @@ import {
   Store,
   Users,
 } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
+import { getRolePermissions } from "@/lib/permission-service";
 import { prisma, ensureWal } from "@/lib/db";
 import { formatNepalDateTime } from "@/lib/dates";
 import { companyTaxId } from "@/lib/company";
@@ -71,7 +72,8 @@ export default async function SettingsPage({
     userId?: string;
   }>;
 }) {
-  const user = await requireAdmin();
+  const user = await requirePermission("admin.settings");
+  const permissions = new Set(await getRolePermissions(user.role));
   const { backed, restored, saved, daily, u, backup, action, userId } = await searchParams;
   await ensureWal();
 
@@ -141,6 +143,8 @@ export default async function SettingsPage({
               ? `User ${savedUser} disabled. They cannot sign in until enabled again.`
               : saved === "resetpin" && savedUser
                 ? `PIN reset for ${savedUser}. Share the new PIN with them; it also removes any wrong-PIN block.`
+                : saved === "role" && savedUser
+                  ? `Role updated for ${savedUser}. They must sign in again to use the new permissions.`
                 : saved === "demo-reset"
                   ? `Practice data reset. Fresh demo data loaded.${
                       savedBackup ? ` Safety backup saved: ${savedBackup}.` : ""
@@ -182,7 +186,7 @@ export default async function SettingsPage({
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-bold tracking-tight">Settings &amp; Backup</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            Admin only. Edit the company profile and billing type, add or disable users, change
+            Admin area. Edit the company profile and billing type, add or disable users, change
             PINs, read the audit log, and back up the local SQLite database. Everything stays on this
             computer.
           </p>
@@ -247,56 +251,74 @@ export default async function SettingsPage({
               icon: Building2,
               title: "Company profile & billing type",
               text: "Identity, logo, PAN/VAT tax payer type, VAT rate and contact details.",
+              permission: "admin.settings",
             },
             {
               href: "/settings/setup",
               icon: FileUp,
               title: "Opening balances & CSV import",
               text: "Load customer dues, vendor payables, opening stock and import lists from CSV.",
+              permission: "admin.settings",
             },
             {
               href: "/settings/fiscal-years",
               icon: CalendarClock,
               title: "Fiscal years",
               text: "Create each fiscal year with its BS start and end dates. Link vouchers to it.",
+              permission: "admin.fiscal_years",
             },
             {
               href: "/settings/year-end",
               icon: LockKeyhole,
               title: "Year-end close & lock",
               text: "Close ended fiscal years to Retained Earnings and lock them against postings.",
+              permission: "admin.fiscal_years",
             },
             {
               href: "/settings/bs-calendar",
               icon: CalendarDays,
               title: "BS calendar",
               text: "View BS years, add a new BS year, import a calendar file or check for updates.",
+              permission: "admin.bs_calendar",
+            },
+            {
+              href: "/settings/roles",
+              icon: ShieldCheck,
+              title: "Roles & permissions",
+              text: "Choose what Cashier, Supervisor and Manager can open and do.",
+              permission: "admin.roles",
             },
             {
               href: "/masters/staff",
               icon: Users,
               title: "Staff & commission",
               text: "Add stylists, set commission rates and mark staff inactive.",
+              permission: "staff.manage",
             },
             {
               href: "/appointments",
               icon: CalendarClock,
               title: "Appointments",
               text: "Day view of bookings, staff assignment and status.",
+              permission: "sales.appointments",
             },
             {
               href: "/inventory/stocktake",
               icon: Database,
               title: "Stocktake & expiry",
               text: "Count stock, set counted quantities and review expiring batches.",
+              permission: "stock.stocktake",
             },
             {
               href: "/wallet",
               icon: Store,
               title: "Customer wallet",
               text: "Top up prepaid packages and see wallet balances.",
+              permission: "sales.wallet",
             },
-          ].map((t) => (
+          ]
+            .filter((t) => permissions.has(t.permission))
+            .map((t) => (
             <Link
               key={t.href}
               href={t.href}
@@ -389,7 +411,7 @@ export default async function SettingsPage({
             <Badge variant="secondary">{users.length} users</Badge>
           </div>
           <CardDescription>
-            Add users, disable sign-in for a user, or set a new PIN for them. Disabled users keep
+            Add users, change a role, disable sign-in, or set a new PIN. Disabled users keep
             their old vouchers and audit history. You cannot disable your own account. After 5
             wrong sign-in attempts in 15 minutes, sign-in is blocked for 15 minutes.
           </CardDescription>

@@ -46,7 +46,9 @@ parlour and retail shop in Nepal.
    and saves nothing until the admin clicks Apply.
 6. **Till gate.** No POS sale is allowed unless a TillSession is `OPEN` (Phase 2/3).
 7. **Server-side auth.** `src/proxy.ts` is only an optimistic guard. Every page, server
-   action and route handler calls `requireUser()` / `requireAdmin()`.
+   action and route handler calls `requireUser()` or `requirePermission(key)`. Shared pages
+   (shell, overview, account, receipt, search, fiscal-year switcher) keep `requireUser()`.
+   See `src/lib/permissions.ts` for roles, keys and default grants.
 8. **Work phase by phase.** Do not start the next phase until the current phase builds,
    migrates, seeds and passes `npm run check`. Stop and ask for confirmation.
 
@@ -543,25 +545,27 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
 
 ## 12. Admin security, shop settings & audit log
 
-- **Settings screen:** `/settings` (admin only; cashiers are redirected to `/?denied=1`) now has
-  the shop profile form (name, address, phone, PAN No., VAT No.), a "Change my PIN" card, a
-  users table (role, active/disabled, Enable/Disable, inline Reset PIN) and an "Add user"
-  form, plus the existing database backup panel. Services live in `src/lib/security-service.ts`
+- **Settings screen:** `/settings` (requires `admin.settings`; users without it are redirected to
+  `/?denied=1`) has the shop profile form (name, address, phone, PAN No., VAT No.), a "Change
+  my PIN" card, a users table (role with inline role change, active/disabled, Enable/Disable,
+  inline Reset PIN) and an "Add user" form, plus the existing database backup panel. Services live in `src/lib/security-service.ts`
   (`updateShopProfile`, `createUser`, `setUserActive`, `changeOwnPin`, `resetUserPin`); every
   function takes the caller's `tx` and writes an audit row. Server actions in
   `src/app/(app)/settings/security-actions.ts` require admin, call the service in one
   transaction, revalidate and redirect with `?saved=...`.
 - **Rules:** shop name is required (max 120); address max 200, phone max 30, PAN/VAT max 30.
   Username is lowercased and must match `^[a-z0-9][a-z0-9._-]{1,29}$`; full name max 80; role
-  ADMIN or CASHIER; PIN 4 to 8 digits with confirmation. An admin cannot disable their own
-  account or reset their own PIN (use Change my PIN, which needs the current PIN and rejects
-  the same PIN). PIN reset for another user clears any wrong-PIN block. Disabled users keep
+  one of ADMIN, MANAGER, SUPERVISOR or CASHIER; PIN 4 to 8 digits with confirmation. An admin
+  cannot disable their own account, reset their own PIN or change their own role. A role change
+  bumps `sessionVersion` and the last active Admin cannot be demoted (use Change my PIN for
+  your own PIN, which needs the current PIN and rejects the same PIN). PIN reset for another user clears any wrong-PIN block. Disabled users keep
   their vouchers and audit history and disappear from the login screen. PIN hashes use
   bcrypt; PIN values are never written to the audit log.
 - **Login screen:** `src/app/login/page.tsx` passes active users (admins first, then by
   username) to `LoginForm`, so new users appear and disabled users disappear. The static
   default-PIN hint was removed. Audit actions: `COMPANY_UPDATE`, `USER_CREATE`,
-  `USER_DISABLE`, `USER_ENABLE`, `USER_PIN_CHANGE`, `USER_PIN_RESET`. `src/proxy.ts` no
+  `USER_DISABLE`, `USER_ENABLE`, `USER_ROLE_UPDATE`, `USER_PIN_CHANGE`, `USER_PIN_RESET`,
+  `ROLE_PERMISSIONS_UPDATE`. `src/proxy.ts` no
   longer redirects `/login` to `/` when a cookie token is present: the login page itself
   redirects an active signed-in user, so a disabled user with an old valid token is sent by
   `requireUser()` to `/login` without a redirect loop.
@@ -989,6 +993,37 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   Administration. Kept collapse, expand/collapse all, menu search and active highlighting.
   Saved open-group state uses a new storage key (`parlour-pos:sidebar-groups-v2`) so old group
   ids reset once. Bumped `public/sw.js` cache to v45; docs updated.
+
+- [x] **Role-aware sidebar links** (done)
+- `SidebarNav` now takes the signed-in role's permission keys and hides links the role cannot
+  open. Empty groups drop out. Collapse, expand/collapse all, menu search and active
+  highlighting use only visible links, and collapse choices are stored per role. Bumped
+  `public/sw.js` cache to v46; docs updated.
+
+- [x] **Role & permission matrix — Cashier, Supervisor, Manager, Admin** (done)
+- `src/lib/permissions.ts` defines the four roles and 8 groups with 40 permission keys, plus
+  default grants: Admin 40 (locked), Manager 36 (all non-admin keys), Supervisor 27, Cashier
+  15. Unknown role values normalize to Cashier. Defaults live in code.
+- `prisma/migrations/20270102120000_role_permissions` adds `RolePermission(role, permission,
+  allowed, updatedAt)` with a composite primary key for saved overrides. `src/lib/
+  permission-service.ts` merges rows over defaults, always gives Admin all keys, ignores
+  invalid keys, audits `ROLE_PERMISSIONS_UPDATE`, and falls back to defaults if the table is
+  missing (`P2021`) so existing databases keep working before `npm run db:migrate`.
+- `/settings/roles` (requires `admin.roles`) has the Roles & Permissions screen matching the
+  reference layout: role cards with allowed count, percentage and user count, search, module
+  filter, collapsible module tables, per-role checkboxes, Enable all / Disable all and Reset to
+  defaults. Added the sidebar link and Settings tool card under Administration. The screen
+  also lists all users with role and status; users with `admin.settings` can change a role
+  inline, and the change returns to the roles screen and signs that user out.
+- Guards: pages, actions and API routes use `requirePermission(key)` (backup download needs
+  `admin.settings`; report export needs `reports.view`). Shared pages keep `requireUser()`.
+  Settings user management has four role options and inline role change via `setUserRole`
+  (`USER_ROLE_UPDATE`, session version bump, blocks self-change and demoting the last active
+  Admin). Dashboard summary cards, worklist cards and quick actions are filtered by
+  permission; global search only queries and shows permitted record groups and shortcuts.
+  `setRolePermissions` also catches a missing table after a restore with a warm cache.
+  Added `scripts/verify-permissions.ts` to `scripts/run-checks.ts`; bumped
+  `public/sw.js` cache to v47; docs updated.
 
 ## 15. Change Log
 

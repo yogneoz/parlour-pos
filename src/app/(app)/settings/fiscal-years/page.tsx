@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, CalendarRange, CheckCircle2, Info, LockKeyhole, Pencil } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import {
   adToBs,
@@ -29,7 +29,7 @@ export default async function FiscalYearsPage({
     locked?: string;
   }>;
 }) {
-  await requireAdmin();
+  await requirePermission("admin.fiscal_years");
   const { created, updated, deleted, locked } = await searchParams;
 
   const [rows, voucherCounts] = await Promise.all([

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { HandCoins, Plus, UserRound, Wallet } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { CODES } from "@/lib/coa";
 import { prisma } from "@/lib/db";
 import { formatBsReadable } from "@/lib/dates";
@@ -42,7 +42,7 @@ export default async function PayrollPage({
     dateAll?: FilterParam;
   }>;
 }) {
-  await requireAdmin();
+  await requirePermission("payroll.runs");
   const params = await searchParams;
   const q = filterText(params.q);
   const status = filterOption(params.status, RUN_STATUSES);

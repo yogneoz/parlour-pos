@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { friendlyError } from "@/lib/errors";
 import { optionalField, shortField, textField, type ActionState } from "@/lib/forms";
@@ -12,7 +12,7 @@ export async function updateCompanySetupAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("admin.settings");
   try {
     const name = textField(formData, "name");
     if (!name) throw new Error("Company name is required.");

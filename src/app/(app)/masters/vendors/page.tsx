@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { CheckCircle2, Pencil, Plus, Truck } from "lucide-react";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,7 +35,7 @@ export default async function VendorsPage({
     active?: FilterParam;
   }>;
 }) {
-  await requireUser();
+  await requirePermission("masters.vendors");
   const params = await searchParams;
   const { edit, saved } = params;
   const q = filterText(params.q);

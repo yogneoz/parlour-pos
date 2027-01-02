@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { formatAdDate, parseAdDate } from "@/lib/dates";
 import { friendlyError } from "@/lib/errors";
 import { optionalField, requiredField, textField, type ActionState } from "@/lib/forms";
@@ -13,7 +13,7 @@ export async function createAppointmentAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireUser();
+  const user = await requirePermission("sales.appointments");
   let dateText = "";
   try {
     const dateRaw = requiredField(formData, "date", "Appointment date");
@@ -59,7 +59,7 @@ export async function setAppointmentStatusAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireUser();
+  const user = await requirePermission("sales.appointments");
   try {
     const id = textField(formData, "id");
     const status = textField(formData, "status");

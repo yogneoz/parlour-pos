@@ -2,7 +2,9 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma, ensureWal } from "@/lib/db";
 import { ensureBsCalendarLoaded } from "@/lib/bs-calendar-server";
-import { SESSION_COOKIE, verifySessionToken, type UserRole } from "@/lib/auth/session";
+import { SESSION_COOKIE, verifySessionToken } from "@/lib/auth/session";
+import { normalizeUserRole, type UserRole } from "@/lib/permissions";
+import { getRolePermissions } from "@/lib/permission-service";
 
 export type CurrentUser = {
   id: string;
@@ -41,7 +43,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     id: user.id,
     username: user.username,
     name: user.name,
-    role: user.role === "ADMIN" ? "ADMIN" : "CASHIER",
+    role: normalizeUserRole(user.role),
   };
 }
 
@@ -52,7 +54,22 @@ export async function requireUser(): Promise<CurrentUser> {
   return user;
 }
 
-/** Admin-only guard. Cashiers are sent back to the dashboard. */
+/** Permission guard for pages and server actions. Denied users return to the dashboard. */
+export async function userHasPermission(
+  user: Pick<CurrentUser, "role">,
+  permission: string,
+): Promise<boolean> {
+  if (user.role === "ADMIN") return true;
+  return (await getRolePermissions(user.role)).includes(permission);
+}
+
+export async function requirePermission(permission: string): Promise<CurrentUser> {
+  const user = await requireUser();
+  if (!(await userHasPermission(user, permission))) redirect("/?denied=1");
+  return user;
+}
+
+/** Strict Admin guard for operations that must never be delegated. */
 export async function requireAdmin(): Promise<CurrentUser> {
   const user = await requireUser();
   if (user.role !== "ADMIN") redirect("/?denied=1");

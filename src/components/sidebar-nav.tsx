@@ -39,6 +39,7 @@ import {
   ScrollText,
   Search,
   Settings,
+  ShieldCheck,
   ShoppingBag,
   Tags,
   Truck,
@@ -51,8 +52,15 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { normalizeUserRole } from "@/lib/permissions";
 
-type NavLink = { href: string; label: string; icon: LucideIcon; section?: string };
+type NavLink = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  section?: string;
+  permission?: string;
+};
 type NavGroup = { id: string; title: string; icon: LucideIcon; links: NavLink[] };
 
 // Groups follow the shop work day: overview, counter sales, buying and stock,
@@ -73,13 +81,13 @@ const GROUPS: NavGroup[] = [
     title: "Sales & Customers",
     icon: Receipt,
     links: [
-      { href: "/pos", label: "POS Billing", icon: Receipt, section: "Counter" },
-      { href: "/sales", label: "Sales & Receipts", icon: FileText, section: "Counter" },
-      { href: "/returns", label: "Sales Return", icon: RotateCcw, section: "Counter" },
-      { href: "/dues", label: "Dues Collection", icon: HandCoins, section: "Counter" },
-      { href: "/wallet", label: "Customer Wallet", icon: Wallet, section: "Customers" },
-      { href: "/appointments", label: "Appointments", icon: CalendarClock, section: "Customers" },
-      { href: "/statements/customers", label: "Customer Statement", icon: ScrollText, section: "Customers" },
+      { href: "/pos", label: "POS Billing", icon: Receipt, section: "Counter", permission: "sales.pos" },
+      { href: "/sales", label: "Sales & Receipts", icon: FileText, section: "Counter", permission: "sales.list" },
+      { href: "/returns", label: "Sales Return", icon: RotateCcw, section: "Counter", permission: "sales.returns" },
+      { href: "/dues", label: "Dues Collection", icon: HandCoins, section: "Counter", permission: "sales.dues" },
+      { href: "/wallet", label: "Customer Wallet", icon: Wallet, section: "Customers", permission: "sales.wallet" },
+      { href: "/appointments", label: "Appointments", icon: CalendarClock, section: "Customers", permission: "sales.appointments" },
+      { href: "/statements/customers", label: "Customer Statement", icon: ScrollText, section: "Customers", permission: "sales.statements" },
     ],
   },
   {
@@ -87,14 +95,14 @@ const GROUPS: NavGroup[] = [
     title: "Purchases & Stock",
     icon: ShoppingBag,
     links: [
-      { href: "/purchases", label: "Purchase Entry", icon: ShoppingBag, section: "Buying" },
-      { href: "/returns/purchases", label: "Purchase Return", icon: Undo2, section: "Buying" },
-      { href: "/vendor-payments", label: "Vendor Payments", icon: Wallet, section: "Buying" },
-      { href: "/statements/vendors", label: "Vendor Statement", icon: ScrollText, section: "Buying" },
-      { href: "/inventory", label: "Stock & Inventory", icon: ClipboardList, section: "Stock" },
-      { href: "/inventory/stocktake", label: "Stocktake", icon: ClipboardCheck, section: "Stock" },
-      { href: "/inventory/expiry", label: "Expiry & Batches", icon: Hourglass, section: "Stock" },
-      { href: "/inventory/labels", label: "SKU & Batch Labels", icon: Tags, section: "Stock" },
+      { href: "/purchases", label: "Purchase Entry", icon: ShoppingBag, section: "Buying", permission: "purchases.entry" },
+      { href: "/returns/purchases", label: "Purchase Return", icon: Undo2, section: "Buying", permission: "purchases.returns" },
+      { href: "/vendor-payments", label: "Vendor Payments", icon: Wallet, section: "Buying", permission: "purchases.vendor_payments" },
+      { href: "/statements/vendors", label: "Vendor Statement", icon: ScrollText, section: "Buying", permission: "purchases.vendor_statements" },
+      { href: "/inventory", label: "Stock & Inventory", icon: ClipboardList, section: "Stock", permission: "stock.inventory" },
+      { href: "/inventory/stocktake", label: "Stocktake", icon: ClipboardCheck, section: "Stock", permission: "stock.stocktake" },
+      { href: "/inventory/expiry", label: "Expiry & Batches", icon: Hourglass, section: "Stock", permission: "stock.expiry" },
+      { href: "/inventory/labels", label: "SKU & Batch Labels", icon: Tags, section: "Stock", permission: "stock.labels" },
     ],
   },
   {
@@ -102,13 +110,13 @@ const GROUPS: NavGroup[] = [
     title: "Finance & Accounts",
     icon: Landmark,
     links: [
-      { href: "/till", label: "Till & Day", icon: CreditCard, section: "Day & Accounts" },
-      { href: "/settlements", label: "QR Settlements", icon: QrCode, section: "Day & Accounts" },
-      { href: "/journals", label: "Journal & Expense", icon: BookPlus, section: "Day & Accounts" },
-      { href: "/notes", label: "Credit & Debit Notes", icon: FileMinus, section: "Day & Accounts" },
-      { href: "/reversals", label: "Voucher Reversal", icon: Undo2, section: "Day & Accounts" },
-      { href: "/accounts", label: "Chart of Accounts", icon: BookOpen, section: "Ledgers" },
-      { href: "/masters/banks", label: "Bank Accounts", icon: Landmark, section: "Ledgers" },
+      { href: "/till", label: "Till & Day", icon: CreditCard, section: "Day & Accounts", permission: "finance.till" },
+      { href: "/settlements", label: "QR Settlements", icon: QrCode, section: "Day & Accounts", permission: "finance.settlements" },
+      { href: "/journals", label: "Journal & Expense", icon: BookPlus, section: "Day & Accounts", permission: "finance.journals" },
+      { href: "/notes", label: "Credit & Debit Notes", icon: FileMinus, section: "Day & Accounts", permission: "finance.notes" },
+      { href: "/reversals", label: "Voucher Reversal", icon: Undo2, section: "Day & Accounts", permission: "finance.reversals" },
+      { href: "/accounts", label: "Chart of Accounts", icon: BookOpen, section: "Ledgers", permission: "finance.accounts" },
+      { href: "/masters/banks", label: "Bank Accounts", icon: Landmark, section: "Ledgers", permission: "finance.banks" },
     ],
   },
   {
@@ -116,10 +124,10 @@ const GROUPS: NavGroup[] = [
     title: "Payroll & Staff",
     icon: Users,
     links: [
-      { href: "/payroll", label: "Payroll Runs", icon: HandCoins, section: "Payroll" },
-      { href: "/payroll/payments", label: "Staff Payments", icon: Wallet, section: "Payroll" },
-      { href: "/payroll/advances", label: "Staff Advances", icon: UserRound, section: "Payroll" },
-      { href: "/masters/staff", label: "Staff & Pay", icon: UserRound, section: "Staff" },
+      { href: "/payroll", label: "Payroll Runs", icon: HandCoins, section: "Payroll", permission: "payroll.runs" },
+      { href: "/payroll/payments", label: "Staff Payments", icon: Wallet, section: "Payroll", permission: "payroll.payments" },
+      { href: "/payroll/advances", label: "Staff Advances", icon: UserRound, section: "Payroll", permission: "payroll.advances" },
+      { href: "/masters/staff", label: "Staff & Pay", icon: UserRound, section: "Staff", permission: "staff.manage" },
     ],
   },
   {
@@ -127,9 +135,9 @@ const GROUPS: NavGroup[] = [
     title: "Academy",
     icon: BookOpen,
     links: [
-      { href: "/academy/students", label: "Students", icon: Users },
-      { href: "/academy/courses", label: "Courses & Batches", icon: BookOpen },
-      { href: "/academy/fees", label: "Fees & Dues", icon: HandCoins },
+      { href: "/academy/students", label: "Students", icon: Users, permission: "academy.students" },
+      { href: "/academy/courses", label: "Courses & Batches", icon: BookOpen, permission: "academy.courses" },
+      { href: "/academy/fees", label: "Fees & Dues", icon: HandCoins, permission: "academy.fees" },
     ],
   },
   {
@@ -137,8 +145,8 @@ const GROUPS: NavGroup[] = [
     title: "Reports & Tax",
     icon: FileBarChart,
     links: [
-      { href: "/reports", label: "Reports", icon: FileBarChart },
-      { href: "/vat-returns", label: "VAT Returns", icon: FileCheck2 },
+      { href: "/reports", label: "Reports", icon: FileBarChart, permission: "reports.view" },
+      { href: "/vat-returns", label: "VAT Returns", icon: FileCheck2, permission: "reports.vat" },
     ],
   },
   {
@@ -146,10 +154,10 @@ const GROUPS: NavGroup[] = [
     title: "Master Data & Setup",
     icon: Package,
     links: [
-      { href: "/masters/items", label: "Items & Services", icon: Package, section: "Catalogue" },
-      { href: "/masters/categories", label: "Item Categories", icon: Tags, section: "Catalogue" },
-      { href: "/masters/customers", label: "Customers", icon: Users, section: "Parties" },
-      { href: "/masters/vendors", label: "Vendors", icon: Truck, section: "Parties" },
+      { href: "/masters/items", label: "Items & Services", icon: Package, section: "Catalogue", permission: "masters.items" },
+      { href: "/masters/categories", label: "Item Categories", icon: Tags, section: "Catalogue", permission: "masters.categories" },
+      { href: "/masters/customers", label: "Customers", icon: Users, section: "Parties", permission: "masters.customers" },
+      { href: "/masters/vendors", label: "Vendors", icon: Truck, section: "Parties", permission: "masters.vendors" },
     ],
   },
   {
@@ -157,19 +165,32 @@ const GROUPS: NavGroup[] = [
     title: "Administration",
     icon: Settings,
     links: [
-      { href: "/settings", label: "Settings & Backup", icon: Settings },
-      { href: "/settings/bs-calendar", label: "BS Calendar", icon: CalendarDays },
-      { href: "/settings/fiscal-years", label: "Fiscal Years", icon: CalendarClock },
+      { href: "/settings", label: "Settings & Backup", icon: Settings, permission: "admin.settings" },
+      { href: "/settings/bs-calendar", label: "BS Calendar", icon: CalendarDays, permission: "admin.bs_calendar" },
+      { href: "/settings/fiscal-years", label: "Fiscal Years", icon: CalendarClock, permission: "admin.fiscal_years" },
+      { href: "/settings/roles", label: "Roles & Permissions", icon: ShieldCheck, permission: "admin.roles" },
     ],
   },
 ];
 
-const GROUP_IDS = GROUPS.map((group) => group.id);
-const ALL_LINKS = GROUPS.flatMap((group) => group.links.map((link) => ({ ...link, group })));
+// Links without permission keys (Overview) stay visible to every signed-in user.
+// Empty groups drop out of the menu. Search and active highlighting use this filtered list.
+function groupsForPermissions(permissions: readonly string[]): NavGroup[] {
+  const allowed = new Set(permissions);
+  return GROUPS.map((group) => ({
+    ...group,
+    links: group.links.filter((link) => !link.permission || allowed.has(link.permission)),
+  })).filter((group) => group.links.length > 0);
+}
 
 const SIDEBAR_WIDTH_STORAGE_KEY = "parlour-pos:sidebar-width";
 // v2: group ids changed with the light regroup, so old saved choices reset once.
-const SIDEBAR_GROUPS_STORAGE_KEY = "parlour-pos:sidebar-groups-v2";
+// The role suffix keeps admin and cashier collapse choices separate.
+const SIDEBAR_GROUPS_STORAGE_KEY_PREFIX = "parlour-pos:sidebar-groups-v2";
+
+function sidebarGroupsStorageKey(userRole: string): string {
+  return `${SIDEBAR_GROUPS_STORAGE_KEY_PREFIX}:${normalizeUserRole(userRole).toLowerCase()}`;
+}
 const SIDEBAR_DEFAULT_WIDTH = 288;
 const SIDEBAR_MIN_WIDTH = 240;
 const SIDEBAR_MAX_WIDTH = 520;
@@ -243,19 +264,19 @@ function parseOpenGroups(
   }
 }
 
-// undefined means the storage key has not been read yet.
-let openGroupsRaw: string | null | undefined;
+// Missing map entry means the storage key has not been read yet.
+const openGroupsByKey = new Map<string, string | null>();
 const openGroupsListeners = new Set<() => void>();
 
-function getOpenGroupsSnapshot(): string | null {
-  if (openGroupsRaw === undefined) {
+function getOpenGroupsSnapshot(storageKey: string): string | null {
+  if (!openGroupsByKey.has(storageKey)) {
     try {
-      openGroupsRaw = window.localStorage.getItem(SIDEBAR_GROUPS_STORAGE_KEY);
+      openGroupsByKey.set(storageKey, window.localStorage.getItem(storageKey));
     } catch {
-      openGroupsRaw = null;
+      openGroupsByKey.set(storageKey, null);
     }
   }
-  return openGroupsRaw;
+  return openGroupsByKey.get(storageKey) ?? null;
 }
 
 function subscribeOpenGroups(listener: () => void): () => void {
@@ -265,11 +286,11 @@ function subscribeOpenGroups(listener: () => void): () => void {
   };
 }
 
-function writeOpenGroups(groups: Set<string>): void {
+function writeOpenGroups(storageKey: string, groups: Set<string>): void {
   const raw = JSON.stringify([...groups]);
-  openGroupsRaw = raw;
+  openGroupsByKey.set(storageKey, raw);
   try {
-    window.localStorage.setItem(SIDEBAR_GROUPS_STORAGE_KEY, raw);
+    window.localStorage.setItem(storageKey, raw);
   } catch {
     // Private mode or full storage: expansion still works for this session.
   }
@@ -301,19 +322,30 @@ type SidebarVariant = "rail" | "drawer";
 
 export function SidebarNav({
   variant = "rail",
+  userRole,
+  permissions,
   onNavigate,
 }: {
   variant?: SidebarVariant;
+  userRole: string;
+  permissions: readonly string[];
   onNavigate?: () => void;
 }) {
   const isRail = variant === "rail";
   const pathname = usePathname() ?? "/";
+  const groupsStorageKey = sidebarGroupsStorageKey(userRole);
+  const visibleGroups = useMemo(() => groupsForPermissions(permissions), [permissions]);
+  const visibleGroupIds = useMemo(() => visibleGroups.map((group) => group.id), [visibleGroups]);
+  const visibleLinks = useMemo(
+    () => visibleGroups.flatMap((group) => group.links.map((link) => ({ ...link, group }))),
+    [visibleGroups],
+  );
 
   // The most specific matching link is active, so /inventory/stocktake does
   // not also highlight /inventory.
   const activeHref = useMemo(() => {
     let best: string | null = null;
-    for (const link of ALL_LINKS) {
+    for (const link of visibleLinks) {
       const matches =
         link.href === "/"
           ? pathname === "/"
@@ -321,22 +353,22 @@ export function SidebarNav({
       if (matches && (best === null || link.href.length > best.length)) best = link.href;
     }
     return best;
-  }, [pathname]);
+  }, [pathname, visibleLinks]);
 
   const activeGroupId = useMemo(() => {
-    const match = ALL_LINKS.find((link) => link.href === activeHref);
+    const match = visibleLinks.find((link) => link.href === activeHref);
     return match?.group.id ?? "overview";
-  }, [activeHref]);
+  }, [activeHref, visibleLinks]);
 
   // Server HTML opens the active group; saved groups load after hydration.
   const openGroupsRaw = useSyncExternalStore(
     subscribeOpenGroups,
-    getOpenGroupsSnapshot,
+    () => getOpenGroupsSnapshot(groupsStorageKey),
     () => null,
   );
   const expandedGroups = useMemo(
-    () => parseOpenGroups(openGroupsRaw, activeGroupId, GROUP_IDS),
-    [openGroupsRaw, activeGroupId],
+    () => parseOpenGroups(openGroupsRaw, activeGroupId, visibleGroupIds),
+    [openGroupsRaw, activeGroupId, visibleGroupIds],
   );
   const [query, setQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -361,12 +393,12 @@ export function SidebarNav({
     const previous = lastPathnameRef.current;
     lastPathnameRef.current = pathname;
     if (previous === null || previous === pathname) return;
-    const parentGroup = ALL_LINKS.find((link) => link.href === activeHref)?.group.id;
+    const parentGroup = visibleLinks.find((link) => link.href === activeHref)?.group.id;
     if (!parentGroup || expandedGroups.has(parentGroup)) return;
     const next = new Set(expandedGroups);
     next.add(parentGroup);
-    writeOpenGroups(next);
-  }, [pathname, activeHref, expandedGroups]);
+    writeOpenGroups(groupsStorageKey, next);
+  }, [pathname, activeHref, visibleLinks, expandedGroups, groupsStorageKey]);
 
   // "/" focuses the menu search. Escape clears it. The rail answers only on
   // desktop widths; the drawer answers only while it is open.
@@ -413,28 +445,28 @@ export function SidebarNav({
   // Every word must match the item label, its group title or its section.
   const searchResults = useMemo(() => {
     if (searchTokens.length === 0) return [];
-    return ALL_LINKS.filter((link) => {
+    return visibleLinks.filter((link) => {
       const haystack = `${link.label} ${link.group.title} ${link.section ?? ""}`.toLowerCase();
       return searchTokens.every((token) => haystack.includes(token));
     });
-  }, [searchTokens]);
+  }, [searchTokens, visibleLinks]);
 
   const toggleGroup = (groupId: string) => {
     const next = new Set(expandedGroups);
     if (next.has(groupId)) next.delete(groupId);
     else next.add(groupId);
-    writeOpenGroups(next);
+    writeOpenGroups(groupsStorageKey, next);
   };
 
-  const allGroupsExpanded = GROUP_IDS.every((id) => expandedGroups.has(id));
-  const anyGroupExpanded = GROUP_IDS.some((id) => expandedGroups.has(id));
+  const allGroupsExpanded = visibleGroupIds.every((id) => expandedGroups.has(id));
+  const anyGroupExpanded = visibleGroupIds.some((id) => expandedGroups.has(id));
 
   const expandAllGroups = () => {
-    writeOpenGroups(new Set(GROUP_IDS));
+    writeOpenGroups(groupsStorageKey, new Set(visibleGroupIds));
   };
 
   const collapseAllGroups = () => {
-    writeOpenGroups(new Set<string>());
+    writeOpenGroups(groupsStorageKey, new Set<string>());
   };
 
   const handleNavigate = (groupId: string) => {
@@ -443,7 +475,7 @@ export function SidebarNav({
     if (!expandedGroups.has(groupId)) {
       const next = new Set(expandedGroups);
       next.add(groupId);
-      writeOpenGroups(next);
+      writeOpenGroups(groupsStorageKey, next);
     }
     onNavigate?.();
   };
@@ -621,7 +653,7 @@ export function SidebarNav({
             </p>
           )
         ) : (
-          GROUPS.map((group) => {
+          visibleGroups.map((group) => {
             const isExpanded = expandedGroups.has(group.id);
             const containsActive = group.links.some((link) => link.href === activeHref);
             const GroupIcon = group.icon;

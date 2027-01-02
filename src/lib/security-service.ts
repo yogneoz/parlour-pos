@@ -13,9 +13,7 @@ import {
   verifyPassword,
   verifyPin,
 } from "@/lib/auth/password";
-
-export const USER_ROLES = ["ADMIN", "CASHIER"] as const;
-export type UserRoleValue = (typeof USER_ROLES)[number];
+import { USER_ROLES, normalizeUserRole } from "@/lib/permissions";
 
 const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{1,29}$/;
 const PIN_RULE = "PIN must be 4 to 8 digits.";
@@ -205,7 +203,8 @@ export async function createUser(tx: Tx, input: CreateUserInput) {
     );
   }
   const name = requiredText(input.name, "Name", 80);
-  if (!USER_ROLES.includes(input.role as UserRoleValue)) {
+  const role = input.role.trim().toUpperCase();
+  if (!(USER_ROLES as readonly string[]).includes(role)) {
     throw new Error("Choose a valid role.");
   }
   const pin = checkedPin(input.pin, "PIN");
@@ -218,7 +217,7 @@ export async function createUser(tx: Tx, input: CreateUserInput) {
     data: {
       username,
       name,
-      role: input.role,
+      role,
       pinHash: await hashPin(pin),
       active: true,
     },
@@ -229,7 +228,7 @@ export async function createUser(tx: Tx, input: CreateUserInput) {
     action: "USER_CREATE",
     entity: "User",
     entityId: created.id,
-    details: `${username} (${input.role})`,
+    details: `${username} (${role})`,
   });
   return created;
 }
@@ -264,6 +263,47 @@ export async function setUserActive(
     entity: "User",
     entityId: target.id,
     details: target.username,
+  });
+  return target.username;
+}
+
+export async function setUserRole(
+  tx: Tx,
+  input: { userId: string; role: string; actorId: string },
+): Promise<string> {
+  const role = input.role.trim().toUpperCase();
+  if (!(USER_ROLES as readonly string[]).includes(role)) {
+    throw new Error("Choose a valid role.");
+  }
+  if (input.userId === input.actorId) {
+    throw new Error("You cannot change your own role.");
+  }
+  const target = await tx.user.findUnique({
+    where: { id: input.userId },
+    select: { id: true, username: true, role: true, active: true },
+  });
+  if (!target) throw new Error("User not found.");
+  const nextRole = normalizeUserRole(role);
+  const currentRole = normalizeUserRole(target.role);
+  if (currentRole === nextRole) {
+    throw new Error(`This user is already ${nextRole.toLowerCase()}.`);
+  }
+  if (currentRole === "ADMIN") {
+    const otherAdmins = await tx.user.count({
+      where: { role: "ADMIN", active: true, id: { not: target.id } },
+    });
+    if (otherAdmins === 0) throw new Error("Keep at least one active Admin.");
+  }
+  await tx.user.update({
+    where: { id: target.id },
+    data: { role: nextRole, sessionVersion: { increment: 1 } },
+  });
+  await audit(tx, {
+    userId: input.actorId,
+    action: "USER_ROLE_UPDATE",
+    entity: "User",
+    entityId: target.id,
+    details: `${target.username}: ${currentRole} -> ${nextRole}`,
   });
   return target.username;
 }

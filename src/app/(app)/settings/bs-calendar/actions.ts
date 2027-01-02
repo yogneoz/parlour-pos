@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { friendlyError } from "@/lib/errors";
 import { textField } from "@/lib/forms";
@@ -27,7 +27,7 @@ export async function addBsYearAction(
   _prev: BsCalendarActionState,
   formData: FormData,
 ): Promise<BsCalendarActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("admin.bs_calendar");
   let addedYear = 0;
   try {
     const draft = {
@@ -50,7 +50,7 @@ export async function editBsYearAction(
   _prev: BsCalendarActionState,
   formData: FormData,
 ): Promise<BsCalendarActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("admin.bs_calendar");
   let editedYear = 0;
   try {
     const draft = {
@@ -70,7 +70,7 @@ export async function editBsYearAction(
 }
 
 export async function checkCalendarUpdateAction(): Promise<BsCalendarActionState> {
-  await requireAdmin();
+  await requirePermission("admin.bs_calendar");
   try {
     const preview = await checkOnlineCalendarUpdate();
     if (preview.drafts.length === 0) {
@@ -92,7 +92,7 @@ export async function previewImportAction(
   _prev: BsCalendarActionState,
   formData: FormData,
 ): Promise<BsCalendarActionState> {
-  await requireAdmin();
+  await requirePermission("admin.bs_calendar");
   try {
     const file = formData.get("file");
     if (!(file instanceof File) || file.size === 0) {
@@ -119,7 +119,7 @@ export async function applyCalendarPreviewAction(
   _prev: BsCalendarActionState,
   formData: FormData,
 ): Promise<BsCalendarActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("admin.bs_calendar");
   const source = textField(formData, "source");
   if (source !== "import" && source !== "online") {
     return { error: "Choose where the calendar data came from." };

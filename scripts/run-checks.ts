@@ -35,6 +35,7 @@ const scripts = [
   "verify-company-setup.ts",
   "verify-hardening.ts",
   "verify-register-filters.ts",
+  "verify-permissions.ts",
 ];
 
 const root = process.cwd();

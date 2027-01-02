@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { friendlyError } from "@/lib/errors";
 import { textField, type ActionState } from "@/lib/forms";
 import { createSale, type SalePaymentInput } from "@/lib/sales-service";
@@ -12,7 +12,7 @@ export async function checkoutAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireUser();
+  const user = await requirePermission("sales.pos");
   let saleId = "";
   try {
     const raw = textField(formData, "payload");

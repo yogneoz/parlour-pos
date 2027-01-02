@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { normalizeLogoPreset } from "@/lib/company";
 import { prisma } from "@/lib/db";
 import { formatDualDate, nepalToday } from "@/lib/dates";
@@ -14,7 +14,7 @@ export default async function CompanyProfileSetupPage({
 }: {
   searchParams: Promise<{ saved?: string }>;
 }) {
-  await requireAdmin();
+  await requirePermission("admin.settings");
   const { saved } = await searchParams;
   const company = await prisma.companyProfile.findUnique({ where: { id: 1 } });
 

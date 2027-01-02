@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { CheckCircle2, Plus, ScrollText } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import {
   staffAdvanceBalancePaisa,
   staffCommissionPayablePaisa,
@@ -58,7 +58,7 @@ export default async function StaffPaymentsPage({
     dateAll?: FilterParam;
   }>;
 }) {
-  await requireAdmin();
+  await requirePermission("payroll.payments");
   const params = await searchParams;
   const { paid, page: pageParam, action } = params;
   const page = parsePage(pageParam);

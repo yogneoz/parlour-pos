@@ -10,7 +10,7 @@ import {
   Lock,
   Wallet,
 } from "lucide-react";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { CODES } from "@/lib/coa";
 import { prisma } from "@/lib/db";
 import {
@@ -82,7 +82,7 @@ export default async function TillPage({
     dateAll?: FilterParam;
   }>;
 }) {
-  await requireUser();
+  await requirePermission("finance.till");
   const params = await searchParams;
   const { opened, closed, movement, autoBackup, action } = params;
   const q = filterText(params.q);

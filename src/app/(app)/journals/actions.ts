@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { friendlyError } from "@/lib/errors";
 import { type ActionState } from "@/lib/forms";
 import { parseManualVoucherForm } from "@/lib/manual-voucher-input";
@@ -13,7 +13,7 @@ export async function createManualVoucherAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission("finance.journals");
   let voucherId = "";
   let voucherNo = "";
   try {

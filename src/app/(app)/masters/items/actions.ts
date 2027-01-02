@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { audit } from "@/lib/accounting/post";
 import { recordItemPriceChange } from "@/lib/item-price-history";
 import { friendlyError } from "@/lib/errors";
@@ -67,7 +67,7 @@ export async function saveItemAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireUser();
+  const user = await requirePermission("masters.items");
   try {
     const id = textField(formData, "id");
     const kind = requiredField(formData, "kind", "Item kind");

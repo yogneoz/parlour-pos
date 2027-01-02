@@ -9,7 +9,7 @@ import {
   FileUp,
   TriangleAlert,
 } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { formatAdDate, formatDualDate, nepalToday } from "@/lib/dates";
 import { BS_DAY_MS, getBsCalendarSnapshot } from "@/lib/bs-calendar";
 import { refreshBsCalendarCache } from "@/lib/bs-calendar-server";
@@ -44,7 +44,7 @@ export default async function BsCalendarPage({
     year?: string;
   }>;
 }) {
-  await requireAdmin();
+  await requirePermission("admin.bs_calendar");
   await refreshBsCalendarCache();
   const params = await searchParams;
   const added = cleanYearList(params.added);

@@ -77,7 +77,7 @@ async function main() {
     safeNextPath(undefined) === "/" && safeNextPath(42) === "/",
   );
 
-  section("Admin-only settlement action and WAL entry guard (source guards)");
+  section("Permission-gated settlement action and WAL entry guard (source guards)");
   const settlementsAction = readFileSync(
     new URL("../src/app/(app)/settlements/actions.ts", import.meta.url),
     "utf8",
@@ -86,9 +86,10 @@ async function main() {
     settlementsAction.indexOf("export async function recordSettlementAction"),
   );
   check(
-    "recordSettlementAction requires an admin session",
-    recordSettlementBody.includes("await requireAdmin()") &&
-      !recordSettlementBody.includes("requireUser"),
+    "recordSettlementAction requires the finance.settlements permission",
+    recordSettlementBody.includes('await requirePermission("finance.settlements")') &&
+      !recordSettlementBody.includes("requireUser") &&
+      !recordSettlementBody.includes("requireAdmin"),
   );
   const currentUserSource = readFileSync(
     new URL("../src/lib/auth/current-user.ts", import.meta.url),
@@ -265,7 +266,7 @@ async function main() {
             createUser(tx, {
               username: "tester.one",
               name: "Test Cashier",
-              role: "MANAGER",
+              role: "OWNER",
               pin: "4321",
               confirmPin: "4321",
               actorId: admin.id,

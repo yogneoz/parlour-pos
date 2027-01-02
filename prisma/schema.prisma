@@ -19,7 +19,7 @@ model User {
   id             String   @id @default(cuid())
   username       String   @unique
   name           String
-  role           String // "ADMIN" | "CASHIER"
+  role           String // "ADMIN" | "MANAGER" | "SUPERVISOR" | "CASHIER"
   pinHash        String
   passwordHash   String? // optional bcrypt password hash for password sign-in
   active         Boolean  @default(true)
@@ -82,6 +82,15 @@ model FiscalYear {
 
   @@index([startAdDate, endAdDate])
   @@index([status])
+}
+
+model RolePermission {
+  role       String
+  permission String
+  allowed    Boolean  @default(true)
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@id([role, permission])
 }
 
 model CompanyProfile {

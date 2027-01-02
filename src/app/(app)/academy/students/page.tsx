@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { CheckCircle2, UserPlus, UserRound } from "lucide-react";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { studentAdvanceBalancePaisa, studentReceivablePaisa } from "@/lib/accounting/control-accounts";
 import { prisma } from "@/lib/db";
 import { formatAdDate, nepalToday } from "@/lib/dates";
@@ -49,8 +49,8 @@ export default async function StudentsPage({
     dateAll?: FilterParam;
   }>;
 }) {
-  const user = await requireUser();
-  const isAdmin = user.role === "ADMIN";
+  await requirePermission("academy.students");
+  const isAdmin = true;
   const params = await searchParams;
   const { saved, edit, add } = params;
   const query = filterText(params.q);

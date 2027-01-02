@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { friendlyError } from "@/lib/errors";
 import { optionalField, requiredField, type ActionState } from "@/lib/forms";
 import { parseQtyToMilli } from "@/lib/quantity";
@@ -13,7 +13,7 @@ export async function adjustStockAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireUser();
+  const user = await requirePermission("stock.inventory");
   let adjustmentNo = "";
   try {
     const itemId = requiredField(formData, "itemId", "Item");

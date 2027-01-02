@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { friendlyError } from "@/lib/errors";
 import { optionalField, paisaField, requiredField, textField, type ActionState } from "@/lib/forms";
 import { topUpWallet } from "@/lib/wallet-service";
@@ -12,7 +12,7 @@ export async function topUpWalletAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireUser();
+  const user = await requirePermission("sales.wallet");
   try {
     const customerId = requiredField(formData, "customerId", "Customer");
     const amountPaisa = paisaField(formData, "amount", "Top-up amount", {

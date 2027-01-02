@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { CheckCircle2, RotateCcw } from "lucide-react";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatBsReadable } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
@@ -62,7 +62,7 @@ export default async function SalesReturnsPage({
     dateAll?: FilterParam;
   }>;
 }) {
-  await requireUser();
+  await requirePermission("sales.returns");
   const params = await searchParams;
   const { created, page: pageParam } = params;
   const salesPage = parsePage(pageParam);

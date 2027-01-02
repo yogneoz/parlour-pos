@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireUser } from "@/lib/auth/current-user";
+import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatBsReadable } from "@/lib/dates";
 import { formatNPR } from "@/lib/money";
@@ -17,7 +17,7 @@ export default async function NewSalesReturnPage({
 }: {
   searchParams: Promise<{ saleId?: string }>;
 }) {
-  await requireUser();
+  await requirePermission("sales.returns");
   const { saleId } = await searchParams;
 
   if (!saleId) {
