@@ -145,6 +145,10 @@ tills, vouchers and audit history.
   as dates, voucher numbers and status stay on one line. POS, purchase entry, payroll, academy
   fees and students, wallet, dues, vendor payments, VAT returns, sparse trackers, entry forms and
   most settings stay at 1280px or less so rows and fields do not spread on large screens.
+- Sidebar menu: groups are Overview, Sales & Customers, Purchases & Stock, Finance & Accounts,
+  Payroll & Staff, Academy, Reports & Tax, Master Data & Setup and Administration, with
+  collapsible groups, menu search, Expand all/Collapse all, saved open groups and active
+  highlighting. Fiscal Years has a direct link under Administration.
 - Service consumable tracking: done (salon consumables use base units ml, g or pcs; services
   link their usual consumables with hint amounts; on each POS service line staff search and
   select any number of consumables used and enter the actual quantity, nothing is added

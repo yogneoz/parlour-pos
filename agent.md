@@ -981,6 +981,15 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   `verify-hardening.ts` checks the new indexes and the removed redundant indexes (46 checks).
   No UI change; `public/sw.js` cache stays v44.
 
+- [x] **Sidebar light regroup** (done)
+- Regrouped `src/components/sidebar-nav.tsx` into Overview, Sales & Customers, Purchases &
+  Stock, Finance & Accounts, Payroll & Staff, Academy, Reports & Tax, Master Data & Setup and
+  Administration. Moved Chart of Accounts and Bank Accounts to Finance & Accounts, Staff & Pay
+  to Payroll & Staff, VAT Returns to Reports & Tax, and added a direct Fiscal Years link under
+  Administration. Kept collapse, expand/collapse all, menu search and active highlighting.
+  Saved open-group state uses a new storage key (`parlour-pos:sidebar-groups-v2`) so old group
+  ids reset once. Bumped `public/sw.js` cache to v45; docs updated.
+
 ## 15. Change Log
 
 - Phase 1: created project, Prisma schema (User, CompanyProfile, Account, Voucher, VoucherLine,

@@ -55,8 +55,9 @@ import { cn } from "@/lib/utils";
 type NavLink = { href: string; label: string; icon: LucideIcon; section?: string };
 type NavGroup = { id: string; title: string; icon: LucideIcon; links: NavLink[] };
 
-// Groups follow the work day: overview, counter sales, buying and stock, accounts,
-// masters, then reports. Inside a group, sections split long lists.
+// Groups follow the shop work day: overview, counter sales, buying and stock,
+// finance, people, academy, reports, master data, then administration.
+// Inside a group, sections split long lists.
 const GROUPS: NavGroup[] = [
   {
     id: "overview",
@@ -68,8 +69,8 @@ const GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: "billing",
-    title: "Billing & Customers",
+    id: "sales",
+    title: "Sales & Customers",
     icon: Receipt,
     links: [
       { href: "/pos", label: "POS Billing", icon: Receipt, section: "Counter" },
@@ -97,31 +98,34 @@ const GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: "accounts",
-    title: "Day & Accounts",
-    icon: BookOpen,
+    id: "finance",
+    title: "Finance & Accounts",
+    icon: Landmark,
     links: [
-      { href: "/till", label: "Till & Day", icon: CreditCard },
-      { href: "/settlements", label: "QR Settlements", icon: QrCode },
-      { href: "/journals", label: "Journal & Expense", icon: BookPlus },
-      { href: "/notes", label: "Credit & Debit Notes", icon: FileMinus },
-      { href: "/reversals", label: "Voucher Reversal", icon: Undo2 },
+      { href: "/till", label: "Till & Day", icon: CreditCard, section: "Day & Accounts" },
+      { href: "/settlements", label: "QR Settlements", icon: QrCode, section: "Day & Accounts" },
+      { href: "/journals", label: "Journal & Expense", icon: BookPlus, section: "Day & Accounts" },
+      { href: "/notes", label: "Credit & Debit Notes", icon: FileMinus, section: "Day & Accounts" },
+      { href: "/reversals", label: "Voucher Reversal", icon: Undo2, section: "Day & Accounts" },
+      { href: "/accounts", label: "Chart of Accounts", icon: BookOpen, section: "Ledgers" },
+      { href: "/masters/banks", label: "Bank Accounts", icon: Landmark, section: "Ledgers" },
     ],
   },
   {
     id: "payroll",
-    title: "Payroll",
-    icon: Wallet,
+    title: "Payroll & Staff",
+    icon: Users,
     links: [
-      { href: "/payroll", label: "Payroll Runs", icon: HandCoins },
-      { href: "/payroll/payments", label: "Staff Payments", icon: Wallet },
-      { href: "/payroll/advances", label: "Staff Advances", icon: UserRound },
+      { href: "/payroll", label: "Payroll Runs", icon: HandCoins, section: "Payroll" },
+      { href: "/payroll/payments", label: "Staff Payments", icon: Wallet, section: "Payroll" },
+      { href: "/payroll/advances", label: "Staff Advances", icon: UserRound, section: "Payroll" },
+      { href: "/masters/staff", label: "Staff & Pay", icon: UserRound, section: "Staff" },
     ],
   },
   {
     id: "academy",
     title: "Academy",
-    icon: Users,
+    icon: BookOpen,
     links: [
       { href: "/academy/students", label: "Students", icon: Users },
       { href: "/academy/courses", label: "Courses & Batches", icon: BookOpen },
@@ -129,28 +133,33 @@ const GROUPS: NavGroup[] = [
     ],
   },
   {
+    id: "reports",
+    title: "Reports & Tax",
+    icon: FileBarChart,
+    links: [
+      { href: "/reports", label: "Reports", icon: FileBarChart },
+      { href: "/vat-returns", label: "VAT Returns", icon: FileCheck2 },
+    ],
+  },
+  {
     id: "masters",
-    title: "Masters",
+    title: "Master Data & Setup",
     icon: Package,
     links: [
       { href: "/masters/items", label: "Items & Services", icon: Package, section: "Catalogue" },
       { href: "/masters/categories", label: "Item Categories", icon: Tags, section: "Catalogue" },
       { href: "/masters/customers", label: "Customers", icon: Users, section: "Parties" },
       { href: "/masters/vendors", label: "Vendors", icon: Truck, section: "Parties" },
-      { href: "/accounts", label: "Chart of Accounts", icon: BookOpen, section: "Setup" },
-      { href: "/masters/banks", label: "Bank Accounts", icon: Landmark, section: "Setup" },
-      { href: "/masters/staff", label: "Staff & Pay", icon: UserRound, section: "Setup" },
     ],
   },
   {
-    id: "reports",
-    title: "Reports & Backup",
-    icon: FileBarChart,
+    id: "administration",
+    title: "Administration",
+    icon: Settings,
     links: [
-      { href: "/reports", label: "Reports", icon: FileBarChart },
-      { href: "/vat-returns", label: "VAT Returns", icon: FileCheck2 },
       { href: "/settings", label: "Settings & Backup", icon: Settings },
       { href: "/settings/bs-calendar", label: "BS Calendar", icon: CalendarDays },
+      { href: "/settings/fiscal-years", label: "Fiscal Years", icon: CalendarClock },
     ],
   },
 ];
@@ -159,7 +168,8 @@ const GROUP_IDS = GROUPS.map((group) => group.id);
 const ALL_LINKS = GROUPS.flatMap((group) => group.links.map((link) => ({ ...link, group })));
 
 const SIDEBAR_WIDTH_STORAGE_KEY = "parlour-pos:sidebar-width";
-const SIDEBAR_GROUPS_STORAGE_KEY = "parlour-pos:sidebar-groups";
+// v2: group ids changed with the light regroup, so old saved choices reset once.
+const SIDEBAR_GROUPS_STORAGE_KEY = "parlour-pos:sidebar-groups-v2";
 const SIDEBAR_DEFAULT_WIDTH = 288;
 const SIDEBAR_MIN_WIDTH = 240;
 const SIDEBAR_MAX_WIDTH = 520;
