@@ -15,6 +15,7 @@ import { BASE_UNIT_ERROR, isBaseUnit } from "@/lib/items";
 import { vatForTaxable } from "@/lib/tax";
 import { consumeBatchExact, consumeBatchesFifo, createBatch } from "@/lib/batches";
 import { creditDueDate } from "@/lib/credit";
+import { assertRegularBankForDirectPayment } from "@/lib/bank-account-guards";
 
 async function requireOpenTill(tx: Tx) {
   const session = await tx.tillSession.findFirst({ where: { status: "OPEN" } });
@@ -31,6 +32,7 @@ async function requireActiveBank(tx: Tx, bankAccountId: string | null | undefine
   if (!bank || !bank.active || !bank.account.active) {
     throw new Error("Choose an active bank account.");
   }
+  assertRegularBankForDirectPayment(bank);
   return bank;
 }
 

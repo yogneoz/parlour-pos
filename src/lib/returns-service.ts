@@ -13,6 +13,7 @@ import { averageCostFromValue, qtyValuePaisa } from "@/lib/accounting/inventory"
 import { applyStockMovement, stockStateOf } from "@/lib/stock-ledger";
 import type { VoucherLineInput } from "@/lib/accounting/voucher";
 import { consumeBatchExact, consumeBatchesFifo, restoreSaleBatches } from "@/lib/batches";
+import { assertRegularBankForDirectPayment } from "@/lib/bank-account-guards";
 
 export const SALES_RETURN_CONDITIONS = ["RESTOCK", "HOLD", "WRITE_OFF"] as const;
 export type SalesReturnCondition = (typeof SALES_RETURN_CONDITIONS)[number];
@@ -78,6 +79,7 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
     include: { lines: true, restoredConsumables: true },
   });
   const priorQtyBySaleItem = new Map<string, number>();
+  const priorCommissionBySaleItem = new Map<string, number>();
   const priorConsumableQty = new Map<string, number>();
   const priorConsumableCost = new Map<string, number>();
   let priorGross = 0;
@@ -91,6 +93,10 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
     priorTotal += r.totalPaisa;
     for (const l of r.lines) {
       priorQtyBySaleItem.set(l.saleItemId, (priorQtyBySaleItem.get(l.saleItemId) ?? 0) + l.qtyMilli);
+      priorCommissionBySaleItem.set(
+        l.saleItemId,
+        (priorCommissionBySaleItem.get(l.saleItemId) ?? 0) + l.commissionPaisa,
+      );
     }
     for (const c of r.restoredConsumables) {
       priorConsumableQty.set(c.saleConsumableId, (priorConsumableQty.get(c.saleConsumableId) ?? 0) + c.qtyMilli);
@@ -163,6 +169,7 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
     discountPaisa: number;
     vatPaisa: number;
     netPaisa: number;
+    commissionPaisa: number;
     restockQtyMilli: number;
     unitCostPaisa: number;
     restockCostPaisa: number;
@@ -192,6 +199,22 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
         : allocateProportional(item.discountPaisa, cumQty, item.qtyMilli);
     const gross = qtyValuePaisa(qtyMilli, item.unitPricePaisa);
     const lineDisc = Math.max(0, Math.min(gross, cumLineDisc - priorLineDisc));
+    // Use the commission already stored on older returns. This also catches up
+    // returns posted before this column existed (their stored commission is 0).
+    const priorCommission = priorCommissionBySaleItem.get(saleItemId) ?? 0;
+    const cumCommission =
+      item.staffId && item.commissionPaisa > 0
+        ? cumQty === item.qtyMilli
+          ? item.commissionPaisa
+          : allocateProportional(item.commissionPaisa, cumQty, item.qtyMilli)
+        : 0;
+    const commissionPaisa = Math.max(
+      0,
+      Math.min(
+        Math.max(0, item.commissionPaisa - priorCommission),
+        cumCommission - priorCommission,
+      ),
+    );
     const restockQty = condition === "RESTOCK" && item.kind === "RETAIL_PRODUCT" ? qtyMilli : 0;
     const unitCost = restockQty > 0 ? item.unitCostPaisa : 0;
     drafts.push({
@@ -201,6 +224,7 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
       discountPaisa: lineDisc,
       vatPaisa: 0,
       netPaisa: 0,
+      commissionPaisa,
       restockQtyMilli: restockQty,
       unitCostPaisa: unitCost,
       restockCostPaisa: restockQty > 0 ? qtyValuePaisa(restockQty, unitCost) : 0,
@@ -304,6 +328,7 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
     if (!row || !row.active || !row.account.active) {
       throw new Error("Choose an active bank account for the refund.");
     }
+    assertRegularBankForDirectPayment(row);
     bank = { id: row.id, name: row.name, accountId: row.accountId };
   }
   let customer: { id: string; name: string } | null = null;
@@ -328,6 +353,19 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
   const vatId = refundVat > 0 ? await accountIdByCode(tx, CODES.TAX_PAYABLE) : null;
   const cogsId = await accountIdByCode(tx, CODES.COGS_RETAIL);
   const invRetailId = await accountIdByCode(tx, CODES.INVENTORY_RETAIL);
+  const commissionByStaff = new Map<string, number>();
+  for (const d of drafts) {
+    if (!d.saleItem.staffId || d.commissionPaisa <= 0) continue;
+    commissionByStaff.set(
+      d.saleItem.staffId,
+      (commissionByStaff.get(d.saleItem.staffId) ?? 0) + d.commissionPaisa,
+    );
+  }
+  const commissionReversalTotal = [...commissionByStaff.values()].reduce((s, n) => s + n, 0);
+  const commissionPayableId =
+    commissionReversalTotal > 0 ? await accountIdByCode(tx, CODES.COMMISSION_PAYABLE) : null;
+  const salariesId =
+    commissionReversalTotal > 0 ? await accountIdByCode(tx, CODES.SALARIES) : null;
 
   const serviceReturned = drafts
     .filter((d) => d.saleItem.kind === "SERVICE")
@@ -371,6 +409,22 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
     lines.push({ accountId: invConsumablesId, debitPaisa: consumablesRestoreCostTotal, creditPaisa: 0 });
     lines.push({ accountId: cogsConsumablesId, debitPaisa: 0, creditPaisa: consumablesRestoreCostTotal });
   }
+  if (commissionReversalTotal > 0 && commissionPayableId && salariesId) {
+    for (const [staffId, amountPaisa] of commissionByStaff) {
+      lines.push({
+        accountId: commissionPayableId,
+        debitPaisa: amountPaisa,
+        creditPaisa: 0,
+        partyType: "STAFF",
+        partyId: staffId,
+      });
+    }
+    lines.push({
+      accountId: salariesId,
+      debitPaisa: 0,
+      creditPaisa: commissionReversalTotal,
+    });
+  }
 
   const voucher = await postVoucher(tx, {
     type: "SALES_RETURN",
@@ -412,6 +466,7 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
           discountPaisa: d.discountPaisa,
           vatPaisa: d.vatPaisa,
           netPaisa: d.netPaisa,
+          commissionPaisa: d.commissionPaisa,
           restockQtyMilli: d.restockQtyMilli,
           unitCostPaisa: d.unitCostPaisa,
           restockCostPaisa: d.restockCostPaisa,
@@ -494,7 +549,7 @@ export async function createSalesReturn(tx: Tx, input: SalesReturnInput) {
     action: "SALES_RETURN_POST",
     entity: "SalesReturn",
     entityId: salesReturn.id,
-    details: `${voucher.voucherNo}: return of ${sale.invoiceNo}, condition ${condition}, refund ${formatNPR(refundTotal)} by ${refundMode}${refundVat > 0 ? `, VAT ${refundVat}` : ""}, restock cost ${restockCostTotal + consumablesRestoreCostTotal} paisa${consumablesRestoreCostTotal > 0 ? ` (consumables ${consumablesRestoreCostTotal} paisa)` : ""}`,
+    details: `${voucher.voucherNo}: return of ${sale.invoiceNo}, condition ${condition}, refund ${formatNPR(refundTotal)} by ${refundMode}${refundVat > 0 ? `, VAT ${refundVat}` : ""}, restock cost ${restockCostTotal + consumablesRestoreCostTotal} paisa${consumablesRestoreCostTotal > 0 ? ` (consumables ${consumablesRestoreCostTotal} paisa)` : ""}${commissionReversalTotal > 0 ? `, commission reversed ${commissionReversalTotal} paisa` : ""}`,
   });
 
   return salesReturn;

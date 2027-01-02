@@ -372,6 +372,26 @@ async function main() {
         "sales return voucher is SRN and balanced",
         ret1.returnNo.startsWith("SRN-") && (await voucherBalanced(tx, ret1.voucherId)).balanced,
       );
+      check(
+        "partial return reverses 900 commission and posts Dr 2150 / Cr 6000",
+        ret1.lines[0]?.commissionPaisa === 900 &&
+          (await accountNet(tx, CODES.SALARIES)) === 1800 &&
+          (await accountNet(tx, CODES.COMMISSION_PAYABLE)) === -1800,
+        `${ret1.lines[0]?.commissionPaisa}/${await accountNet(tx, CODES.SALARIES)}/${await accountNet(tx, CODES.COMMISSION_PAYABLE)}`,
+      );
+      {
+        const staffDocPartial = await buildStaffCommission(tx, period);
+        const summary = staffDocPartial.blocks.find((b) => b.kind === "table");
+        const row = summary?.kind === "table" ? summary.rows[0] : undefined;
+        check(
+          "Staff Commission report lists the partial return as a negative line and nets 1800",
+          JSON.stringify(staffDocPartial).includes(ret1.returnNo) &&
+            row?.[0] === "Stylist One" &&
+            row?.[2] === formatNPR(16667) &&
+            row?.[3] === formatNPR(1800),
+          JSON.stringify(row),
+        );
+      }
       const refundMovement = await tx.tillMovement.findFirst({ where: { voucherId: ret1.voucherId } });
       check(
         "cash refund creates REFUND till movement 9416",
@@ -423,6 +443,31 @@ async function main() {
           partyId: customer.id,
         })) === -18834,
       );
+      check(
+        "final return reverses 1800 commission (total reversal 2700 clears 2150 and 6000)",
+        ret2.lines[0]?.commissionPaisa === 1800 &&
+          (await accountNet(tx, CODES.SALARIES)) === 0 &&
+          (await accountNet(tx, CODES.COMMISSION_PAYABLE)) === 0,
+        `${ret2.lines[0]?.commissionPaisa}/${await accountNet(tx, CODES.SALARIES)}/${await accountNet(tx, CODES.COMMISSION_PAYABLE)}`,
+      );
+      {
+        const staffDocFull = await buildStaffCommission(tx, period);
+        const summary = staffDocFull.blocks.find((b) => b.kind === "table");
+        const row = summary?.kind === "table" ? summary.rows[0] : undefined;
+        const returnNo = await tx.salesReturn.findUniqueOrThrow({
+          where: { id: ret2.id },
+          select: { returnNo: true },
+        });
+        check(
+          "Staff Commission report nets to zero after the full return",
+          JSON.stringify(staffDocFull).includes(ret1.returnNo) &&
+            JSON.stringify(staffDocFull).includes(returnNo.returnNo) &&
+            row?.[0] === "Stylist One" &&
+            row?.[2] === formatNPR(0) &&
+            row?.[3] === formatNPR(0),
+          JSON.stringify(row),
+        );
+      }
       const productAfterR2 = await tx.item.findUniqueOrThrow({ where: { id: product.id } });
       check(
         "stock and WAC restored to 10000 / 6600 after full return",

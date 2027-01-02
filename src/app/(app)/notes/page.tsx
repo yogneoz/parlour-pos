@@ -23,6 +23,7 @@ import {
 } from "@/lib/register-filters";
 import { parseRegisterDateFilter } from "@/lib/register-date-server";
 import { VoucherEntryForm } from "@/components/voucher-entry-form";
+import { MANUAL_VOUCHER_BLOCKED_ACCOUNT_CODES } from "@/lib/manual-voucher-service";
 import { createNoteAction } from "./actions";
 
 export const metadata: Metadata = { title: "Credit & Debit Notes" };
@@ -88,11 +89,22 @@ export default async function NotesPage({
   const activeFilterCount =
     [q, kind, status].filter(Boolean).length + dateFilter.activeCount;
 
-  const [accounts, customers, vendors, recent, totalRecent] = await Promise.all([
+  const [accountRows, customers, vendors, recent, totalRecent] = await Promise.all([
     prisma.account.findMany({
-      where: { active: true, isGroup: false, isTill: false },
+      where: {
+        active: true,
+        isGroup: false,
+        isTill: false,
+        code: { notIn: [...MANUAL_VOUCHER_BLOCKED_ACCOUNT_CODES] },
+      },
       orderBy: { code: "asc" },
-      select: { id: true, code: true, name: true, type: true },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        type: true,
+        bankAccount: { select: { type: true } },
+      },
     }),
     prisma.customer.findMany({
       where: { active: true },
@@ -149,6 +161,9 @@ export default async function NotesPage({
   ]);
   const customerNames = new Map(recentCustomers.map((c) => [c.id, c.name]));
   const vendorNames = new Map(recentVendors.map((v) => [v.id, v.name]));
+  const accounts = accountRows
+    .filter((a) => a.bankAccount?.type !== "QR_SETTLEMENT")
+    .map((a) => ({ id: a.id, code: a.code, name: a.name, type: a.type }));
 
   const postedNo =
     posted && /^(CRN|DBN)-\d{4}-\d{4}$/.test(posted) ? posted : null;
@@ -164,8 +179,9 @@ export default async function NotesPage({
           </h1>
           <p className="text-sm text-muted-foreground">
             Post credit notes (CRN) and debit notes (DBN) for returns and adjustments with balanced
-            debit and credit lines and an optional customer or vendor party. Needs the Credit &
-            Debit Notes permission.
+            debit and credit lines. A customer or vendor party is required when a line uses Accounts
+            Receivable (1100) or Accounts Payable (2000). Needs the Credit &amp; Debit Notes
+            permission.
           </p>
         </div>
         <Button asChild>
@@ -334,7 +350,7 @@ export default async function NotesPage({
       {action === "new" && (
         <QuickActionDialog
           title="New credit / debit note"
-          description="Credit notes (CRN) record customer returns or reductions. Debit notes (DBN) record vendor returns or claims. Notes do not change stock: use Voucher Reversal for a full return, or Stock & Inventory for quantity changes."
+          description="Credit notes (CRN) record customer returns or reductions. Debit notes (DBN) record vendor returns or claims. Notes do not change stock: use Voucher Reversal for a full return, or Stock & Inventory for quantity changes. Customer party is required for 1100 lines; vendor party is required for 2000 lines. Control accounts and QR settlement accounts are posted from their own screens."
           closeHref={closeHref}
           className="max-w-4xl"
         >

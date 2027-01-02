@@ -37,6 +37,7 @@ const scripts = [
   "verify-register-filters.ts",
   "verify-route-guards.ts",
   "verify-permissions.ts",
+  "verify-data-integrity.ts",
 ];
 
 const root = process.cwd();

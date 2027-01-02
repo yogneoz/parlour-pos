@@ -14,6 +14,18 @@ export type BankChangeFacts = {
   settlementDestinationCount: number;
 };
 
+/** QR settlement accounts only receive QR sale and due collections and settle through Settlements. */
+export function assertRegularBankForDirectPayment(bank: {
+  type: string;
+  name?: string | null;
+}): void {
+  if (bank.type === "QR_SETTLEMENT") {
+    throw new Error(
+      "QR settlement accounts are only for QR collections. Choose a regular bank account, or use the Settlements page.",
+    );
+  }
+}
+
 /** Return a user-facing block reason, or null when the change is safe. */
 export function bankChangeBlockReason(f: BankChangeFacts): string | null {
   const wasQr = f.existingType === "QR_SETTLEMENT";

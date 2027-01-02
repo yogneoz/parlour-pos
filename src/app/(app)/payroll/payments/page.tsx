@@ -89,7 +89,7 @@ export default async function StaffPaymentsPage({
   const [staffRows, banks, payments, totalPayments] = await Promise.all([
     prisma.staff.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }] }),
     prisma.bankAccount.findMany({
-      where: { active: true, account: { active: true } },
+      where: { active: true, account: { active: true }, type: { not: "QR_SETTLEMENT" } },
       orderBy: { name: "asc" },
       select: { id: true, name: true },
     }),

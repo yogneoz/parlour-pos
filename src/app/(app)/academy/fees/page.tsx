@@ -141,7 +141,7 @@ export default async function AcademyFeesPage({
       },
     }),
     prisma.bankAccount.findMany({
-      where: { active: true, account: { active: true } },
+      where: { active: true, account: { active: true }, type: { not: "QR_SETTLEMENT" } },
       orderBy: { name: "asc" },
       select: { id: true, name: true },
     }),

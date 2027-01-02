@@ -222,16 +222,6 @@ async function main() {
       });
       await postManualVoucher(tx, {
         kind: "JOURNAL",
-        adDate: d2,
-        narration: "Untagged AR entry",
-        lines: [
-          { accountId: receivable, debitPaisa: 4000, creditPaisa: 0 },
-          { accountId: serviceRevenue, debitPaisa: 0, creditPaisa: 4000 },
-        ],
-        userId: admin.id,
-      });
-      await postManualVoucher(tx, {
-        kind: "JOURNAL",
         adDate: prevDate2,
         narration: "Inactive customer old bill",
         party: { type: "CUSTOMER", id: customerInactive.id },
@@ -312,10 +302,8 @@ async function main() {
       );
       const csText = JSON.stringify(cs);
       check(
-        "customer statement excludes other customers and untagged AR lines",
-        !csText.includes("Sale to other customer") &&
-          !csText.includes("Untagged AR entry") &&
-          !csText.includes(customerB.name),
+        "customer statement excludes other customers",
+        !csText.includes("Sale to other customer") && !csText.includes(customerB.name),
       );
       check(
         "customer statement note names the customer sub-ledger and AR 1100",
@@ -502,16 +490,6 @@ async function main() {
         ],
         userId: admin.id,
       });
-      await postManualVoucher(tx, {
-        kind: "JOURNAL",
-        adDate: d2,
-        narration: "Untagged AP entry",
-        lines: [
-          { accountId: petty, debitPaisa: 1000, creditPaisa: 0 },
-          { accountId: payable, debitPaisa: 0, creditPaisa: 1000 },
-        ],
-        userId: admin.id,
-      });
 
       const vs = await buildVendorStatement(tx, fyPeriod, { vendorId: vendorA.id });
       check(
@@ -568,9 +546,8 @@ async function main() {
       );
       const vsText = JSON.stringify(vs);
       check(
-        "vendor statement excludes other vendors and untagged AP lines and names AP 2000",
+        "vendor statement excludes other vendors and names AP 2000",
         !vsText.includes("Bill from other vendor") &&
-          !vsText.includes("Untagged AP entry") &&
           !vsText.includes(vendorB.name) &&
           vsText.includes("vendor sub-ledger") &&
           vsText.includes("Accounts Payable (2000)"),

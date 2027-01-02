@@ -5,14 +5,25 @@
 //   or cost-of-sales account.
 // - CREDIT_NOTE (prefix CRN) and DEBIT_NOTE (prefix DBN): balanced vouchers for returns and
 //   adjustments; they do not change stock quantities.
-// - Optional party: attached to the Accounts Receivable (1100) lines for a customer or the
-//   Accounts Payable (2000) lines for a vendor, so party sub-ledgers stay correct.
+// - Party: required when a line uses Accounts Receivable (1100) for a customer or Accounts
+//   Payable (2000) for a vendor, so party sub-ledgers stay correct. A voucher cannot mix both.
 // - Cash in Till (1000) is not allowed here: till cash must go through the till service so
 //   the drawer and the ledger stay matched.
+// - Other control accounts (customer advances, staff advances/payables, student accounts) and
+//   QR settlement bank accounts are not allowed here: use their own transaction screens.
 
 import { postVoucher, audit, type Tx } from "@/lib/accounting/post";
 import { CODES } from "@/lib/coa";
 import { formatNPR, MAX_PAISA } from "@/lib/money";
+
+export const MANUAL_VOUCHER_BLOCKED_ACCOUNT_CODES: readonly string[] = [
+  CODES.CUSTOMER_ADVANCES,
+  CODES.STUDENT_RECEIVABLE,
+  CODES.STAFF_ADVANCES,
+  CODES.COMMISSION_PAYABLE,
+  CODES.SALARY_PAYABLE,
+  CODES.STUDENT_ADVANCES,
+];
 
 export type ManualVoucherKind = "JOURNAL" | "EXPENSE" | "CREDIT_NOTE" | "DEBIT_NOTE";
 
@@ -106,7 +117,15 @@ export async function postManualVoucher(tx: Tx, input: PostManualVoucherInput) {
   const accountIds = [...new Set(cleaned.map((l) => l.accountId))];
   const accounts = await tx.account.findMany({
     where: { id: { in: accountIds } },
-    select: { id: true, code: true, type: true, isGroup: true, isTill: true, active: true },
+    select: {
+      id: true,
+      code: true,
+      type: true,
+      isGroup: true,
+      isTill: true,
+      active: true,
+      bankAccount: { select: { type: true } },
+    },
   });
   if (accounts.length !== accountIds.length) {
     throw new Error("A line refers to an account that does not exist.");
@@ -120,6 +139,19 @@ export async function postManualVoucher(tx: Tx, input: PostManualVoucherInput) {
   if (accounts.some((a) => a.isTill || a.code === CODES.CASH_TILL)) {
     throw new Error(
       "Do not post directly to Cash in Till. Use Till → Cash out or Cash in so the drawer and ledger stay matched.",
+    );
+  }
+  const blockedAccount = accounts.find((a) =>
+    MANUAL_VOUCHER_BLOCKED_ACCOUNT_CODES.includes(a.code),
+  );
+  if (blockedAccount) {
+    throw new Error(
+      `Account ${blockedAccount.code} is controlled by its own transaction screen and cannot be posted from a manual voucher.`,
+    );
+  }
+  if (accounts.some((a) => a.bankAccount?.type === "QR_SETTLEMENT")) {
+    throw new Error(
+      "Do not post directly to a QR settlement account. QR collections are settled from the Settlements page.",
     );
   }
   const accountById = new Map(accounts.map((a) => [a.id, a]));
@@ -136,6 +168,12 @@ export async function postManualVoucher(tx: Tx, input: PostManualVoucherInput) {
     }
   }
 
+  const receivable = accounts.find((a) => a.code === CODES.RECEIVABLE);
+  const payable = accounts.find((a) => a.code === CODES.PAYABLE);
+  const touchesReceivable =
+    !!receivable && cleaned.some((l) => l.accountId === receivable.id);
+  const touchesPayable = !!payable && cleaned.some((l) => l.accountId === payable.id);
+
   let partyType: "CUSTOMER" | "VENDOR" | null = null;
   let partyId: string | null = null;
   let partyName = "";
@@ -145,39 +183,46 @@ export async function postManualVoucher(tx: Tx, input: PostManualVoucherInput) {
       throw new Error("Choose Customer or Vendor as the party type.");
     }
     if (!party.id) throw new Error("Choose a party or leave it empty.");
-    if (party.type === "CUSTOMER") {
-      const customer = await tx.customer.findUnique({
-        where: { id: party.id },
-        select: { id: true, name: true, active: true },
-      });
-      if (!customer || !customer.active) {
-        throw new Error("Choose an active customer, or leave the party empty.");
-      }
-      const receivable = accounts.find((a) => a.code === CODES.RECEIVABLE);
-      if (!receivable || !cleaned.some((l) => l.accountId === receivable.id)) {
-        throw new Error("A customer party needs a line on Accounts Receivable (1100).");
-      }
-      partyType = "CUSTOMER";
-      partyId = customer.id;
-      partyName = customer.name;
-      partyAccountId = receivable.id;
-    } else {
-      const vendor = await tx.vendor.findUnique({
-        where: { id: party.id },
-        select: { id: true, name: true, active: true },
-      });
-      if (!vendor || !vendor.active) {
-        throw new Error("Choose an active vendor, or leave the party empty.");
-      }
-      const payable = accounts.find((a) => a.code === CODES.PAYABLE);
-      if (!payable || !cleaned.some((l) => l.accountId === payable.id)) {
-        throw new Error("A vendor party needs a line on Accounts Payable (2000).");
-      }
-      partyType = "VENDOR";
-      partyId = vendor.id;
-      partyName = vendor.name;
-      partyAccountId = payable.id;
+  }
+  if (touchesReceivable && touchesPayable) {
+    throw new Error(
+      "A manual voucher cannot mix Accounts Receivable (1100) and Accounts Payable (2000).",
+    );
+  }
+  if (party && party.type === "CUSTOMER") {
+    const customer = await tx.customer.findUnique({
+      where: { id: party.id },
+      select: { id: true, name: true, active: true },
+    });
+    if (!customer || !customer.active) {
+      throw new Error("Choose an active customer, or leave the party empty.");
     }
+    if (!receivable || !touchesReceivable) {
+      throw new Error("A customer party needs a line on Accounts Receivable (1100).");
+    }
+    partyType = "CUSTOMER";
+    partyId = customer.id;
+    partyName = customer.name;
+    partyAccountId = receivable.id;
+  } else if (party && party.type === "VENDOR") {
+    const vendor = await tx.vendor.findUnique({
+      where: { id: party.id },
+      select: { id: true, name: true, active: true },
+    });
+    if (!vendor || !vendor.active) {
+      throw new Error("Choose an active vendor, or leave the party empty.");
+    }
+    if (!payable || !touchesPayable) {
+      throw new Error("A vendor party needs a line on Accounts Payable (2000).");
+    }
+    partyType = "VENDOR";
+    partyId = vendor.id;
+    partyName = vendor.name;
+    partyAccountId = payable.id;
+  } else if (touchesReceivable) {
+    throw new Error("Choose a Customer party for Accounts Receivable (1100) lines.");
+  } else if (touchesPayable) {
+    throw new Error("Choose a Vendor party for Accounts Payable (2000) lines.");
   }
 
   const voucher = await postVoucher(tx, {

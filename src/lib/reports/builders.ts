@@ -1271,14 +1271,30 @@ export async function buildVatSummary(db: Tx, period: ReportPeriod): Promise<Rep
 // ---------------------------------------------------------------------------
 
 export async function buildStaffCommission(db: Tx, period: ReportPeriod): Promise<ReportDocument> {
-  const [company, sales] = await Promise.all([
+  const [company, sales, returns] = await Promise.all([
     companyName(db),
     db.sale.findMany({
       where: {
         adDate: { gte: period.from, lte: period.to },
         voucher: { status: { not: "REVERSED" } },
       },
-      include: { items: { where: { staffId: { not: null } } } },
+      include: { items: true },
+      orderBy: [{ adDate: "asc" }, { createdAt: "asc" }],
+    }),
+    db.salesReturn.findMany({
+      where: {
+        adDate: { gte: period.from, lte: period.to },
+        voucher: { status: { not: "REVERSED" } },
+      },
+      include: {
+        lines: {
+          include: {
+            saleItem: {
+              select: { staffId: true, staffName: true, commissionRateBp: true },
+            },
+          },
+        },
+      },
       orderBy: [{ adDate: "asc" }, { createdAt: "asc" }],
     }),
   ]);
@@ -1287,39 +1303,115 @@ export async function buildStaffCommission(db: Tx, period: ReportPeriod): Promis
     string,
     { name: string; lines: number; netSales: number; commission: number }
   >();
+  const staffEntry = (staffId: string, name: string | null) => {
+    const entry = byStaff.get(staffId) ?? {
+      name: name ?? "Unknown staff",
+      lines: 0,
+      netSales: 0,
+      commission: 0,
+    };
+    byStaff.set(staffId, entry);
+    return entry;
+  };
   let totalNet = 0;
   let totalCommission = 0;
   let totalLines = 0;
-  const rowsDetailed: string[][] = [];
+  const detailed: Array<{ adDate: Date; createdAt: Date; row: string[] }> = [];
+
+  // Sales: net sales after line discount and the allocated bill discount (VAT excluded).
   for (const s of sales) {
-    for (const item of s.items) {
-      const key = item.staffId ?? "unknown";
-      const entry = byStaff.get(key) ?? {
-        name: item.staffName ?? "Unknown staff",
-        lines: 0,
-        netSales: 0,
-        commission: 0,
-      };
-      const net = item.lineTotalPaisa - item.discountPaisa;
+    const itemNets = s.items.map((item) => Math.max(0, item.lineTotalPaisa - item.discountPaisa));
+    const netBeforeBillTotal = itemNets.reduce((sum, net) => sum + net, 0);
+    const billShares: number[] = [];
+    let allocatedBill = 0;
+    for (let i = 0; i < s.items.length; i++) {
+      const remaining = Math.max(0, s.discountPaisa - allocatedBill);
+      const share =
+        i === s.items.length - 1
+          ? Math.min(itemNets[i], remaining)
+          : Math.min(
+              itemNets[i],
+              remaining,
+              netBeforeBillTotal > 0 && itemNets[i] > 0
+                ? allocateProportional(s.discountPaisa, itemNets[i], netBeforeBillTotal)
+                : 0,
+            );
+      billShares.push(share);
+      allocatedBill += share;
+    }
+    // Spread any rounding remainder so the shares add up to the exact bill discount.
+    let billLeftover = Math.max(0, s.discountPaisa - allocatedBill);
+    for (let i = 0; billLeftover > 0 && i < s.items.length; i++) {
+      const extra = Math.min(Math.max(0, itemNets[i] - billShares[i]), billLeftover);
+      billShares[i] += extra;
+      billLeftover -= extra;
+    }
+    for (let i = 0; i < s.items.length; i++) {
+      const item = s.items[i];
+      if (!item.staffId) continue;
+      const entry = staffEntry(item.staffId, item.staffName);
+      const lineNet = itemNets[i];
+      const net = lineNet - (billShares[i] ?? 0);
       entry.lines += 1;
       entry.netSales += net;
       entry.commission += item.commissionPaisa;
-      byStaff.set(key, entry);
       totalNet += net;
       totalCommission += item.commissionPaisa;
       totalLines += 1;
-      rowsDetailed.push([
-        formatBsReadable(s.bsDate),
-        s.invoiceNo,
-        entry.name,
-        item.itemName,
-        `${formatQtyFromMilli(item.qtyMilli)} ${item.unit}`,
-        fmt(net),
-        `${(item.commissionRateBp / 100).toFixed(2)}%`,
-        fmt(item.commissionPaisa),
-      ]);
+      detailed.push({
+        adDate: s.adDate,
+        createdAt: s.createdAt,
+        row: [
+          formatBsReadable(s.bsDate),
+          s.invoiceNo,
+          entry.name,
+          item.itemName,
+          `${formatQtyFromMilli(item.qtyMilli)} ${item.unit}`,
+          fmt(net),
+          `${(item.commissionRateBp / 100).toFixed(2)}%`,
+          fmt(item.commissionPaisa),
+        ],
+      });
     }
   }
+
+  // Sales returns: reverse the same net sales and stored commission for each staff line.
+  for (const r of returns) {
+    for (const line of r.lines) {
+      const saleItem = line.saleItem;
+      if (!saleItem.staffId) continue;
+      const entry = staffEntry(saleItem.staffId, saleItem.staffName);
+      const net = -line.netPaisa;
+      const commission = -line.commissionPaisa;
+      entry.lines += 1;
+      entry.netSales += net;
+      entry.commission += commission;
+      totalNet += net;
+      totalCommission += commission;
+      totalLines += 1;
+      detailed.push({
+        adDate: r.adDate,
+        createdAt: r.createdAt,
+        row: [
+          formatBsReadable(r.bsDate),
+          r.returnNo,
+          entry.name,
+          line.itemName,
+          `-${formatQtyFromMilli(line.qtyMilli)} ${line.unit}`,
+          fmt(net),
+          `${(saleItem.commissionRateBp / 100).toFixed(2)}%`,
+          fmt(commission),
+        ],
+      });
+    }
+  }
+  const rowsDetailed = detailed
+    .sort(
+      (a, b) =>
+        a.adDate.getTime() - b.adDate.getTime() ||
+        a.createdAt.getTime() - b.createdAt.getTime(),
+    )
+    .map((e) => e.row);
 
   const summaryRows = [...byStaff.values()]
     .sort((a, b) => b.commission - a.commission || a.name.localeCompare(b.name))
@@ -1343,14 +1435,14 @@ export async function buildStaffCommission(db: Tx, period: ReportPeriod): Promis
         footer: summaryRows.length
           ? [["Total", String(totalLines), fmt(totalNet), fmt(totalCommission)]]
           : undefined,
-        emptyText: "No staff-linked sale lines in this period.",
+        emptyText: "No staff-linked sale or return lines in this period.",
       },
-      { kind: "heading", text: "Sale lines" },
+      { kind: "heading", text: "Sale and return lines" },
       {
         kind: "table",
         columns: [
           { label: "Date (BS)" },
-          { label: "Invoice" },
+          { label: "Invoice / return" },
           { label: "Staff" },
           { label: "Item" },
           { label: "Qty", align: "right" },
@@ -1362,11 +1454,11 @@ export async function buildStaffCommission(db: Tx, period: ReportPeriod): Promis
         footer: rowsDetailed.length
           ? [["Total", "", "", "", "", fmt(totalNet), "", fmt(totalCommission)]]
           : undefined,
-        emptyText: "No staff-linked sale lines in this period.",
+        emptyText: "No staff-linked sale or return lines in this period.",
       },
       {
         kind: "note",
-        text: "Commission is calculated on each staff-linked line after line discount, using the staff rate at the time of sale. Earned commission posts to account 6000 Staff Salaries & Commissions and 2150 Staff Commission Payable. Pay staff from the Payments menu or a journal voucher.",
+        text: "Commission is calculated on each staff-linked line after discounts, using the staff rate at the time of sale. Sales posts Dr 6000 Staff Salaries & Commissions / Cr 2150 Staff Commission Payable. Sales returns reverse the proportional commission with Dr 2150 / Cr 6000 and show as negative lines in this report. Pay earned commission from Staff → Payments, not a journal voucher.",
       },
     ],
   };

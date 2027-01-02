@@ -832,6 +832,7 @@ model SalesReturnLine {
   discountPaisa    Int    @default(0)
   vatPaisa         Int    @default(0)
   netPaisa         Int
+  commissionPaisa  Int    @default(0)
   restockQtyMilli  Int    @default(0)
   unitCostPaisa    Int    @default(0)
   restockCostPaisa Int    @default(0)

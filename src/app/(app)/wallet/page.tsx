@@ -104,7 +104,7 @@ export default async function WalletPage({
     }),
     prisma.walletTransaction.count({ where: txWhere }),
     prisma.bankAccount.findMany({
-      where: { active: true, account: { active: true } },
+      where: { active: true, account: { active: true }, type: { not: "QR_SETTLEMENT" } },
       orderBy: { name: "asc" },
       select: { id: true, name: true },
     }),

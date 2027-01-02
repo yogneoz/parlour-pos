@@ -27,7 +27,7 @@ export const metadata: Metadata = { title: "Purchases" };
 const MODE_LABEL: Record<string, string> = {
   CREDIT: "Credit (payable)",
   CASH: "Cash",
-  BANK: "Bank / QR",
+  BANK: "Bank",
 };
 
 function paymentLabel(paymentMode: string, bankName?: string | null) {
@@ -47,7 +47,7 @@ const MODE_OPTIONS = [
   { value: "", label: "All payments" },
   { value: "CREDIT", label: "Credit" },
   { value: "CASH", label: "Cash" },
-  { value: "BANK", label: "Bank / QR" },
+  { value: "BANK", label: "Bank" },
 ];
 
 export default async function PurchasesPage({

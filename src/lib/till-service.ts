@@ -13,6 +13,7 @@ import { dualDate, nepalToday } from "@/lib/dates";
 import { MAX_PAISA } from "@/lib/money";
 import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/post";
 import { expectedCashPaisa } from "@/lib/till";
+import { assertRegularBankForDirectPayment } from "@/lib/bank-account-guards";
 
 type TillCounterpart = { id: string; name: string; isCash: boolean; isBank: boolean };
 
@@ -26,13 +27,17 @@ async function loadTillCounterpart(
   accountId: string,
   purpose: string,
 ): Promise<TillCounterpart> {
-  const counterpart = await tx.account.findUnique({ where: { id: accountId } });
+  const counterpart = await tx.account.findUnique({
+    where: { id: accountId },
+    include: { bankAccount: { select: { type: true } } },
+  });
   if (!counterpart || !counterpart.active || counterpart.isGroup) {
     throw new Error(`Choose a valid ledger account for the ${purpose}.`);
   }
   if (counterpart.code === CODES.CASH_TILL || counterpart.isTill) {
     throw new Error("Choose an account other than Cash in Till.");
   }
+  if (counterpart.bankAccount) assertRegularBankForDirectPayment(counterpart.bankAccount);
   return counterpart;
 }
 
@@ -152,7 +157,10 @@ export async function addTillMovement(
   }
   if (amountPaisa > MAX_PAISA) throw new Error("Amount is too large.");
 
-  const counterpart = await tx.account.findUnique({ where: { id: accountId } });
+  const counterpart = await tx.account.findUnique({
+    where: { id: accountId },
+    include: { bankAccount: { select: { type: true } } },
+  });
   if (!counterpart || !counterpart.active || counterpart.isGroup) {
     throw new Error("Choose a valid ledger account.");
   }
@@ -162,6 +170,7 @@ export async function addTillMovement(
   if (counterpart.isTill) {
     throw new Error("Choose an account other than the till account.");
   }
+  if (counterpart.bankAccount) assertRegularBankForDirectPayment(counterpart.bankAccount);
 
   const tillAccountId = await accountIdByCode(tx, CODES.CASH_TILL);
   const cashLike = counterpart.isCash || counterpart.isBank;

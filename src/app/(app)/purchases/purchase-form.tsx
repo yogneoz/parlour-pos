@@ -292,7 +292,7 @@ export function PurchaseForm({
           >
             <option value="CREDIT">Credit (vendor payable)</option>
             <option value="CASH">Cash (from open till)</option>
-            <option value="BANK">Bank / QR account</option>
+            <option value="BANK">Bank account</option>
           </Select>
         </Field>
         {paymentMode === "BANK" && (

@@ -71,7 +71,7 @@ export function VendorPaymentForm({
         </Field>
         <Field label="Paid from">
           <Select name="mode" value={mode} onChange={(e) => setMode(e.target.value as "CASH" | "BANK")}>
-            <option value="BANK">Bank / QR account</option>
+            <option value="BANK">Bank account</option>
             <option value="CASH">Cash (from open till)</option>
           </Select>
         </Field>

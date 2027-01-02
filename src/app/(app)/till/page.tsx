@@ -142,7 +142,7 @@ export default async function TillPage({
     },
   });
 
-  const accounts = await prisma.account.findMany({
+  const accountRows = await prisma.account.findMany({
     where: { active: true, isGroup: false, isTill: false },
     orderBy: { code: "asc" },
     select: {
@@ -153,8 +153,20 @@ export default async function TillPage({
       classification: true,
       isCash: true,
       isBank: true,
+      bankAccount: { select: { type: true } },
     },
   });
+  const accounts = accountRows
+    .filter((a) => a.bankAccount?.type !== "QR_SETTLEMENT")
+    .map((a) => ({
+      id: a.id,
+      code: a.code,
+      name: a.name,
+      type: a.type,
+      classification: a.classification,
+      isCash: a.isCash,
+      isBank: a.isBank,
+    }));
 
   const expected = openSession
     ? expectedCashPaisa(openSession.openingFloatPaisa, openSession.movements)

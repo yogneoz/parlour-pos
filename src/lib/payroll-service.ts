@@ -18,6 +18,7 @@ import { CODES } from "@/lib/coa";
 import { BS_MONTHS, adToBs, bsToAd, dualDate, nepalToday } from "@/lib/dates";
 import type { VoucherLineInput } from "@/lib/accounting/voucher";
 import { formatNPR, MAX_PAISA } from "@/lib/money";
+import { assertRegularBankForDirectPayment } from "@/lib/bank-account-guards";
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
@@ -131,6 +132,7 @@ async function resolveMoneyAccount(
     if (!bank || !bank.active || !bank.account.active) {
       throw new Error("Choose an active bank account.");
     }
+    assertRegularBankForDirectPayment(bank);
     return { mode: "BANK", accountId: bank.accountId, tillId: null, sessionId: null, bankAccountId };
   }
   throw new Error("Choose Cash or Bank.");

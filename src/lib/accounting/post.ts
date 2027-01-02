@@ -3,10 +3,24 @@
 
 import type { Prisma } from "@prisma/client";
 import { assertBalanced, type VoucherLineInput } from "@/lib/accounting/voucher";
+import { CODES } from "@/lib/coa";
 import { dualDate, nepalToday } from "@/lib/dates";
 import { assertOpenFiscalYearForDate } from "@/lib/fiscal-year-lookup";
 
 export type Tx = Prisma.TransactionClient;
+
+type PartyTagType = "CUSTOMER" | "VENDOR" | "STAFF" | "STUDENT";
+const PARTY_TAG_TYPES: readonly PartyTagType[] = ["CUSTOMER", "VENDOR", "STAFF", "STUDENT"];
+const CONTROL_ACCOUNT_PARTY: Record<string, PartyTagType> = {
+  [CODES.RECEIVABLE]: "CUSTOMER",
+  [CODES.PAYABLE]: "VENDOR",
+  [CODES.CUSTOMER_ADVANCES]: "CUSTOMER",
+  [CODES.STAFF_ADVANCES]: "STAFF",
+  [CODES.COMMISSION_PAYABLE]: "STAFF",
+  [CODES.SALARY_PAYABLE]: "STAFF",
+  [CODES.STUDENT_RECEIVABLE]: "STUDENT",
+  [CODES.STUDENT_ADVANCES]: "STUDENT",
+};
 
 export type PostVoucherInput = {
   type: string;
@@ -69,7 +83,7 @@ export async function postVoucher(tx: Tx, input: PostVoucherInput) {
   const accountIds = [...new Set(input.lines.map((l) => l.accountId))];
   const accounts = await tx.account.findMany({
     where: { id: { in: accountIds } },
-    select: { id: true, isGroup: true, active: true },
+    select: { id: true, code: true, isGroup: true, active: true },
   });
   if (accounts.length !== accountIds.length) {
     throw new Error("A voucher line refers to an account that does not exist.");
@@ -79,6 +93,73 @@ export async function postVoucher(tx: Tx, input: PostVoucherInput) {
   }
   if (accounts.some((a) => !a.active)) {
     throw new Error("Cannot post to an inactive account.");
+  }
+
+  // Party tags must be complete, valid and correct for every control account.
+  const accountById = new Map(accounts.map((a) => [a.id, a]));
+  const partyIds: Record<PartyTagType, Set<string>> = {
+    CUSTOMER: new Set(),
+    VENDOR: new Set(),
+    STAFF: new Set(),
+    STUDENT: new Set(),
+  };
+  for (const line of input.lines) {
+    const tagRaw = (line.partyType ?? null) as string | null;
+    const tagId = line.partyId ?? null;
+    if ((tagRaw === null) !== (tagId === null || tagId === "")) {
+      throw new Error("A party-tagged voucher line needs both a party type and a party id.");
+    }
+    const account = accountById.get(line.accountId)!;
+    const required = CONTROL_ACCOUNT_PARTY[account.code];
+    if (required && (tagRaw !== required || !tagId)) {
+      throw new Error(`Account ${account.code} needs a ${required} party tag.`);
+    }
+    if (tagRaw !== null) {
+      if (!PARTY_TAG_TYPES.includes(tagRaw as PartyTagType)) {
+        throw new Error("A voucher line has an unknown party type.");
+      }
+      if (!tagId) {
+        throw new Error("A party-tagged voucher line needs both a party type and a party id.");
+      }
+      partyIds[tagRaw as PartyTagType].add(tagId);
+    }
+  }
+  const [customers, vendors, staff, students] = await Promise.all([
+    partyIds.CUSTOMER.size
+      ? tx.customer.findMany({
+          where: { id: { in: [...partyIds.CUSTOMER] } },
+          select: { id: true },
+        })
+      : [],
+    partyIds.VENDOR.size
+      ? tx.vendor.findMany({
+          where: { id: { in: [...partyIds.VENDOR] } },
+          select: { id: true },
+        })
+      : [],
+    partyIds.STAFF.size
+      ? tx.staff.findMany({
+          where: { id: { in: [...partyIds.STAFF] } },
+          select: { id: true },
+        })
+      : [],
+    partyIds.STUDENT.size
+      ? tx.student.findMany({
+          where: { id: { in: [...partyIds.STUDENT] } },
+          select: { id: true },
+        })
+      : [],
+  ]);
+  const partyChecks: Array<[PartyTagType, Set<string>, number, string]> = [
+    ["CUSTOMER", partyIds.CUSTOMER, customers.length, "customer"],
+    ["VENDOR", partyIds.VENDOR, vendors.length, "vendor"],
+    ["STAFF", partyIds.STAFF, staff.length, "staff member"],
+    ["STUDENT", partyIds.STUDENT, students.length, "student"],
+  ];
+  for (const [, ids, found, label] of partyChecks) {
+    if (ids.size !== found) {
+      throw new Error(`A voucher line refers to a ${label} that does not exist.`);
+    }
   }
 
   const { adDate, bsDate } = dualDate(input.adDate);

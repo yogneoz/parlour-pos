@@ -1489,3 +1489,10 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   toggle and no-flash startup script, and Refresh buttons for server recalculation. Month and
   quarter filters now show only the 12 months and 4 quarters (Q1-Q4) of the selected fiscal
   year, and register/report/VAT filters default to that year. Bumped `public/sw.js` to v42.
+- Data integrity audit: `postVoucher` now validates every party tag and requires the correct
+  existing party on control accounts; sales returns reverse staff commission and store it on
+  `SalesReturnLine` (migration `20270102140000_sales_return_commission`); the Staff Commission
+  report includes returns; manual vouchers require AR/AP parties and reject controlled and QR
+  settlement accounts; direct bank flows and their pickers reject QR settlement accounts, and
+  their payment labels now say Bank account. Added `src/lib/data-integrity.ts` and
+  `scripts/verify-data-integrity.ts` to `npm run check`. Bumped `public/sw.js` cache to v50.

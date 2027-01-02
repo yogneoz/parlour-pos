@@ -7,6 +7,7 @@ import { CODES } from "@/lib/coa";
 import { dualDate, nepalToday } from "@/lib/dates";
 import { formatNPR, MAX_PAISA } from "@/lib/money";
 import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/post";
+import { assertRegularBankForDirectPayment } from "@/lib/bank-account-guards";
 
 export type WalletTopUpInput = {
   customerId: string;
@@ -50,6 +51,7 @@ export async function topUpWallet(tx: Tx, input: WalletTopUpInput) {
     if (!row || !row.active || !row.account.active) {
       throw new Error("Choose an active bank account.");
     }
+    assertRegularBankForDirectPayment(row);
     bank = { id: row.id, name: row.name, accountId: row.accountId };
     debitAccountId = row.accountId;
   }

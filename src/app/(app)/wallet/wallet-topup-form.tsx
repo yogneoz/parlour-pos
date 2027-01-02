@@ -43,7 +43,7 @@ export function WalletTopUpForm({
       <Field label="Received by">
         <Select name="mode" value={mode} onChange={(e) => setMode(e.target.value as "CASH" | "BANK")}>
           <option value="CASH">Cash (into open till)</option>
-          <option value="BANK">Bank / QR account</option>
+          <option value="BANK">Bank account</option>
         </Select>
       </Field>
       {mode === "BANK" && (

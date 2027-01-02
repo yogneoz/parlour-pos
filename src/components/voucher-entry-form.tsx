@@ -105,6 +105,15 @@ function buildEntry(
   if (!lineError && partyType === "VENDOR" && !touchesPayable) {
     lineError = "A vendor party needs a line on Accounts Payable (2000).";
   }
+  if (!lineError && touchesReceivable && touchesPayable) {
+    lineError = "A manual voucher cannot mix Accounts Receivable (1100) and Accounts Payable (2000).";
+  }
+  if (!lineError && touchesReceivable && partyType !== "CUSTOMER") {
+    lineError = "Choose a Customer party for Accounts Receivable (1100) lines.";
+  }
+  if (!lineError && touchesPayable && partyType !== "VENDOR") {
+    lineError = "Choose a Vendor party for Accounts Payable (2000) lines.";
+  }
 
   return { lineError, totalDebit, totalCredit, prepared };
 }
@@ -227,13 +236,17 @@ export function VoucherEntryForm({
           />
           <BsDateHint value={date} />
         </Field>
-        <Field label="Party (optional)" className="sm:col-span-2" hint="Customer links to 1100 lines. Vendor links to 2000 lines.">
+        <Field
+          label="Party (required for 1100 or 2000 lines)"
+          className="sm:col-span-2"
+          hint="Customer is required when a line uses Accounts Receivable (1100). Vendor is required when a line uses Accounts Payable (2000)."
+        >
           <SearchableSelect
             name="party"
             value={party}
             onChange={setParty}
             options={partyOptions}
-            placeholder="No party"
+            placeholder="No party (not for AR/AP)"
             searchPlaceholder="Search customer or vendor..."
           />
         </Field>
@@ -337,8 +350,8 @@ export function VoucherEntryForm({
             )}
           </div>
           <p className="text-[11px] leading-snug text-muted-foreground">
-            {currentKind.summary} Cash in Till is not available here: use Till → Cash in / cash out
-            for drawer cash.
+            {currentKind.summary} Cash in Till, customer/staff advances, other control accounts and
+            QR settlement accounts are not available here: use their own transaction screens.
           </p>
           {lineError && <p className="text-[11px] text-destructive">{lineError}</p>}
         </div>
