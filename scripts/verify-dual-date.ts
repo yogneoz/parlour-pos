@@ -303,6 +303,12 @@ async function main() {
       );
       check("manual batch with an out-of-calendar expiry date is rejected", batchOut.includes("past the end of the BS calendar"), batchOut);
 
+      // Remove the manual test batches (they have no stock movement) so the close gate
+      // sees a consistent database.
+      await tx.itemBatch.deleteMany({
+        where: { itemId: product.id, batchNo: { in: ["DD-MAN", "DD-BARE"] } },
+      });
+
       // Fiscal year close snapshots.
       const range = fiscalYearRange("2082/83");
       await createFiscalYear(tx, {

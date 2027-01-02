@@ -228,7 +228,7 @@ export function BackupPanel({
           <CardTitle className="text-base">Restore from an uploaded file</CardTitle>
           <CardDescription>
             Use a backup file from another computer or a USB drive. The file is checked (SQLite
-            integrity and Parlour POS tables) before anything is replaced.
+            integrity, Parlour POS tables and accounting data integrity) before anything is replaced.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">

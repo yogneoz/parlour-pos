@@ -47,8 +47,9 @@ export default async function YearEndPage({
           <h1 className="text-xl font-bold tracking-tight">Year-end Close &amp; Lock</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
             Closing a fiscal year posts a Year-end Closing voucher (CLS) that moves every income,
-            COGS and expense balance to Retained Earnings (3100). A closed year rejects new
-            vouchers, reversals and backdated entries so filed reports stay fixed.
+            COGS and expense balance to Retained Earnings (3100). Closing runs the data integrity
+            check and stops when any issue is found. A closed year rejects new vouchers, reversals
+            and backdated entries so filed reports stay fixed.
           </p>
         </div>
         <Button asChild variant="outline" size="sm">

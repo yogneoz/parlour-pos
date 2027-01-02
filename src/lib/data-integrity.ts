@@ -1585,3 +1585,11 @@ export async function collectDataIntegrityIssues(db: Tx): Promise<IntegrityRepor
 
   return { ok: issues.length === 0, issues };
 }
+
+/** Short issue summary for error messages and forms. */
+export function formatIntegrityIssues(report: IntegrityReport, limit = 3): string {
+  const shown = report.issues.slice(0, limit).map((issue) => `${issue.code}: ${issue.message}`);
+  const extra = report.issues.length - shown.length;
+  const more = extra > 0 ? `; and ${extra} more issue${extra === 1 ? "" : "s"}` : "";
+  return `${shown.join("; ")}${more}`;
+}

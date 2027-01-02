@@ -1505,3 +1505,8 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   RECEIPT or return voucher is flagged. Added a due sales return, opening balances, a reversed
   credit sale, return-party mismatch, orphan voucher and deliberate ledger/control mismatch
   checks to `scripts/verify-data-integrity.ts` (28 checks). No schema change.
+- Restore validation and year-end close now run `collectDataIntegrityIssues()` and block on any
+  issue. `validateBackup()` rejects backups with data integrity problems, and
+  `closeFiscalYear()` refuses to close until issues are fixed. Added restore-gate checks to
+  `scripts/verify-phase4.ts` and close-gate checks to `scripts/verify-data-integrity.ts`
+  (30 checks). No schema change.

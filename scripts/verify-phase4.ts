@@ -11,12 +11,13 @@ try {
   // .env may already be loaded.
 }
 
-import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { PrismaClient } from "@prisma/client";
 import { prisma, ensureWal } from "../src/lib/db";
 import { CODES } from "../src/lib/coa";
-import { adToFiscalYear, formatAdDate, nepalToday } from "../src/lib/dates";
+import { adToBs, adToFiscalYear, formatAdDate, nepalToday } from "../src/lib/dates";
 import { openTill, addTillMovement } from "../src/lib/till-service";
 import { createSale } from "../src/lib/sales-service";
 import { collectCustomerDue } from "../src/lib/dues-service";
@@ -448,6 +449,58 @@ async function main() {
     const check1 = await validateBackup(filePath);
     check("backup passes validation with table counts", check1.ok && check1.counts.users >= 2 && check1.counts.accounts >= 28, JSON.stringify(check1));
     check("backup created an audit entry", (await prisma.auditLog.count({ where: { action: "BACKUP_CREATE" } })) >= 1);
+
+    // Restore gate: a backup with an accounting integrity issue must be rejected.
+    const tamperedCopy = path.join(tmpDir, "tampered.db");
+    copyFileSync(filePath, tamperedCopy);
+    const tamperClient = new PrismaClient({ datasourceUrl: `file:${tamperedCopy.replace(/\\/g, "/")}` });
+    try {
+      const tamperAdmin = await tamperClient.user.findFirstOrThrow({ where: { role: "ADMIN", active: true } });
+      const arAccount = await tamperClient.account.findUniqueOrThrow({ where: { code: CODES.RECEIVABLE } });
+      const revenueAccount = await tamperClient.account.findUniqueOrThrow({ where: { code: CODES.SERVICE_REVENUE } });
+      const stamp = nepalToday();
+      await tamperClient.voucher.create({
+        data: {
+          voucherNo: "DI-TAMPER-0001",
+          type: "JOURNAL",
+          adDate: stamp,
+          bsDate: adToBs(stamp),
+          bsFiscalYear: adToFiscalYear(stamp),
+          narration: "Deliberately untagged AR line",
+          totalPaisa: 1000,
+          createdById: tamperAdmin.id,
+          lines: {
+            create: [
+              { accountId: arAccount.id, debitPaisa: 1000, creditPaisa: 0 },
+              { accountId: revenueAccount.id, debitPaisa: 0, creditPaisa: 1000 },
+            ],
+          },
+        },
+      });
+    } finally {
+      await tamperClient.$disconnect();
+    }
+    const tamperedCheck = await validateBackup(tamperedCopy);
+    check(
+      "backup with a data integrity issue is rejected",
+      !tamperedCheck.ok &&
+        tamperedCheck.error.includes("data integrity check") &&
+        tamperedCheck.error.includes("CONTROL_ACCOUNT_TAG"),
+      JSON.stringify(tamperedCheck),
+    );
+    const voucherCountBeforeBlocked = await prisma.voucher.count();
+    let blockedRestoreError = "";
+    try {
+      await restoreBackup(tamperedCopy);
+    } catch (err) {
+      blockedRestoreError = err instanceof Error ? err.message : String(err);
+    }
+    check(
+      "restore blocks a backup with data integrity issues and leaves data unchanged",
+      blockedRestoreError.includes("data integrity check") &&
+        (await prisma.voucher.count()) === voucherCountBeforeBlocked,
+      blockedRestoreError,
+    );
 
     const garbage = path.join(tmpDir, "not-a-db.db");
     writeFileSync(garbage, "this is not a database file at all, just text padding padding padding padding");

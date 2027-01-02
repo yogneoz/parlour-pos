@@ -7,6 +7,7 @@ import { PrismaClient } from "@prisma/client";
 import { configureSqliteConnection, prisma } from "@/lib/db";
 import { runUnderMaintenance } from "@/lib/maintenance";
 import { adToBs, nepalToday } from "@/lib/dates";
+import { collectDataIntegrityIssues, formatIntegrityIssues } from "@/lib/data-integrity";
 
 // Tests can point backups at a temporary folder. Normal runs use ./backups.
 export const BACKUP_DIR = process.env.PARLOUR_BACKUP_DIR
@@ -540,6 +541,14 @@ export async function validateBackup(filePath: string): Promise<BackupCheck> {
       client.voucher.count(),
       client.sale.count(),
     ]);
+    const dataIntegrity = await client.$transaction((tx) => collectDataIntegrityIssues(tx));
+    if (!dataIntegrity.ok) {
+      const count = dataIntegrity.issues.length;
+      return {
+        ok: false,
+        error: `The backup failed the data integrity check with ${count} issue${count === 1 ? "" : "s"}: ${formatIntegrityIssues(dataIntegrity)}`,
+      };
+    }
     return { ok: true, counts: { users, accounts, vouchers, sales } };
   } catch {
     return { ok: false, error: "Could not open this file as a Parlour POS database." };

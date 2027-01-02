@@ -9,6 +9,7 @@ import { formatNPR } from "@/lib/money";
 import { accountIdByCode, audit, postVoucher, type Tx } from "@/lib/accounting/post";
 import type { VoucherLineInput } from "@/lib/accounting/voucher";
 import { loadBalances } from "@/lib/reports/balances";
+import { collectDataIntegrityIssues, formatIntegrityIssues } from "@/lib/data-integrity";
 
 export async function isFiscalYearClosed(tx: Tx, fiscalYear: string): Promise<boolean> {
   const row = await tx.fiscalYear.findUnique({
@@ -43,6 +44,14 @@ export async function closeFiscalYear(
 
   const existing = await tx.fiscalYearClose.findUnique({ where: { fiscalYear: fy } });
   if (existing) throw new Error(`Fiscal year ${fy} is already closed.`);
+
+  const integrity = await collectDataIntegrityIssues(tx);
+  if (!integrity.ok) {
+    const count = integrity.issues.length;
+    throw new Error(
+      `Cannot close fiscal year ${fy}: the data integrity check found ${count} issue${count === 1 ? "" : "s"}. Fix these issues first. ${formatIntegrityIssues(integrity)}`,
+    );
+  }
 
   const balances = await loadBalances(tx, { from: record.startAdDate, to: record.endAdDate });
   const lines: VoucherLineInput[] = [];

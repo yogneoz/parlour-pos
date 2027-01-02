@@ -28,6 +28,7 @@ import { createPurchaseReturn, createSalesReturn } from "../src/lib/returns-serv
 import { createSale } from "../src/lib/sales-service";
 import { collectCustomerDue } from "../src/lib/dues-service";
 import { postOpeningBalances } from "../src/lib/opening-service";
+import { closeFiscalYear } from "../src/lib/accounting/fiscal-year";
 import { listPendingQrCollections, recordSettlement } from "../src/lib/settlement-service";
 
 let passed = 0;
@@ -909,6 +910,41 @@ async function main() {
                 i.message.includes("does not match the purchase vendor"),
             ),
             issueText(tampered.issues),
+          );
+
+          // Year-end close gate: a database with issues must not close.
+          const closeGateFy = "DI-CLOSE-GATE";
+          await tx.fiscalYear.create({
+            data: {
+              id: "fy_di_close_gate",
+              name: closeGateFy,
+              startBsDate: "2077-04-01",
+              endBsDate: "2078-03-32",
+              startAdDate: new Date("2020-07-17T12:00:00.000Z"),
+              endAdDate: new Date("2021-07-16T12:00:00.000Z"),
+              status: "OPEN",
+            },
+          });
+          let closeGateError = "";
+          try {
+            await closeFiscalYear(tx, { fiscalYear: closeGateFy, userId: admin.id });
+          } catch (err) {
+            closeGateError = err instanceof Error ? err.message : String(err);
+          }
+          check(
+            "year-end close is blocked while data integrity issues exist",
+            closeGateError.includes("data integrity check") &&
+              closeGateError.includes("CONTROL_ACCOUNT_TAG"),
+            closeGateError,
+          );
+          const closeGateRow = await tx.fiscalYear.findUniqueOrThrow({
+            where: { id: "fy_di_close_gate" },
+            select: { status: true },
+          });
+          check(
+            "blocked year-end close leaves the fiscal year open and writes no close row",
+            closeGateRow.status === "OPEN" &&
+              (await tx.fiscalYearClose.count({ where: { fiscalYear: closeGateFy } })) === 0,
           );
         }
 
