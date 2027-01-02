@@ -303,6 +303,7 @@ export async function collectDataIntegrityIssues(db: Tx): Promise<IntegrityRepor
   // Sales, purchases, receipts and payments
   // ---------------------------------------------------------------------------
   const saleById = new Map(sales.map((s) => [s.id, s]));
+  const purchaseById = new Map(purchases.map((p) => [p.id, p]));
   const saleItemById = new Map<
     string,
     { saleId: string; itemId: string; qtyMilli: number; commissionPaisa: number; staffId: string | null }
@@ -561,6 +562,9 @@ export async function collectDataIntegrityIssues(db: Tx): Promise<IntegrityRepor
     if (ret.customerId && !partyIds.CUSTOMER.has(ret.customerId)) {
       add("SALES_RETURN_CUSTOMER", `Sales return customer does not exist: ${ret.returnNo}`, ret.id);
     }
+    if (sale && ret.customerId !== sale.customerId) {
+      add("SALES_RETURN_CUSTOMER", `Sales return customer does not match the sale customer: ${ret.returnNo}`, ret.id);
+    }
     const sums = ret.lines.reduce(
       (acc, line) => ({
         gross: acc.gross + line.grossPaisa,
@@ -689,6 +693,10 @@ export async function collectDataIntegrityIssues(db: Tx): Promise<IntegrityRepor
     }
     if (!partyIds.VENDOR.has(ret.vendorId)) {
       add("PURCHASE_RETURN_VENDOR", `Purchase return vendor does not exist: ${ret.returnNo}`, ret.id);
+    }
+    const purchase = purchaseById.get(ret.purchaseId);
+    if (purchase && ret.vendorId !== purchase.vendorId) {
+      add("PURCHASE_RETURN_VENDOR", `Purchase return vendor does not match the purchase vendor: ${ret.returnNo}`, ret.id);
     }
     const lineTotal = ret.lines.reduce((s, l) => s + l.totalPaisa, 0);
     if (lineTotal !== ret.totalPaisa) {
@@ -825,6 +833,161 @@ export async function collectDataIntegrityIssues(db: Tx): Promise<IntegrityRepor
     add(
       "INVENTORY_GL",
       `Inventory consumables GL ${glBalance(CODES.INVENTORY_CONSUMABLES)} does not equal stock value ${consumableStockValue}`,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Customer receivables and vendor payables reconciliation
+  // ---------------------------------------------------------------------------
+  const addAmount = (map: Map<string, number>, key: string | null | undefined, delta: number) => {
+    if (!key || delta === 0) return;
+    map.set(key, (map.get(key) ?? 0) + delta);
+  };
+  const isActiveDocument = (voucherId: string): boolean =>
+    voucherById.get(voucherId)?.status !== "REVERSED";
+  // Opening, journal, expense (PAYMENT), credit note and debit note vouchers have no
+  // separate document table. Their tagged AR/AP lines are the source amount. Other
+  // voucher types need a matching document above, so an orphan SALES, RECEIPT or
+  // return voucher is flagged to the party ledger instead of hiding in the source.
+  const OTHER_SOURCE_VOUCHER_TYPES = new Set([
+    "OPENING",
+    "JOURNAL",
+    "PAYMENT",
+    "CREDIT_NOTE",
+    "DEBIT_NOTE",
+  ]);
+
+  const customerDocBalance = new Map<string, number>();
+  const vendorDocBalance = new Map<string, number>();
+  const customerVoucherIds = new Set<string>();
+  const vendorVoucherIds = new Set<string>();
+  for (const sale of sales) {
+    customerVoucherIds.add(sale.voucherId);
+    if (!isActiveDocument(sale.voucherId)) continue;
+    const creditTotal = sale.payments
+      .filter((payment) => payment.mode === "CREDIT")
+      .reduce((sum, payment) => sum + payment.amountPaisa, 0);
+    addAmount(customerDocBalance, sale.customerId, creditTotal);
+  }
+  for (const receipt of dueReceipts) {
+    customerVoucherIds.add(receipt.voucherId);
+    if (!isActiveDocument(receipt.voucherId)) continue;
+    addAmount(customerDocBalance, receipt.customerId, -receipt.amountPaisa);
+  }
+  for (const ret of salesReturns) {
+    customerVoucherIds.add(ret.voucherId);
+    if (!isActiveDocument(ret.voucherId) || ret.refundMode !== "DUE") continue;
+    const sale = saleById.get(ret.saleId);
+    const customerId = sale ? sale.customerId : ret.customerId;
+    addAmount(customerDocBalance, customerId, -ret.totalPaisa);
+  }
+  for (const purchase of purchases) {
+    vendorVoucherIds.add(purchase.voucherId);
+    if (!isActiveDocument(purchase.voucherId)) continue;
+    if (purchase.paymentMode === "CREDIT") {
+      addAmount(vendorDocBalance, purchase.vendorId, purchase.totalPaisa);
+    }
+  }
+  for (const ret of purchaseReturns) {
+    vendorVoucherIds.add(ret.voucherId);
+    if (!isActiveDocument(ret.voucherId)) continue;
+    const purchase = purchaseById.get(ret.purchaseId);
+    const vendorId = purchase ? purchase.vendorId : ret.vendorId;
+    addAmount(vendorDocBalance, vendorId, -ret.totalPaisa);
+  }
+  for (const payment of vendorPayments) {
+    vendorVoucherIds.add(payment.voucherId);
+    if (!isActiveDocument(payment.voucherId)) continue;
+    addAmount(vendorDocBalance, payment.vendorId, -payment.amountPaisa);
+  }
+
+  const customerLedger = new Map<string, number>();
+  const vendorLedger = new Map<string, number>();
+  let arControl = 0;
+  let apControl = 0;
+  for (const voucher of vouchers) {
+    const isActiveOther =
+      voucher.status !== "REVERSED" && OTHER_SOURCE_VOUCHER_TYPES.has(voucher.type);
+    for (const line of voucher.lines) {
+      const account = accountById.get(line.accountId);
+      if (!account) continue;
+      if (account.code === CODES.RECEIVABLE) {
+        arControl += line.debitPaisa - line.creditPaisa;
+        if (line.partyType === "CUSTOMER" && line.partyId) {
+          addAmount(customerLedger, line.partyId, line.debitPaisa - line.creditPaisa);
+        }
+        if (isActiveOther && !customerVoucherIds.has(voucher.id) && line.partyType === "CUSTOMER") {
+          addAmount(customerDocBalance, line.partyId, line.debitPaisa - line.creditPaisa);
+        }
+      } else if (account.code === CODES.PAYABLE) {
+        apControl += line.creditPaisa - line.debitPaisa;
+        if (line.partyType === "VENDOR" && line.partyId) {
+          addAmount(vendorLedger, line.partyId, line.creditPaisa - line.debitPaisa);
+        }
+        if (isActiveOther && !vendorVoucherIds.has(voucher.id) && line.partyType === "VENDOR") {
+          addAmount(vendorDocBalance, line.partyId, line.creditPaisa - line.debitPaisa);
+        }
+      }
+    }
+  }
+
+  const customerById = new Map(customers.map((customer) => [customer.id, customer]));
+  const vendorById = new Map(vendors.map((vendor) => [vendor.id, vendor]));
+  const customerReconIds = new Set([
+    ...customers.map((customer) => customer.id),
+    ...customerDocBalance.keys(),
+    ...customerLedger.keys(),
+  ]);
+  for (const customerId of customerReconIds) {
+    const documentBalance = customerDocBalance.get(customerId) ?? 0;
+    const ledgerBalance = customerLedger.get(customerId) ?? 0;
+    if (documentBalance !== ledgerBalance) {
+      const name = customerById.get(customerId)?.name ?? `Unknown customer (${customerId})`;
+      add(
+        "CUSTOMER_RECEIVABLE_RECON",
+        `Customer receivable source documents ${documentBalance} do not equal party ledger ${ledgerBalance}: ${name}`,
+        customerId,
+      );
+    }
+  }
+  const knownCustomerLedgerTotal = customers.reduce(
+    (sum, customer) => sum + (customerLedger.get(customer.id) ?? 0),
+    0,
+  );
+  if (arControl !== knownCustomerLedgerTotal) {
+    add(
+      "CUSTOMER_RECEIVABLE_CONTROL",
+      `Accounts Receivable control 1100 ${arControl} does not equal customer party ledgers ${knownCustomerLedgerTotal}`,
+      accountIdByCode.get(CODES.RECEIVABLE),
+    );
+  }
+
+  const vendorReconIds = new Set([
+    ...vendors.map((vendor) => vendor.id),
+    ...vendorDocBalance.keys(),
+    ...vendorLedger.keys(),
+  ]);
+  for (const vendorId of vendorReconIds) {
+    const documentBalance = vendorDocBalance.get(vendorId) ?? 0;
+    const ledgerBalance = vendorLedger.get(vendorId) ?? 0;
+    if (documentBalance !== ledgerBalance) {
+      const name = vendorById.get(vendorId)?.name ?? `Unknown vendor (${vendorId})`;
+      add(
+        "VENDOR_PAYABLE_RECON",
+        `Vendor payable source documents ${documentBalance} do not equal party ledger ${ledgerBalance}: ${name}`,
+        vendorId,
+      );
+    }
+  }
+  const knownVendorLedgerTotal = vendors.reduce(
+    (sum, vendor) => sum + (vendorLedger.get(vendor.id) ?? 0),
+    0,
+  );
+  if (apControl !== knownVendorLedgerTotal) {
+    add(
+      "VENDOR_PAYABLE_CONTROL",
+      `Accounts Payable control 2000 ${apControl} does not equal vendor party ledgers ${knownVendorLedgerTotal}`,
+      accountIdByCode.get(CODES.PAYABLE),
     );
   }
 

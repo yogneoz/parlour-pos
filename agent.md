@@ -1496,3 +1496,12 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   settlement accounts; direct bank flows and their pickers reject QR settlement accounts, and
   their payment labels now say Bank account. Added `src/lib/data-integrity.ts` and
   `scripts/verify-data-integrity.ts` to `npm run check`. Bumped `public/sw.js` cache to v50.
+- Extended `src/lib/data-integrity.ts` to reconcile each customer's receivables (1100) and
+  each vendor's payables (2000) across source documents (credit sales, due receipts, due
+  returns, credit purchases, purchase returns, vendor payments, manual and opening vouchers),
+  party ledgers and control accounts. Added `CUSTOMER_RECEIVABLE_RECON`,
+  `CUSTOMER_RECEIVABLE_CONTROL`, `VENDOR_PAYABLE_RECON` and `VENDOR_PAYABLE_CONTROL` issues.
+  Only manual and opening voucher types count as non-document sources, so an orphan SALES,
+  RECEIPT or return voucher is flagged. Added a due sales return, opening balances, a reversed
+  credit sale, return-party mismatch, orphan voucher and deliberate ledger/control mismatch
+  checks to `scripts/verify-data-integrity.ts` (28 checks). No schema change.

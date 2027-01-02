@@ -27,6 +27,7 @@ import { addTillMovement, openTill } from "../src/lib/till-service";
 import { createPurchaseReturn, createSalesReturn } from "../src/lib/returns-service";
 import { createSale } from "../src/lib/sales-service";
 import { collectCustomerDue } from "../src/lib/dues-service";
+import { postOpeningBalances } from "../src/lib/opening-service";
 import { listPendingQrCollections, recordSettlement } from "../src/lib/settlement-service";
 
 let passed = 0;
@@ -527,7 +528,7 @@ async function main() {
             userId: admin.id,
           });
           const purchase = purchaseResult.purchase;
-          await createPurchaseReturn(tx, {
+          const purchaseReturn = await createPurchaseReturn(tx, {
             purchaseId: purchase.id,
             lines: [{ purchaseLineId: purchase.lines[0].id, qtyMilli: 1000 }],
             userId: admin.id,
@@ -560,7 +561,7 @@ async function main() {
             ],
           });
           // Credit service sale with staff commission.
-          await createSale(tx, {
+          const creditSale = await createSale(tx, {
             cashierId: admin.id,
             customerId: customer.id,
             items: [{ itemId: service.id, qtyMilli: 1000, staffId: staff.id }],
@@ -630,6 +631,14 @@ async function main() {
               `${legacyFinish.lines[0]?.commissionPaisa}`,
             );
           }
+
+          // Due sales return reduces the customer's receivable.
+          await createSalesReturn(tx, {
+            saleId: creditSale.id,
+            lines: [{ saleItemId: creditSale.items[0].id, qtyMilli: 100 }],
+            refundMode: "DUE",
+            userId: admin.id,
+          });
 
           // Due receipt to regular bank, then QR collection and settlement.
           await collectCustomerDue(tx, {
@@ -714,12 +723,192 @@ async function main() {
             userId: admin.id,
           });
 
+          // Opening balances count as source documents. A reversed credit sale must
+          // drop out of the source balance and net to zero in the party ledger.
+          await postOpeningBalances(tx, {
+            customerDues: [{ customerId: customer.id, amountPaisa: 7000 }],
+            vendorPayables: [{ vendorId: vendor.id, amountPaisa: 3000 }],
+            stockItems: [],
+            userId: admin.id,
+          });
+          const reversedSale = await createSale(tx, {
+            cashierId: admin.id,
+            customerId: customer.id,
+            items: [{ itemId: service.id, qtyMilli: 1000 }],
+            discountPaisa: 0,
+            payments: [{ mode: "CREDIT", amountPaisa: 56500 }],
+          });
+          await reversePostedVoucher(tx, { voucherId: reversedSale.voucherId, userId: admin.id });
+
           // Re-check the whole database after all synthetic operations.
           const afterOps = await collectDataIntegrityIssues(tx);
           check(
             "all synthetic operations pass every data integrity check",
             afterOps.ok,
             issueText(afterOps.issues),
+          );
+
+          // Deliberate mismatches: extra lines make a party ledger disagree with
+          // its source documents, and untagged lines break the control account.
+          const extraCustomer = await tx.customer.create({
+            data: { name: "Integrity Recon Customer", phone: "9800099013" },
+          });
+          const extraVendor = await tx.vendor.create({
+            data: { name: "Integrity Recon Vendor", phone: "9800099014" },
+          });
+          const orphanCustomer = await tx.customer.create({
+            data: { name: "Integrity Orphan Customer", phone: "9800099015" },
+          });
+          const arId = await accountIdByCode(tx, CODES.RECEIVABLE);
+          const apId = await accountIdByCode(tx, CODES.PAYABLE);
+          const revenueId = await accountIdByCode(tx, CODES.SERVICE_REVENUE);
+          const creditVoucher = await tx.voucher.findUniqueOrThrow({
+            where: { id: creditSale.voucherId },
+          });
+          const purchaseVoucher = await tx.voucher.findUniqueOrThrow({
+            where: { id: purchase.voucherId },
+          });
+          const tamperLines = [
+            {
+              voucherId: creditSale.voucherId,
+              accountId: arId,
+              debitPaisa: 777,
+              creditPaisa: 0,
+              partyType: "CUSTOMER",
+              partyId: extraCustomer.id,
+            },
+            { voucherId: creditSale.voucherId, accountId: arId, debitPaisa: 333, creditPaisa: 0 },
+            {
+              voucherId: creditSale.voucherId,
+              accountId: revenueId,
+              debitPaisa: 0,
+              creditPaisa: 1110,
+            },
+            {
+              voucherId: purchase.voucherId,
+              accountId: apId,
+              debitPaisa: 888,
+              creditPaisa: 0,
+              partyType: "VENDOR",
+              partyId: extraVendor.id,
+            },
+            { voucherId: purchase.voucherId, accountId: apId, debitPaisa: 444, creditPaisa: 0 },
+            {
+              voucherId: purchase.voucherId,
+              accountId: revenueId,
+              debitPaisa: 0,
+              creditPaisa: 1332,
+            },
+          ];
+          for (const data of tamperLines) {
+            await tx.voucherLine.create({ data });
+          }
+          await tx.voucher.update({
+            where: { id: creditSale.voucherId },
+            data: { totalPaisa: creditVoucher.totalPaisa + 1110 },
+          });
+          await tx.voucher.update({
+            where: { id: purchase.voucherId },
+            data: { totalPaisa: purchaseVoucher.totalPaisa + 1332 },
+          });
+          await tx.salesReturn.update({
+            where: { id: salesReturn.id },
+            data: { customerId: extraCustomer.id },
+          });
+          await tx.purchaseReturn.update({
+            where: { id: purchaseReturn.id },
+            data: { vendorId: extraVendor.id },
+          });
+          // A SALES voucher with no Sale row is not a source document.
+          await postVoucher(tx, {
+            type: "SALES",
+            adDate: today,
+            narration: "Orphan SALES voucher with no sale document",
+            createdById: admin.id,
+            lines: [
+              {
+                accountId: arId,
+                debitPaisa: 1200,
+                creditPaisa: 0,
+                partyType: "CUSTOMER",
+                partyId: orphanCustomer.id,
+              },
+              { accountId: revenueId, debitPaisa: 0, creditPaisa: 1200 },
+            ],
+          });
+          const tampered = await collectDataIntegrityIssues(tx);
+          check(
+            "flags a customer receivable source document and party ledger mismatch",
+            tampered.issues.some(
+              (i) =>
+                i.code === "CUSTOMER_RECEIVABLE_RECON" &&
+                i.ref === extraCustomer.id &&
+                i.message.includes("source documents 0") &&
+                i.message.includes("party ledger 777"),
+            ),
+            issueText(tampered.issues),
+          );
+          check(
+            "flags a vendor payable source document and party ledger mismatch",
+            tampered.issues.some(
+              (i) =>
+                i.code === "VENDOR_PAYABLE_RECON" &&
+                i.ref === extraVendor.id &&
+                i.message.includes("source documents 0") &&
+                i.message.includes("party ledger -888"),
+            ),
+            issueText(tampered.issues),
+          );
+          check(
+            "flags an Accounts Receivable control account mismatch",
+            tampered.issues.some(
+              (i) =>
+                i.code === "CUSTOMER_RECEIVABLE_CONTROL" &&
+                i.ref === arId &&
+                i.message.includes("does not equal customer party ledgers"),
+            ),
+            issueText(tampered.issues),
+          );
+          check(
+            "flags an Accounts Payable control account mismatch",
+            tampered.issues.some(
+              (i) =>
+                i.code === "VENDOR_PAYABLE_CONTROL" &&
+                i.ref === apId &&
+                i.message.includes("does not equal vendor party ledgers"),
+            ),
+            issueText(tampered.issues),
+          );
+          check(
+            "flags an orphan SALES voucher with no source document",
+            tampered.issues.some(
+              (i) =>
+                i.code === "CUSTOMER_RECEIVABLE_RECON" &&
+                i.ref === orphanCustomer.id &&
+                i.message.includes("source documents 0") &&
+                i.message.includes("party ledger 1200"),
+            ),
+            issueText(tampered.issues),
+          );
+          check(
+            "flags a sales return whose customer differs from the sale",
+            tampered.issues.some(
+              (i) =>
+                i.code === "SALES_RETURN_CUSTOMER" &&
+                i.ref === salesReturn.id &&
+                i.message.includes("does not match the sale customer"),
+            ),
+            issueText(tampered.issues),
+          );
+          check(
+            "flags a purchase return whose vendor differs from the purchase",
+            tampered.issues.some(
+              (i) =>
+                i.code === "PURCHASE_RETURN_VENDOR" &&
+                i.ref === purchaseReturn.id &&
+                i.message.includes("does not match the purchase vendor"),
+            ),
+            issueText(tampered.issues),
           );
         }
 
