@@ -17,8 +17,9 @@ import {
   Store,
   Users,
 } from "lucide-react";
-import { requirePermission } from "@/lib/auth/current-user";
-import { getRolePermissions } from "@/lib/permission-service";
+import { requireAnyPermission } from "@/lib/auth/current-user";
+import { getUserPermissions } from "@/lib/permission-service";
+import { SETTINGS_AREA_PERMISSIONS } from "@/lib/permissions";
 import { prisma, ensureWal } from "@/lib/db";
 import { formatNepalDateTime } from "@/lib/dates";
 import { companyTaxId } from "@/lib/company";
@@ -72,8 +73,13 @@ export default async function SettingsPage({
     userId?: string;
   }>;
 }) {
-  const user = await requirePermission("admin.settings");
-  const permissions = new Set(await getRolePermissions(user.role));
+  const user = await requireAnyPermission(SETTINGS_AREA_PERMISSIONS);
+  const permissions = new Set(await getUserPermissions(user.id, user.role));
+  const canBackup = permissions.has("admin.backup");
+  const canCompany = permissions.has("admin.company");
+  const canUsers = permissions.has("admin.users");
+  const canDemo = permissions.has("admin.demo");
+  const canAudit = permissions.has("admin.audit");
   const { backed, restored, saved, daily, u, backup, action, userId } = await searchParams;
   await ensureWal();
 
@@ -179,6 +185,78 @@ export default async function SettingsPage({
     lastOffsiteStatus: backupConfig.lastOffsiteStatus,
     lastOffsiteMessage: backupConfig.lastOffsiteMessage,
   };
+  const adminTools = [
+    {
+      href: "/settings/company",
+      icon: Building2,
+      title: "Company profile & billing type",
+      text: "Identity, logo, PAN/VAT tax payer type, VAT rate, discount approval threshold and contact details.",
+      permission: "admin.company",
+    },
+    {
+      href: "/settings/setup",
+      icon: FileUp,
+      title: "Opening balances & CSV import",
+      text: "Load customer dues, vendor payables, opening stock and import lists from CSV.",
+      permission: "admin.setup",
+    },
+    {
+      href: "/settings/fiscal-years",
+      icon: CalendarClock,
+      title: "Fiscal years",
+      text: "Create each fiscal year with its BS start and end dates. Link vouchers to it.",
+      permission: "admin.fiscal_years",
+    },
+    {
+      href: "/settings/year-end",
+      icon: LockKeyhole,
+      title: "Year-end close & lock",
+      text: "Close ended fiscal years to Retained Earnings and lock them against postings.",
+      permission: "admin.fiscal_years",
+    },
+    {
+      href: "/settings/bs-calendar",
+      icon: CalendarDays,
+      title: "BS calendar",
+      text: "View BS years, add a new BS year, import a calendar file or check for updates.",
+      permission: "admin.bs_calendar",
+    },
+    {
+      href: "/settings/roles",
+      icon: ShieldCheck,
+      title: "Roles & permissions",
+      text: "Choose what Cashier, Supervisor and Manager can open and do.",
+      permission: "admin.roles",
+    },
+    {
+      href: "/masters/staff",
+      icon: Users,
+      title: "Staff & commission",
+      text: "Add stylists, set commission rates and mark staff inactive.",
+      permission: "staff.manage",
+    },
+    {
+      href: "/appointments",
+      icon: CalendarClock,
+      title: "Appointments",
+      text: "Day view of bookings, staff assignment and status.",
+      permission: "sales.appointments",
+    },
+    {
+      href: "/inventory/stocktake",
+      icon: Database,
+      title: "Stocktake & expiry",
+      text: "Count stock, set counted quantities and review expiring batches.",
+      permission: "stock.stocktake",
+    },
+    {
+      href: "/wallet",
+      icon: Store,
+      title: "Customer wallet",
+      text: "Top up prepaid packages and see wallet balances.",
+      permission: "sales.wallet",
+    },
+  ].filter((tool) => permissions.has(tool.permission));
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-4">
@@ -186,9 +264,8 @@ export default async function SettingsPage({
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-bold tracking-tight">Settings &amp; Backup</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            Admin area. Edit the company profile and billing type, add or disable users, change
-            PINs, read the audit log, and back up the local SQLite database. Everything stays on this
-            computer.
+            Settings area. Open the sections your role or user permissions allow. Everything stays
+            on this computer.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -197,11 +274,13 @@ export default async function SettingsPage({
               <KeyRound className="h-4 w-4" /> Change my PIN
             </Link>
           </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link href="/settings/audit">
-              <ScrollText className="h-4 w-4" /> Audit log
-            </Link>
-          </Button>
+          {canAudit && (
+            <Button asChild variant="outline" size="sm">
+              <Link href="/settings/audit">
+                <ScrollText className="h-4 w-4" /> Audit log
+              </Link>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -210,26 +289,26 @@ export default async function SettingsPage({
           <CheckCircle2 className="h-4 w-4 shrink-0" /> {savedText}
         </div>
       )}
-      {backed && (
+      {canBackup && backed && (
         <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           Backup created: <span className="font-mono text-xs">{backed}</span>
         </div>
       )}
-      {restored && (
+      {canBackup && restored && (
         <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           Database restored from <span className="font-mono text-xs">{restored}</span>. A safety
           copy of the previous database was saved first.
         </div>
       )}
-      {daily && (
+      {canBackup && daily && (
         <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           Daily backup created: <span className="font-mono text-xs">{daily}</span>
         </div>
       )}
-      {backupWarnings.length > 0 && (
+      {canBackup && backupWarnings.length > 0 && (
         <div className="space-y-1 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
           {backupWarnings.map((w) => (
             <p key={w} className="font-medium">Backup warning: {w}</p>
@@ -237,6 +316,7 @@ export default async function SettingsPage({
         </div>
       )}
 
+      {adminTools.length > 0 && (
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base">Setup &amp; admin tools</CardTitle>
@@ -245,80 +325,7 @@ export default async function SettingsPage({
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {[
-            {
-              href: "/settings/company",
-              icon: Building2,
-              title: "Company profile & billing type",
-              text: "Identity, logo, PAN/VAT tax payer type, VAT rate and contact details.",
-              permission: "admin.settings",
-            },
-            {
-              href: "/settings/setup",
-              icon: FileUp,
-              title: "Opening balances & CSV import",
-              text: "Load customer dues, vendor payables, opening stock and import lists from CSV.",
-              permission: "admin.settings",
-            },
-            {
-              href: "/settings/fiscal-years",
-              icon: CalendarClock,
-              title: "Fiscal years",
-              text: "Create each fiscal year with its BS start and end dates. Link vouchers to it.",
-              permission: "admin.fiscal_years",
-            },
-            {
-              href: "/settings/year-end",
-              icon: LockKeyhole,
-              title: "Year-end close & lock",
-              text: "Close ended fiscal years to Retained Earnings and lock them against postings.",
-              permission: "admin.fiscal_years",
-            },
-            {
-              href: "/settings/bs-calendar",
-              icon: CalendarDays,
-              title: "BS calendar",
-              text: "View BS years, add a new BS year, import a calendar file or check for updates.",
-              permission: "admin.bs_calendar",
-            },
-            {
-              href: "/settings/roles",
-              icon: ShieldCheck,
-              title: "Roles & permissions",
-              text: "Choose what Cashier, Supervisor and Manager can open and do.",
-              permission: "admin.roles",
-            },
-            {
-              href: "/masters/staff",
-              icon: Users,
-              title: "Staff & commission",
-              text: "Add stylists, set commission rates and mark staff inactive.",
-              permission: "staff.manage",
-            },
-            {
-              href: "/appointments",
-              icon: CalendarClock,
-              title: "Appointments",
-              text: "Day view of bookings, staff assignment and status.",
-              permission: "sales.appointments",
-            },
-            {
-              href: "/inventory/stocktake",
-              icon: Database,
-              title: "Stocktake & expiry",
-              text: "Count stock, set counted quantities and review expiring batches.",
-              permission: "stock.stocktake",
-            },
-            {
-              href: "/wallet",
-              icon: Store,
-              title: "Customer wallet",
-              text: "Top up prepaid packages and see wallet balances.",
-              permission: "sales.wallet",
-            },
-          ]
-            .filter((t) => permissions.has(t.permission))
-            .map((t) => (
+          {adminTools.map((t) => (
             <Link
               key={t.href}
               href={t.href}
@@ -333,7 +340,9 @@ export default async function SettingsPage({
           ))}
         </CardContent>
       </Card>
+      )}
 
+      {canDemo && (
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
@@ -350,7 +359,9 @@ export default async function SettingsPage({
           <DemoPanel action={action} />
         </CardContent>
       </Card>
+      )}
 
+      {canCompany && (
       <Card>
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
@@ -401,7 +412,9 @@ export default async function SettingsPage({
             </Button>
           </CardContent>
         </Card>
+      )}
 
+      {canUsers && (
       <Card>
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between gap-2">
@@ -411,16 +424,20 @@ export default async function SettingsPage({
             <Badge variant="secondary">{users.length} users</Badge>
           </div>
           <CardDescription>
-            Add users, change a role, disable sign-in, or set a new PIN. Disabled users keep
-            their old vouchers and audit history. You cannot disable your own account. After 5
-            wrong sign-in attempts in 15 minutes, sign-in is blocked for 15 minutes.
+            These are login accounts. Each user has a role and can have extra permissions of
+            their own. Staff records for services, commission and payroll are separate, in Staff
+            &amp; Pay. Add users, change a role, disable sign-in, or set a new PIN here. Disabled
+            users keep their old vouchers and audit history. You cannot disable your own account.
+            After 5 wrong sign-in attempts in 15 minutes, sign-in is blocked for 15 minutes.
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
           <UsersPanel users={settingsUsers} currentUserId={user.id} />
         </CardContent>
       </Card>
+      )}
 
+      {canBackup && (
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between gap-2">
@@ -460,14 +477,18 @@ export default async function SettingsPage({
           </div>
         </CardContent>
       </Card>
+      )}
 
-      <BackupPanel
-        backups={backups}
-        settings={backupSettings}
-        warnings={backupWarnings}
-        action={action}
-      />
+      {canBackup && (
+        <BackupPanel
+          backups={backups}
+          settings={backupSettings}
+          warnings={backupWarnings}
+          action={action}
+        />
+      )}
 
+      {canBackup && (
       <Card className="border-dashed">
         <CardContent className="flex items-start gap-3 p-4 text-sm">
           <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
@@ -488,6 +509,7 @@ export default async function SettingsPage({
           </div>
         </CardContent>
       </Card>
+      )}
 
       {action === "pin" && (
         <QuickActionDialog
@@ -498,7 +520,7 @@ export default async function SettingsPage({
           <PinForm />
         </QuickActionDialog>
       )}
-      {action === "add-user" && (
+      {canUsers && action === "add-user" && (
         <QuickActionDialog
           title="Add user"
           description="Create a login for a staff member. They can sign in right away from the login screen."
@@ -507,7 +529,7 @@ export default async function SettingsPage({
           <AddUserForm />
         </QuickActionDialog>
       )}
-      {action === "reset-pin" && selectedUser && (
+      {canUsers && action === "reset-pin" && selectedUser && (
         <QuickActionDialog
           title={`Reset PIN for ${selectedUser.name}`}
           description={`Set a new PIN for @${selectedUser.username} and remove any wrong-PIN block.`}

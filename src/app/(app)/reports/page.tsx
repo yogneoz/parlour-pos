@@ -37,6 +37,7 @@ const REPORT_ICONS: Record<string, LucideIcon> = {
   "cash-flow": Wallet,
   aging: Clock,
   mis: FileBarChart,
+  discounts: Percent,
   vat: Percent,
   "staff-commission": Users,
   "payroll-register": Users,
@@ -93,7 +94,8 @@ export default async function ReportsPage() {
             <div>
               <p className="font-semibold">Database backup and restore</p>
               <p className="text-sm text-muted-foreground">
-                Create, download or restore a SQLite backup from Settings &amp; Backup (Admin only).
+                Create, download or restore a SQLite backup from Settings (needs the Backup &amp;
+                Restore permission).
               </p>
             </div>
           </div>

@@ -4,7 +4,7 @@ import { prisma, ensureWal } from "@/lib/db";
 import { ensureBsCalendarLoaded } from "@/lib/bs-calendar-server";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/auth/session";
 import { normalizeUserRole, type UserRole } from "@/lib/permissions";
-import { getRolePermissions } from "@/lib/permission-service";
+import { getUserPermissions, userHasPermissionById } from "@/lib/permission-service";
 
 export type CurrentUser = {
   id: string;
@@ -56,16 +56,25 @@ export async function requireUser(): Promise<CurrentUser> {
 
 /** Permission guard for pages and server actions. Denied users return to the dashboard. */
 export async function userHasPermission(
-  user: Pick<CurrentUser, "role">,
+  user: Pick<CurrentUser, "id" | "role">,
   permission: string,
 ): Promise<boolean> {
   if (user.role === "ADMIN") return true;
-  return (await getRolePermissions(user.role)).includes(permission);
+  return userHasPermissionById(user.id, user.role, permission);
 }
 
 export async function requirePermission(permission: string): Promise<CurrentUser> {
   const user = await requireUser();
   if (!(await userHasPermission(user, permission))) redirect("/?denied=1");
+  return user;
+}
+
+/** Pass when the user has at least one of the listed permissions. */
+export async function requireAnyPermission(permissions: readonly string[]): Promise<CurrentUser> {
+  const user = await requireUser();
+  if (user.role === "ADMIN") return user;
+  const effective = await getUserPermissions(user.id, user.role);
+  if (!permissions.some((permission) => effective.includes(permission))) redirect("/?denied=1");
   return user;
 }
 

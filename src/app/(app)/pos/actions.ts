@@ -2,11 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/db";
 import { requirePermission } from "@/lib/auth/current-user";
 import { friendlyError } from "@/lib/errors";
 import { textField, type ActionState } from "@/lib/forms";
-import { createSale, type SalePaymentInput } from "@/lib/sales-service";
+import { postSale, type SalePaymentInput } from "@/lib/sales-service";
 
 export async function checkoutAction(
   _prev: ActionState,
@@ -73,22 +72,20 @@ export async function checkoutAction(
       feePaisa: Number(pay.feePaisa ?? 0),
     }));
 
-    const sale = await prisma.$transaction((tx) =>
-      createSale(tx, {
-        cashierId: user.id,
-        customerId: typeof p.customerId === "string" && p.customerId ? p.customerId : null,
-        items,
-        discountPaisa: Number(p.discountPaisa ?? 0),
-        payments,
-        notes: typeof p.notes === "string" && p.notes ? p.notes : null,
-        managerUsername:
-          typeof p.managerUsername === "string" && p.managerUsername.trim()
-            ? p.managerUsername.trim()
-            : null,
-        managerPin:
-          typeof p.managerPin === "string" && p.managerPin.trim() ? p.managerPin.trim() : null,
-      }),
-    );
+    const sale = await postSale({
+      cashierId: user.id,
+      customerId: typeof p.customerId === "string" && p.customerId ? p.customerId : null,
+      items,
+      discountPaisa: Number(p.discountPaisa ?? 0),
+      payments,
+      notes: typeof p.notes === "string" && p.notes ? p.notes : null,
+      managerUsername:
+        typeof p.managerUsername === "string" && p.managerUsername.trim()
+          ? p.managerUsername.trim()
+          : null,
+      managerPin:
+        typeof p.managerPin === "string" && p.managerPin.trim() ? p.managerPin.trim() : null,
+    });
     saleId = sale.id;
   } catch (err) {
     return { error: friendlyError(err) };

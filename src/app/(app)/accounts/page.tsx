@@ -99,7 +99,7 @@ export default async function AccountsPage({
             headers only; add child ledgers under a group to create accounts that take postings.
             {isAdmin
               ? " Bank ledgers under 1020 Bank Accounts link to POS Bank / QR and settlements."
-              : " Only an Admin can add or edit accounts."}
+              : " Needs the Chart of Accounts permission to add or edit accounts."}
           </p>
         </div>
         {isAdmin && (

@@ -14,7 +14,7 @@ export default async function CompanyProfileSetupPage({
 }: {
   searchParams: Promise<{ saved?: string }>;
 }) {
-  await requirePermission("admin.settings");
+  await requirePermission("admin.company");
   const { saved } = await searchParams;
   const company = await prisma.companyProfile.findUnique({ where: { id: 1 } });
 
@@ -34,6 +34,7 @@ export default async function CompanyProfileSetupPage({
     city: company?.city ?? "",
     logoPreset: normalizeLogoPreset(company?.logoPreset),
     logoDataUrl: company?.logoDataUrl ?? "",
+    discountApprovalThresholdPaisa: Math.max(0, company?.discountApprovalThresholdPaisa ?? 0),
   };
 
   return (

@@ -5,14 +5,14 @@ import { backupPathFor } from "@/lib/backup-service";
 
 export const runtime = "nodejs";
 
-// Download one backup file. Admin only.
+// Download one backup file. Needs the Backup & Restore permission.
 export async function GET(
   _request: NextRequest,
   ctx: { params: Promise<{ name: string }> },
 ) {
   const user = await getCurrentUser();
   if (!user) return new NextResponse("Sign in required.", { status: 401 });
-  if (!(await userHasPermission(user, "admin.settings"))) {
+  if (!(await userHasPermission(user, "admin.backup"))) {
     return new NextResponse("You do not have permission to download backups.", { status: 403 });
   }
 

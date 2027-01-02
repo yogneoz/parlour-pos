@@ -11,6 +11,9 @@ import { averageCostFromValue, qtyValuePaisa } from "@/lib/accounting/inventory"
 import { applyStockMovement, nextStockState, stockOutValuePaisa, stockStateOf, type StockState } from "@/lib/stock-ledger";
 import type { VoucherLineInput } from "@/lib/accounting/voucher";
 import { verifyPin } from "@/lib/auth/password";
+import { getDiscountApprovalBlock } from "@/lib/auth/throttle";
+import { prisma } from "@/lib/db";
+import { userHasPermissionWithClient } from "@/lib/permission-service";
 import { vatForTaxable } from "@/lib/tax";
 import { assertSaleBatchesNotExpired, consumeBatchesFifo } from "@/lib/batches";
 import { isBaseUnit } from "@/lib/items";
@@ -45,6 +48,24 @@ export type CreateSaleInput = {
   managerUsername?: string | null;
   managerPin?: string | null;
 };
+
+export type DiscountApprovalFailureInfo = {
+  approverUserId: string | null;
+  approverUsername: string | null;
+  cashierUsername: string;
+  reason: string;
+};
+
+/** Discount approval error that carries the data needed to write a failure audit row. */
+export class DiscountApprovalError extends Error {
+  readonly info: DiscountApprovalFailureInfo;
+
+  constructor(message: string, info: DiscountApprovalFailureInfo) {
+    super(message);
+    this.name = "DiscountApprovalError";
+    this.info = info;
+  }
+}
 
 export async function createSale(tx: Tx, input: CreateSaleInput) {
   const { cashierId, customerId = null, items: rawItems, discountPaisa, payments } = input;
@@ -447,31 +468,87 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
     }
   }
 
-  // ---- Discount approval: a non-admin cashier needs an admin username + PIN ----
+  // ---- Discount approval ----
+  // A discount above the shop threshold needs sales.discount_approval. The cashier can
+  // have it from their role or a per-user grant, or a different user can approve with PIN.
   const cashier = await tx.user.findUnique({
     where: { id: cashierId },
     select: { id: true, role: true, username: true, active: true },
   });
   if (!cashier) throw new Error("Cashier not found.");
   if (!cashier.active) throw new Error("This user is inactive.");
-  let approverUsername: string | null = null;
-  if (cashier.role !== "ADMIN" && totalDiscountPaisa > 0) {
-    const managerUsername = (input.managerUsername ?? "").trim().toLowerCase();
-    const managerPin = (input.managerPin ?? "").trim();
-    if (!managerUsername || !managerPin) {
-      throw new Error("Discounts need manager approval. Enter an admin username and PIN.");
+  const discountThresholdPaisa = Math.max(0, company?.discountApprovalThresholdPaisa ?? 0);
+  let approver: { id: string; username: string } | null = null;
+  if (
+    totalDiscountPaisa > discountThresholdPaisa &&
+    !(await userHasPermissionWithClient(tx, cashier, "sales.discount_approval"))
+  ) {
+    const approverName = (input.managerUsername ?? "").trim().toLowerCase();
+    const approverPin = (input.managerPin ?? "").trim();
+    if (!approverName || !approverPin) {
+      throw new DiscountApprovalError(
+        "Discounts need approval. Enter the username and PIN of a user whose role can approve discounts.",
+        {
+          approverUserId: null,
+          approverUsername: approverName || null,
+          cashierUsername: cashier.username,
+          reason: "Missing approver username or PIN",
+        },
+      );
     }
-    const manager = await tx.user.findUnique({ where: { username: managerUsername } });
-    if (
-      !manager ||
-      manager.role !== "ADMIN" ||
-      !manager.active ||
-      !(await verifyPin(managerPin, manager.pinHash))
-    ) {
-      throw new Error("Manager approval failed. Check the admin username and PIN.");
+    const candidate = await tx.user.findUnique({
+      where: { username: approverName },
+      select: { id: true, username: true, role: true, active: true, pinHash: true },
+    });
+    if (!candidate || !candidate.active) {
+      throw new DiscountApprovalError(
+        "Discount approval failed. Check the approver username, PIN and role permission.",
+        {
+          approverUserId: candidate?.id ?? null,
+          approverUsername: approverName,
+          cashierUsername: cashier.username,
+          reason: candidate ? "Inactive approver" : "Unknown approver username",
+        },
+      );
     }
-    approverUsername = manager.username;
+    const block = await getDiscountApprovalBlock(tx, candidate.id);
+    if (block.blocked) {
+      const unit = block.minutesLeft === 1 ? "minute" : "minutes";
+      throw new DiscountApprovalError(
+        `Too many wrong approval PIN attempts. Try again in ${block.minutesLeft} ${unit}.`,
+        {
+          approverUserId: candidate.id,
+          approverUsername: candidate.username,
+          cashierUsername: cashier.username,
+          reason: "Temporarily blocked",
+        },
+      );
+    }
+    if (!(await userHasPermissionWithClient(tx, candidate, "sales.discount_approval"))) {
+      throw new DiscountApprovalError(
+        "Discount approval failed. Check the approver username, PIN and role permission.",
+        {
+          approverUserId: candidate.id,
+          approverUsername: candidate.username,
+          cashierUsername: cashier.username,
+          reason: "No discount approval permission",
+        },
+      );
+    }
+    if (!(await verifyPin(approverPin, candidate.pinHash))) {
+      throw new DiscountApprovalError(
+        "Discount approval failed. Check the approver username, PIN and role permission.",
+        {
+          approverUserId: candidate.id,
+          approverUsername: candidate.username,
+          cashierUsername: cashier.username,
+          reason: "Wrong PIN",
+        },
+      );
+    }
+    approver = { id: candidate.id, username: candidate.username };
   }
+  const approverUsername = approver?.username ?? null;
 
   // ---- Voucher lines ----
   const tillId = await accountIdByCode(tx, CODES.CASH_TILL);
@@ -583,6 +660,7 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
       dueBsDate: due?.dueBsDate ?? null,
       customerId: customer?.id ?? null,
       cashierId,
+      discountApprovedById: approver?.id ?? null,
       tillSessionId: session.id,
       voucherId: voucher.id,
       subtotalPaisa,
@@ -612,6 +690,16 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
       },
     },
   });
+
+  if (approver) {
+    await audit(tx, {
+      userId: approver.id,
+      action: "DISCOUNT_APPROVAL",
+      entity: "Sale",
+      entityId: sale.id,
+      details: `${approver.username} approved discount ${totalDiscountPaisa} paisa on ${voucher.voucherNo} for cashier ${cashier.username}`,
+    });
+  }
 
   for (const p of prepared) {
     const createdItem = await tx.saleItem.create({
@@ -753,4 +841,40 @@ export async function createSale(tx: Tx, input: CreateSaleInput) {
       consumables: true,
     },
   });
+}
+
+/** Write a failed discount approval attempt outside the rolled-back sale transaction. */
+async function recordDiscountApprovalFailure(info: DiscountApprovalFailureInfo) {
+  const details = `${info.reason}; cashier @${info.cashierUsername}${
+    info.approverUsername && !info.approverUserId ? `; approver username @${info.approverUsername}` : ""
+  }`;
+  try {
+    await prisma.auditLog.create({
+      data: {
+        userId: info.approverUserId,
+        action: "DISCOUNT_APPROVAL_FAILED",
+        entity: info.approverUserId ? "User" : "DiscountApproval",
+        entityId: info.approverUserId,
+        details,
+      },
+    });
+  } catch {
+    // Keep the approval error even when the audit write fails.
+  }
+}
+
+/**
+ * Post one POS sale in its own transaction. Failed discount approval attempts are
+ * written to the audit log after the sale transaction rolls back, so the wrong-PIN
+ * count and the audit trail survive the failed attempt.
+ */
+export async function postSale(input: CreateSaleInput) {
+  try {
+    return await prisma.$transaction((tx) => createSale(tx, input));
+  } catch (error) {
+    if (error instanceof DiscountApprovalError) {
+      await recordDiscountApprovalFailure(error.info);
+    }
+    throw error;
+  }
 }

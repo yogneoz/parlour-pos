@@ -35,6 +35,7 @@ const scripts = [
   "verify-company-setup.ts",
   "verify-hardening.ts",
   "verify-register-filters.ts",
+  "verify-route-guards.ts",
   "verify-permissions.ts",
 ];
 

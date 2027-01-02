@@ -19,6 +19,7 @@ import {
   DEFAULT_ROLE_PERMISSIONS,
   PERMISSION_GROUPS,
   ROLE_LABELS,
+  SETTINGS_AREA_PERMISSIONS,
   USER_ROLES,
   defaultPermissionMatrix,
   defaultPermissionsForRole,
@@ -29,8 +30,15 @@ import {
 import {
   getRolePermissionMatrix,
   getRolePermissions,
+  getUserPermissionOverrides,
+  getUserPermissions,
+  listUsersWithPermission,
   roleHasPermission,
+  roleHasPermissionWithClient,
   setRolePermissions,
+  setUserPermissions,
+  userHasPermissionById,
+  userHasPermissionWithClient,
 } from "../src/lib/permission-service";
 import { createUser, setUserRole } from "../src/lib/security-service";
 
@@ -90,24 +98,45 @@ async function main() {
       USER_ROLES.join(",") === "ADMIN,MANAGER,SUPERVISOR,CASHIER",
   );
   check(
-    "eight groups hold 40 unique permission keys",
+    "eight groups hold 46 unique permission keys",
     PERMISSION_GROUPS.length === 8 &&
-      ALL_PERMISSION_KEYS.length === 40 &&
+      ALL_PERMISSION_KEYS.length === 46 &&
       new Set(ALL_PERMISSION_KEYS).size === ALL_PERMISSION_KEYS.length &&
       PERMISSION_GROUPS.every((group) => group.permissions.length > 0),
   );
   check(
-    "Manager defaults to 36 non-admin operations",
-    DEFAULT_ROLE_PERMISSIONS.MANAGER.length === 36 &&
+    "admin.settings is split into six admin permissions",
+    !ALL_PERMISSION_KEYS.includes("admin.settings") &&
+      ["admin.backup", "admin.company", "admin.users", "admin.demo", "admin.setup", "admin.audit"].every(
+        (key) => ALL_PERMISSION_KEYS.includes(key),
+      ) &&
+      SETTINGS_AREA_PERMISSIONS.length === 9 &&
+      SETTINGS_AREA_PERMISSIONS.every((key) => key.startsWith("admin.")) &&
+      defaultPermissionsForRole("MANAGER").every((key) => !key.startsWith("admin.")),
+  );
+  check(
+    "Manager defaults to 37 non-admin operations",
+    DEFAULT_ROLE_PERMISSIONS.MANAGER.length === 37 &&
       DEFAULT_ROLE_PERMISSIONS.MANAGER.every((key) => !key.startsWith("admin.")),
   );
-  check("Supervisor defaults to 27 operations", DEFAULT_ROLE_PERMISSIONS.SUPERVISOR.length === 27);
+  check("Supervisor defaults to 28 operations", DEFAULT_ROLE_PERMISSIONS.SUPERVISOR.length === 28);
   check("Cashier defaults to 15 operations", DEFAULT_ROLE_PERMISSIONS.CASHIER.length === 15);
   check(
-    "Admin always gets all 40 operations",
-    defaultPermissionsForRole("ADMIN").length === 40 &&
-      defaultPermissionsForRole("admin").length === 40 &&
-      defaultPermissionMatrix().ADMIN.length === 40,
+    "Discount Approval default is on for Manager and Supervisor, off for Cashier",
+    DEFAULT_ROLE_PERMISSIONS.MANAGER.includes("sales.discount_approval") &&
+      DEFAULT_ROLE_PERMISSIONS.SUPERVISOR.includes("sales.discount_approval") &&
+      !DEFAULT_ROLE_PERMISSIONS.CASHIER.includes("sales.discount_approval") &&
+      PERMISSION_GROUPS.some(
+        (group) =>
+          group.id === "sales" &&
+          group.permissions.some((permission) => permission.key === "sales.discount_approval"),
+      ),
+  );
+  check(
+    "Admin always gets all 46 operations",
+    defaultPermissionsForRole("ADMIN").length === 46 &&
+      defaultPermissionsForRole("admin").length === 46 &&
+      defaultPermissionMatrix().ADMIN.length === 46,
   );
   check(
     "unknown role values fall back to Cashier",
@@ -144,7 +173,7 @@ async function main() {
       "fresh database matrix matches defaults",
       JSON.stringify(fresh) === JSON.stringify(defaultPermissionMatrix()),
     );
-    check("Admin role permissions are always 40", (await getRolePermissions("ADMIN")).length === 40);
+    check("Admin role permissions are always 46", (await getRolePermissions("ADMIN")).length === 46);
 
     const input = {
       ADMIN: ["sales.pos"],
@@ -158,7 +187,7 @@ async function main() {
       saved.matrix.MANAGER.join(",") === "sales.pos,reports.view,admin.roles",
       saved.matrix.MANAGER.join(","),
     );
-    check("Admin input cannot limit Admin", saved.matrix.ADMIN.length === 40);
+    check("Admin input cannot limit Admin", saved.matrix.ADMIN.length === 46);
     check(
       "changed roles list only edited roles",
       [...saved.changedRoles].sort().join(",") === "CASHIER,MANAGER,SUPERVISOR",
@@ -196,9 +225,27 @@ async function main() {
     const partial = await setRolePermissions({ CASHIER: ["sales.pos"] }, admin.id);
     check(
       "missing role entries fall back to defaults",
-      partial.matrix.MANAGER.length === 36 &&
-        partial.matrix.SUPERVISOR.length === 27 &&
+      partial.matrix.MANAGER.length === 37 &&
+        partial.matrix.SUPERVISOR.length === 28 &&
         partial.matrix.CASHIER.join(",") === "sales.pos",
+    );
+    const withDiscount = await setRolePermissions(
+      { CASHIER: ["sales.pos", "sales.discount_approval"] },
+      admin.id,
+    );
+    const txCanApproveDiscount = await prisma.$transaction((tx) =>
+      roleHasPermissionWithClient(tx, "CASHIER", "sales.discount_approval"),
+    );
+    const txCanUsePos = await prisma.$transaction((tx) =>
+      roleHasPermissionWithClient(tx, "CASHIER", "sales.pos"),
+    );
+    check(
+      "saved override can grant discount approval to Cashier",
+      withDiscount.matrix.CASHIER.includes("sales.discount_approval") &&
+        (await roleHasPermission("CASHIER", "sales.discount_approval")) &&
+        !(await roleHasPermission("CASHIER", "sales.returns")) &&
+        txCanApproveDiscount &&
+        txCanUsePos,
     );
   } finally {
     const afterAuditIds = await prisma.auditLog.findMany({
@@ -224,6 +271,138 @@ async function main() {
   check(
     "permission rows restored after checks",
     normalizeRows(restoredRows) === normalizeRows(beforeRows),
+  );
+
+  section("Per-user permission exceptions");
+  const beforeUserPermRows = await prisma.userPermission.findMany();
+  const beforeAllAuditIds = new Set(
+    (await prisma.auditLog.findMany({ select: { id: true } })).map((row) => row.id),
+  );
+  const tempPermissionUsers: string[] = [];
+  try {
+    const grantUser = await prisma.$transaction((tx) =>
+      createUser(tx, {
+        username: "perm.cash1",
+        name: "Perm Cash One",
+        role: "CASHIER",
+        pin: "2468",
+        confirmPin: "2468",
+        actorId: admin.id,
+      }),
+    );
+    const otherUser = await prisma.$transaction((tx) =>
+      createUser(tx, {
+        username: "perm.cash2",
+        name: "Perm Cash Two",
+        role: "CASHIER",
+        pin: "2468",
+        confirmPin: "2468",
+        actorId: admin.id,
+      }),
+    );
+    tempPermissionUsers.push(grantUser.id, otherUser.id);
+    const cashierBase = await getRolePermissions("CASHIER");
+    check(
+      "user permissions match the role before any exception",
+      (await getUserPermissions(grantUser.id, "CASHIER")).join(",") === cashierBase.join(",") &&
+        (await getUserPermissionOverrides(grantUser.id)).length === 0,
+    );
+    const granted = await setUserPermissions(
+      {
+        userId: grantUser.id,
+        permissions: [...cashierBase, "sales.discount_approval", "bogus.key"],
+      },
+      admin.id,
+    );
+    check(
+      "per-user grant adds Discount Approval and ignores unknown keys",
+      granted.permissions.includes("sales.discount_approval") &&
+        granted.grants.join(",") === "sales.discount_approval" &&
+        !granted.permissions.includes("bogus.key"),
+      `grants=${granted.grants.join(",")}`,
+    );
+    check(
+      "per-user grant stays on one user and leaves the role alone",
+      (await getUserPermissions(otherUser.id, "CASHIER")).includes("sales.discount_approval") === false &&
+        (await userHasPermissionById(grantUser.id, "CASHIER", "sales.discount_approval")) &&
+        !(await userHasPermissionById(otherUser.id, "CASHIER", "sales.discount_approval")) &&
+        !(await getRolePermissions("CASHIER")).includes("sales.discount_approval"),
+    );
+    const txGrant = await prisma.$transaction((tx) =>
+      userHasPermissionWithClient(tx, { id: grantUser.id, role: "CASHIER" }, "sales.discount_approval"),
+    );
+    const txOther = await prisma.$transaction((tx) =>
+      userHasPermissionWithClient(tx, { id: otherUser.id, role: "CASHIER" }, "sales.discount_approval"),
+    );
+    check("transaction permission check follows per-user grants", txGrant && !txOther);
+    const overrides = await getUserPermissionOverrides(grantUser.id);
+    check(
+      "only the difference from the role is stored",
+      overrides.length === 1 &&
+        overrides[0].permission === "sales.discount_approval" &&
+        overrides[0].allowed === true,
+    );
+    const approvers = await listUsersWithPermission("sales.discount_approval");
+    check(
+      "approver list includes a user with a per-user grant only",
+      approvers.some((user) => user.id === grantUser.id) &&
+        !approvers.some((user) => user.id === otherUser.id),
+    );
+    const revoked = await setUserPermissions(
+      { userId: grantUser.id, permissions: cashierBase.filter((key) => key !== "sales.returns") },
+      admin.id,
+    );
+    check(
+      "per-user block removes a role permission for one user only",
+      !revoked.permissions.includes("sales.returns") &&
+        revoked.revokes.join(",") === "sales.returns" &&
+        (await getUserPermissions(otherUser.id, "CASHIER")).includes("sales.returns") &&
+        (await getUserPermissionOverrides(grantUser.id)).some(
+          (row) => row.permission === "sales.returns" && row.allowed === false,
+        ),
+      `revokes=${revoked.revokes.join(",")}`,
+    );
+    const reset = await setUserPermissions({ userId: grantUser.id, permissions: cashierBase }, admin.id);
+    check(
+      "returning to role permissions clears the saved exceptions",
+      reset.permissions.join(",") === cashierBase.join(",") &&
+        reset.grants.length === 0 &&
+        reset.revokes.length === 0 &&
+        (await getUserPermissionOverrides(grantUser.id)).length === 0,
+    );
+    const permAudit = await prisma.auditLog.findFirst({
+      where: { action: "USER_PERMISSIONS_UPDATE", entityId: grantUser.id, userId: admin.id },
+    });
+    check(
+      "user permission change writes an audit row with the username",
+      Boolean(permAudit && (permAudit.details ?? "").includes("perm.cash1")),
+    );
+    check(
+      "Admin cannot get per-user exceptions",
+      await rejects(
+        () => setUserPermissions({ userId: admin.id, permissions: [] }, admin.id),
+        "admin always",
+      ),
+    );
+  } finally {
+    await prisma.userPermission.deleteMany();
+    if (beforeUserPermRows.length > 0) {
+      await prisma.userPermission.createMany({ data: beforeUserPermRows });
+    }
+    const newAuditIds = (await prisma.auditLog.findMany({ select: { id: true } }))
+      .map((row) => row.id)
+      .filter((id) => !beforeAllAuditIds.has(id));
+    if (newAuditIds.length > 0) {
+      await prisma.auditLog.deleteMany({ where: { id: { in: newAuditIds } } });
+    }
+    if (tempPermissionUsers.length > 0) {
+      await prisma.user.deleteMany({ where: { id: { in: tempPermissionUsers } } });
+    }
+  }
+  const restoredUserPermRows = await prisma.userPermission.findMany();
+  check(
+    "per-user permission rows restored after checks",
+    restoredUserPermRows.length === beforeUserPermRows.length,
   );
 
   section("User role management");
@@ -399,17 +578,36 @@ async function main() {
   );
 
   const sidebar = source("src/components/sidebar-nav.tsx");
+  const actionOnlyKeys = new Set(["academy.fee_adjustments", "sales.discount_approval"]);
+  const settingsSectionKeys = new Set([
+    "admin.backup",
+    "admin.company",
+    "admin.users",
+    "admin.demo",
+    "admin.setup",
+    "admin.audit",
+  ]);
   const missingSidebar = ALL_PERMISSION_KEYS.filter(
-    (key) => key !== "academy.fee_adjustments" && !sidebar.includes(`permission: "${key}"`),
+    (key) =>
+      !actionOnlyKeys.has(key) &&
+      !settingsSectionKeys.has(key) &&
+      !sidebar.includes(`permission: "${key}"`),
   );
   check(
-    "sidebar maps 39 page permissions and keeps Fee Adjustments action-level",
-    missingSidebar.length === 0 && sidebar.includes("groupsForPermissions") && !sidebar.includes("adminOnly"),
+    "sidebar maps 38 literal page permissions and keeps action-only and settings-section keys off the menu",
+    missingSidebar.length === 0 &&
+      ALL_PERMISSION_KEYS.length - actionOnlyKeys.size - settingsSectionKeys.size === 38 &&
+      sidebar.includes("groupsForPermissions") &&
+      sidebar.includes("anyPermission: SETTINGS_AREA_PERMISSIONS") &&
+      !sidebar.includes("adminOnly"),
     missingSidebar.join(", "),
   );
   check(
-    "sidebar includes Roles & Permissions under admin.roles",
-    sidebar.includes('href: "/settings/roles"') && sidebar.includes('permission: "admin.roles"'),
+    "sidebar includes Roles & Permissions under admin.roles and Settings under the settings area",
+    sidebar.includes('href: "/settings/roles"') &&
+      sidebar.includes('permission: "admin.roles"') &&
+      sidebar.includes('href: "/settings"') &&
+      sidebar.includes("anyPermission: SETTINGS_AREA_PERMISSIONS"),
   );
   const rolesAction = source("src/app/(app)/settings/roles/actions.ts");
   const rolesPage = source("src/app/(app)/settings/roles/page.tsx");
@@ -436,7 +634,7 @@ async function main() {
   const searchPage = source("src/app/(app)/search/page.tsx");
   check(
     "search only loads records the user has permission to see",
-    searchPage.includes("getRolePermissions(user.role)") &&
+    searchPage.includes("getUserPermissions(user.id, user.role)") &&
       searchPage.includes('can("sales.list")') &&
       searchPage.includes('can("purchases.entry")') &&
       searchPage.includes('can("finance.journals") && can("finance.reversals")') &&
@@ -448,8 +646,56 @@ async function main() {
       source("src/app/(app)/academy/fees/page.tsx").includes('"academy.fee_adjustments"'),
   );
   check(
-    "backup download API checks admin.settings",
-    source("src/app/api/backups/[name]/route.ts").includes('userHasPermission(user, "admin.settings")'),
+    "discount approval permission controls POS, approver list and sale posting",
+    source("src/app/(app)/pos/page.tsx").includes(
+      'userHasPermission(user, "sales.discount_approval")',
+    ) &&
+      source("src/app/(app)/pos/page.tsx").includes("listUsersWithPermission") &&
+      source("src/app/(app)/pos/page.tsx").includes("canApproveDiscounts={") &&
+      source("src/app/(app)/pos/page.tsx").includes("discountThresholdPaisa={") &&
+      source("src/app/(app)/pos/pos-terminal.tsx").includes("canApproveDiscounts") &&
+      source("src/app/(app)/pos/pos-terminal.tsx").includes("approvers") &&
+      source("src/app/(app)/pos/pos-terminal.tsx").includes("discountThresholdPaisa") &&
+      !source("src/app/(app)/pos/pos-terminal.tsx").includes("isAdmin") &&
+      source("src/lib/sales-service.ts").includes(
+        'userHasPermissionWithClient(tx, cashier, "sales.discount_approval")',
+      ) &&
+      source("src/lib/sales-service.ts").includes(
+        'userHasPermissionWithClient(tx, candidate, "sales.discount_approval")',
+      ) &&
+      source("src/lib/sales-service.ts").includes("getDiscountApprovalBlock") &&
+      source("src/lib/sales-service.ts").includes("discountApprovalThresholdPaisa"),
+  );
+  check(
+    "settings area is split behind six admin guards plus roles, calendar and fiscal years",
+    [
+      source("src/app/(app)/settings/actions.ts").includes('requirePermission("admin.backup")'),
+      source("src/app/(app)/settings/company/actions.ts").includes('requirePermission("admin.company")'),
+      source("src/app/(app)/settings/company/page.tsx").includes('requirePermission("admin.company")'),
+      source("src/app/(app)/settings/demo-actions.ts").includes('requirePermission("admin.demo")'),
+      source("src/app/(app)/settings/setup/actions.ts").includes('requirePermission("admin.setup")'),
+      source("src/app/(app)/settings/setup/page.tsx").includes('requirePermission("admin.setup")'),
+      source("src/app/(app)/settings/security-actions.ts").includes('requirePermission("admin.users")'),
+      source("src/app/(app)/settings/audit/page.tsx").includes('requirePermission("admin.audit")'),
+      source("src/app/api/backups/[name]/route.ts").includes('userHasPermission(user, "admin.backup")'),
+      rolesPage.includes('userHasPermission(user, "admin.users")'),
+      source("src/app/(app)/settings/page.tsx").includes(
+        "requireAnyPermission(SETTINGS_AREA_PERMISSIONS)",
+      ),
+      source("src/app/(app)/settings/page.tsx").includes("getUserPermissions(user.id, user.role)"),
+      ["canBackup", "canCompany", "canUsers", "canDemo", "canAudit"].every((name) =>
+        source("src/app/(app)/settings/page.tsx").includes(name),
+      ),
+    ].every(Boolean),
+  );
+  check(
+    "per-user permission screen requires admin.users and saves exceptions",
+    source("src/app/(app)/settings/users/[id]/page.tsx").includes('requirePermission("admin.users")') &&
+      source("src/app/(app)/settings/users/[id]/actions.ts").includes(
+        'requirePermission("admin.users")',
+      ) &&
+      source("src/app/(app)/settings/users/[id]/actions.ts").includes("setUserPermissions") &&
+      source("src/app/(app)/settings/users-panel.tsx").includes("/settings/users/"),
   );
   check(
     "report export API checks reports.view",
@@ -464,9 +710,10 @@ async function main() {
       usersPanel.includes("ROLE_OPTIONS"),
   );
   check(
-    "permission service keeps a missing-table fallback",
+    "permission service keeps missing-table fallbacks for role and user permissions",
     source("src/lib/permission-service.ts").includes('"P2021"') &&
-      source("src/lib/permission-service.ts").includes("defaultPermissionsForRole"),
+      source("src/lib/permission-service.ts").includes("defaultPermissionsForRole") &&
+      source("src/lib/permission-service.ts").includes("UserPermission"),
   );
 
   console.log(`\n${passed} checks passed, ${failures.length} failed.`);

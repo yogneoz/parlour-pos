@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requirePermission } from "@/lib/auth/current-user";
+import { requireAnyPermission, requirePermission } from "@/lib/auth/current-user";
+import { SETTINGS_AREA_PERMISSIONS } from "@/lib/permissions";
 import { refreshOwnSessionCookie } from "@/lib/auth/session-server";
 import { prisma } from "@/lib/db";
 import { friendlyError } from "@/lib/errors";
@@ -19,7 +20,7 @@ export async function changeOwnPinAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requirePermission("admin.settings");
+  const user = await requireAnyPermission(SETTINGS_AREA_PERMISSIONS);
   try {
     await prisma.$transaction((tx) =>
       changeOwnPin(tx, {
@@ -41,7 +42,7 @@ export async function createUserAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requirePermission("admin.settings");
+  const user = await requirePermission("admin.users");
   let username = "";
   try {
     const created = await prisma.$transaction((tx) =>
@@ -66,7 +67,7 @@ export async function setUserActiveAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requirePermission("admin.settings");
+  const user = await requirePermission("admin.users");
   let username = "";
   let active = false;
   try {
@@ -86,7 +87,7 @@ export async function setUserRoleAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requirePermission("admin.settings");
+  const user = await requirePermission("admin.users");
   let username = "";
   let returnTo = "/settings";
   try {
@@ -110,7 +111,7 @@ export async function resetUserPinAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requirePermission("admin.settings");
+  const user = await requirePermission("admin.users");
   let username = "";
   try {
     const userId = requiredField(formData, "userId", "User");

@@ -13,6 +13,7 @@ import {
   verifyPassword,
   verifyPin,
 } from "@/lib/auth/password";
+import { MAX_PAISA } from "@/lib/money";
 import { USER_ROLES, normalizeUserRole } from "@/lib/permissions";
 
 const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{1,29}$/;
@@ -62,6 +63,7 @@ export type ShopProfileInput = {
   city?: string | null;
   logoPreset?: string | null;
   logoDataUrl?: string | null;
+  discountApprovalThresholdPaisa?: number;
   actorId: string;
 };
 
@@ -146,6 +148,12 @@ export async function updateShopProfile(tx: Tx, input: ShopProfileInput) {
     throw new Error("Logo must be a PNG or JPG image.");
   }
 
+  const rawThreshold =
+    input.discountApprovalThresholdPaisa ?? existing?.discountApprovalThresholdPaisa ?? 0;
+  if (!Number.isInteger(rawThreshold) || rawThreshold < 0 || rawThreshold > MAX_PAISA) {
+    throw new Error("Discount approval threshold must be zero or more.");
+  }
+
   const vatEnabled = billingType === "VAT";
   const fields = {
     name,
@@ -164,6 +172,7 @@ export async function updateShopProfile(tx: Tx, input: ShopProfileInput) {
     city,
     logoPreset,
     logoDataUrl,
+    discountApprovalThresholdPaisa: rawThreshold,
   };
   const profile = await tx.companyProfile.upsert({
     where: { id: 1 },

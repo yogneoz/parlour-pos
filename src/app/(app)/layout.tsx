@@ -9,11 +9,11 @@ import { ensureDailyBackup } from "@/lib/backup-service";
 import { getBsCalendarSnapshot, isoFromStoredAd } from "@/lib/bs-calendar";
 import { BsCalendarClientSync } from "@/components/bs-calendar-client-sync";
 import { fiscalYearSwitcherOptions, getSelectedFiscalYear } from "@/lib/fiscal-year";
-import { getRolePermissions } from "@/lib/permission-service";
+import { getUserPermissions } from "@/lib/permission-service";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
-  const permissions = await getRolePermissions(user.role);
+  const permissions = await getUserPermissions(user.id, user.role);
   // Runs at most once per Nepal day; failures are saved and shown as warnings.
   await ensureDailyBackup(user.id);
   const company = await prisma.companyProfile.findUnique({ where: { id: 1 } });

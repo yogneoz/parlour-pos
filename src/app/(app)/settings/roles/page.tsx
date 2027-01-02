@@ -20,7 +20,7 @@ export default async function RolesPermissionsPage({
   searchParams: Promise<{ saved?: string; u?: string }>;
 }) {
   const user = await requirePermission("admin.roles");
-  const canManageUsers = await userHasPermission(user, "admin.settings");
+  const canManageUsers = await userHasPermission(user, "admin.users");
   const { saved, u } = await searchParams;
   const [matrix, userRows] = await Promise.all([
     getRolePermissionMatrix(),

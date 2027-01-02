@@ -13,6 +13,7 @@ import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { ActionState } from "@/lib/forms";
 import type {
+  PosApprover,
   PosBank,
   PosCheckoutPayload,
   PosConsumable,
@@ -25,6 +26,7 @@ import { formatNPR, paisaToInput, parseRupeesToPaisa, percentBpOfPaisa } from "@
 import { formatQtyFromMilli, parseQtyToMilli } from "@/lib/quantity";
 import { qtyValuePaisa } from "@/lib/accounting/inventory";
 import { PAYMENT_PROVIDERS } from "@/lib/payments";
+import { roleLabel } from "@/lib/permissions";
 import {
   previewBatchAllocations,
   type BatchPreviewAllocation,
@@ -447,7 +449,9 @@ export function PosTerminal({
   banks,
   staff,
   vat,
-  isAdmin,
+  canApproveDiscounts,
+  discountThresholdPaisa,
+  approvers,
 }: {
   tillSessionNo: string;
   items: PosItem[];
@@ -456,7 +460,9 @@ export function PosTerminal({
   banks: PosBank[];
   staff: PosStaff[];
   vat: { enabled: boolean; ratePercent: number };
-  isAdmin: boolean;
+  canApproveDiscounts: boolean;
+  discountThresholdPaisa: number;
+  approvers: PosApprover[];
 }) {
   const [state, formAction] = useActionState<ActionState, FormData>(checkoutAction, {});
   const [search, setSearch] = useState("");
@@ -570,7 +576,8 @@ export function PosTerminal({
       walletError = `${selectedCustomer.name} has only ${formatNPR(selectedCustomer.walletBalancePaisa)} in wallet balance.`;
     }
   }
-  const needsApproval = !isAdmin && (lineDiscountTotal > 0 || discountPaisa > 0);
+  const totalDiscountPaisa = lineDiscountTotal + discountPaisa;
+  const needsApproval = !canApproveDiscounts && totalDiscountPaisa > discountThresholdPaisa;
   const approvalMissing = needsApproval && (!managerUsername.trim() || !managerPin.trim());
 
   const canSubmit =
@@ -1255,6 +1262,12 @@ export function PosTerminal({
                     Discount must be a valid amount up to {formatNPR(maxBillDiscount)}.
                   </p>
                 )}
+                {!canApproveDiscounts && discountThresholdPaisa > 0 && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Discounts up to {formatNPR(discountThresholdPaisa)} need no approval. Larger
+                    discounts need an approver.
+                  </p>
+                )}
                 {vat.enabled && (
                   <>
                     <div className="flex items-center justify-between gap-3">
@@ -1434,29 +1447,40 @@ export function PosTerminal({
               {needsApproval && (
                 <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
                   <p className="text-xs font-medium text-amber-900">
-                    A cashier discount needs admin approval. Ask an admin to enter their username and
-                    PIN.
+                    This discount needs approval. Choose an approver and enter their PIN.
                   </p>
-                  <div className="grid grid-cols-2 gap-2">
-                    <Input
-                      value={managerUsername}
-                      onChange={(e) => setManagerUsername(e.target.value)}
-                      placeholder="Admin username"
-                      autoComplete="off"
-                      className="h-8 text-xs"
-                      aria-label="Manager username"
-                    />
-                    <Input
-                      value={managerPin}
-                      onChange={(e) => setManagerPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
-                      placeholder="Admin PIN"
-                      type="password"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      className="h-8 text-xs"
-                      aria-label="Manager PIN"
-                    />
-                  </div>
+                  {approvers.length > 0 ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <SearchableSelect
+                        value={managerUsername}
+                        onChange={setManagerUsername}
+                        options={approvers.map((a) => ({
+                          value: a.username,
+                          label: `${a.name} · ${roleLabel(a.role)}`,
+                          keywords: `${a.name} ${a.username} ${roleLabel(a.role)}`,
+                        }))}
+                        placeholder="Choose approver"
+                        searchPlaceholder="Search approver name..."
+                        aria-label="Approver"
+                        size="sm"
+                      />
+                      <Input
+                        value={managerPin}
+                        onChange={(e) => setManagerPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
+                        placeholder="Approver PIN"
+                        type="password"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        className="h-8 text-xs"
+                        aria-label="Approver PIN"
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-xs text-amber-900">
+                      No active user can approve discounts. Ask an Admin to give a role or user the
+                      Discount Approval permission.
+                    </p>
+                  )}
                 </div>
               )}
 

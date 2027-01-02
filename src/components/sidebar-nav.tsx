@@ -52,7 +52,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { normalizeUserRole } from "@/lib/permissions";
+import { SETTINGS_AREA_PERMISSIONS, normalizeUserRole } from "@/lib/permissions";
 
 type NavLink = {
   href: string;
@@ -60,6 +60,7 @@ type NavLink = {
   icon: LucideIcon;
   section?: string;
   permission?: string;
+  anyPermission?: readonly string[];
 };
 type NavGroup = { id: string; title: string; icon: LucideIcon; links: NavLink[] };
 
@@ -165,7 +166,7 @@ const GROUPS: NavGroup[] = [
     title: "Administration",
     icon: Settings,
     links: [
-      { href: "/settings", label: "Settings & Backup", icon: Settings, permission: "admin.settings" },
+      { href: "/settings", label: "Settings", icon: Settings, anyPermission: SETTINGS_AREA_PERMISSIONS },
       { href: "/settings/bs-calendar", label: "BS Calendar", icon: CalendarDays, permission: "admin.bs_calendar" },
       { href: "/settings/fiscal-years", label: "Fiscal Years", icon: CalendarClock, permission: "admin.fiscal_years" },
       { href: "/settings/roles", label: "Roles & Permissions", icon: ShieldCheck, permission: "admin.roles" },
@@ -179,7 +180,11 @@ function groupsForPermissions(permissions: readonly string[]): NavGroup[] {
   const allowed = new Set(permissions);
   return GROUPS.map((group) => ({
     ...group,
-    links: group.links.filter((link) => !link.permission || allowed.has(link.permission)),
+    links: group.links.filter((link) => {
+      if (link.permission) return allowed.has(link.permission);
+      if (link.anyPermission) return link.anyPermission.some((key) => allowed.has(key));
+      return true;
+    }),
   })).filter((group) => group.links.length > 0);
 }
 

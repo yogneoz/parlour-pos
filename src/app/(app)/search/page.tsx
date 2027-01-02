@@ -13,7 +13,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
-import { getRolePermissions } from "@/lib/permission-service";
+import { getUserPermissions } from "@/lib/permission-service";
 import { hasPermission } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { formatBsReadable } from "@/lib/dates";
@@ -96,7 +96,7 @@ export default async function SearchPage({
   searchParams: Promise<{ q?: FilterParam }>;
 }) {
   const user = await requireUser();
-  const permissions = await getRolePermissions(user.role);
+  const permissions = await getUserPermissions(user.id, user.role);
   const can = (permission: string) => hasPermission(permissions, permission);
   const params = await searchParams;
   const q = filterText(params.q);

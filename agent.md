@@ -148,9 +148,9 @@ src/proxy.ts                route guard (Next 16 proxy = old middleware)
 src/app/login/              PIN, password and passkey login page
 src/app/(app)/              protected shell: dashboard, chart of accounts, till
 src/app/(app)/till/         open till, cash in/out, close & reconcile
-src/app/(app)/journals/     admin manual journal & expense voucher entry + recent manual vouchers
-src/app/(app)/notes/        admin credit & debit note entry + recent notes
-src/app/(app)/reversals/    Voucher Reversal list + voucher detail (admin only), reversal action
+src/app/(app)/journals/     manual journal & expense voucher entry (finance.journals) + recent manual vouchers
+src/app/(app)/notes/        credit & debit note entry (finance.notes) + recent notes
+src/app/(app)/reversals/    Voucher Reversal list + voucher detail (finance.reversals), reversal action
 src/app/(app)/pos/          POS terminal (items, cart, discount, customer, split payments)
 src/app/(app)/sales/        recent sales with receipt links
 src/app/receipt/[id]/       printable receipt (80mm thermal or A4) outside the app shell
@@ -158,12 +158,12 @@ src/app/(app)/dues/         customer outstanding dues + due collection + overdue
 src/app/(app)/account/      My Account: own PIN, password and passkeys
 src/app/(app)/masters/categories/  item categories
 src/app/(app)/settlements/  QR & wallet settlements (pending collections + posted payout vouchers)
-src/app/(app)/vat-returns/  monthly VAT return tracker (admin)
+src/app/(app)/vat-returns/  monthly VAT return tracker (reports.vat)
 src/app/(app)/purchases/    purchase bills list + new purchase entry
 src/app/(app)/vendor-payments/  vendor payables + payment vouchers
 src/app/(app)/inventory/    stock on hand at WAC + stock adjustments
 src/app/(app)/masters/      banks, customers, vendors, items (list + ?edit= form)
-src/app/(app)/reports/      report hub + /reports/[slug] viewer (all 14 reports)
+src/app/(app)/reports/      report hub + /reports/[slug] viewer (all 18 reports)
 src/app/(app)/payroll/      payroll runs, payslips, staff payments, advances and staff account pages (admin)
 src/app/(app)/academy/      courses and batches, student profiles, admissions, fees and dues, fee receipt print (admin edits, cashier fee collection)
 src/app/(app)/statements/   customer and vendor statement screens (opening, entries, closing)
@@ -196,13 +196,15 @@ scripts/verify-phase3.ts    checks for Phase 3 posting, POS, dues, purchases, st
 scripts/verify-phase4.ts    checks for Phase 4 reports, CSV/PDF export and backups
 scripts/verify-reversal.ts  checks for voucher reversal side effects, guards and reports (rolled back)
 scripts/verify-stock-ledger.ts  checks for the stock movement ledger, shared stock update, opening entry, reversals and Stock Ledger report tie (rolled back)
-scripts/verify-security.ts  checks for shop profile, users, PINs, audit entries and login throttle (rolled back)
+scripts/verify-security.ts  checks for shop profile, users, PINs, audit entries, login and discount-approval throttle (rolled back)
 scripts/verify-auto-backup.ts  checks for till-close backups, rotation and backup age helper (temp folder, audit cleanup)
 scripts/verify-till-ledger.ts  checks for till opening float / closing handover ledger vouchers (rolled back)
 scripts/verify-manual-voucher.ts  checks for manual journal/expense vouchers, optional party, validation and reversal (rolled back)
 scripts/verify-credit-debit-notes.ts  checks for credit/debit notes, optional party, validation and reversal (rolled back)
 scripts/verify-party-statements.ts  checks for customer/vendor statements, opening/closing balances and reversals (rolled back)
-scripts/verify-followups.ts  checks for the follow-up pack: returns, VAT, wallet, staff/commission, stocktake/batches, opening/CSV, year-end lock, discount approval, backup daily + second copy, reports (rolled back, backup files cleaned)
+scripts/verify-followups.ts  checks for the follow-up pack: returns, VAT, wallet, staff/commission, stocktake/batches, opening/CSV, year-end lock, discount approval + threshold + lockout + report, backup daily + second copy, reports (rolled back, lockout rows cleaned)
+scripts/permission-routes.ts  route-to-permission list for every page, layout, server action file and API route
+scripts/verify-route-guards.ts  fails when a protected route is missing from the list, has no guard, or an exported action or handler has no guard
 scripts/verify-consumables.ts  checks for base-unit consumables, service links, POS usage, cost posting, partial/full returns, reversals (rolled back)
 scripts/verify-features.ts  checks for credit due dates, categories in MIS, pending QR collections and settlement vouchers/fees, VAT returns, password hashing, passkey verification (rolled back)
 scripts/verify-payroll.ts  checks for staff salary basis and revisions, payroll posting/reversal, advances, commission per staff, payments and Payroll Register report (rolled back)
@@ -308,7 +310,7 @@ Models added: `BankAccount` (1:1 ledger under 1020, codes 1021–1099), `Custome
 `Vendor`, `Item`, `TillSession`, `TillMovement`.
 
 - **Chart of Accounts:** system accounts (`isSystem`) are locked. Custom accounts derive
-  `normalBalance` from classification via `normalBalanceFor()`. Admin only. "Add Account Group"
+  `normalBalance` from classification via `normalBalanceFor()`. Needs the Chart of Accounts permission. "Add Account Group"
   creates header-only groups; child ledgers are added from a group row's "Add child ledger"
   link. A new ledger needs a parent group, inherits its type and class, and takes postings;
   groups can nest through the optional parent group, but Bank Accounts (1020) accepts ledgers
@@ -320,7 +322,7 @@ Models added: `BankAccount` (1:1 ledger under 1020, codes 1021–1099), `Custome
   branch, type) create or update it and keep name/active in sync. Every ledger under 1020
   Bank Accounts has the Bank flag and bank fields forced (create and edit; codes 1021-1099).
   Removing the Bank flag is blocked when the ledger has postings.
-- **Bank accounts:** admin only. Creating one auto-creates ledger 10xx under 1020 with
+- **Bank accounts:** needs the Bank Accounts permission. Creating one auto-creates ledger 10xx under 1020 with
   `isBank = true`. Editing syncs the ledger name and active flag. Chart of Accounts bank
   edits stay in sync with the linked bank record.
 - **Customers / vendors / items:** admin and cashier. Deactivate with the Active checkbox;
@@ -399,7 +401,7 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   than stock on hand or service items.
 - **Inventory page:** stock on hand, average cost, stock value, low-stock alert against
   `reorderLevelMilli`, adjustment form   and recent adjustments.
-- **Manual journals and expenses:** `/journals` (admin only; cashiers are redirected to
+- **Manual journals and expenses:** `/journals` (needs `finance.journals`; users without it are redirected to
   `/?denied=1`). `postManualVoucher()` in `src/lib/manual-voucher-service.ts` posts two kinds:
   `JOURNAL` (`JV-<bsYear>-NNNN`) for any balanced lines, and expense `PAYMENT`
   (`PAY-<bsYear>-NNNN`) which needs at least one debit line on an EXPENSE or COGS account.
@@ -412,7 +414,7 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   manual vouchers are reversible from `/reversals`. The screen has dynamic debit/credit lines,
   live debit/credit/difference totals, an optional party picker, a success banner with a link
   to view the voucher, and a latest-20 manual voucher list.
-- **Credit and debit notes:** `/notes` (admin only; cashiers are redirected to `/?denied=1`) posts `CREDIT_NOTE` (`CRN-<bsYear>-NNNN`) and `DEBIT_NOTE` (`DBN-<bsYear>-NNNN`) vouchers through `postManualVoucher()` for returns and adjustments. Both use balanced debit/credit lines (at least two lines, one side per line, total > 0, paisa Int limit), an optional party (customer → AR 1100 lines, vendor → AP 2000 lines; active; matching control line required), no cash-in-Till lines, and a `VOUCHER_POST` audit row. Notes do not change stock quantities: use Voucher Reversal for a full sale/purchase return or Stock & Inventory for quantity adjustments. The screen has the same dynamic line form (shared `VoucherEntryForm` client component with `/journals`), live balance totals, posted banner linking to `/reversals/[id]`, and a latest-20 notes list; notes are reversible.
+- **Credit and debit notes:** `/notes` (needs `finance.notes`; users without it are redirected to `/?denied=1`) posts `CREDIT_NOTE` (`CRN-<bsYear>-NNNN`) and `DEBIT_NOTE` (`DBN-<bsYear>-NNNN`) vouchers through `postManualVoucher()` for returns and adjustments. Both use balanced debit/credit lines (at least two lines, one side per line, total > 0, paisa Int limit), an optional party (customer → AR 1100 lines, vendor → AP 2000 lines; active; matching control line required), no cash-in-Till lines, and a `VOUCHER_POST` audit row. Notes do not change stock quantities: use Voucher Reversal for a full sale/purchase return or Stock & Inventory for quantity adjustments. The screen has the same dynamic line form (shared `VoucherEntryForm` client component with `/journals`), live balance totals, posted banner linking to `/reversals/[id]`, and a latest-20 notes list; notes are reversible.
 - **Superseded by the follow-up pack:** VAT billing, partial returns, wallet, staff commission
   and stocktake are implemented (see §14 and §16). TDS calculation is still not included.
 
@@ -478,7 +480,7 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   sheet uses `@page { size: A4; margin: 14mm }` in print.
 - **Backup:** `src/lib/backup-service.ts` writes consistent snapshots with
   `VACUUM INTO 'backups/parlour-<nepal timestamp>.db'`, lists files, downloads
-  (`/api/backups/[name]`, admin only, strict file-name check) and validates a candidate by
+  (`/api/backups/[name]`, needs `admin.backup`, strict file-name check) and validates a candidate by
   opening it with a temporary Prisma client: SQLite header, `PRAGMA integrity_check` = ok,
   required tables present, then table counts.
 - **Restore:** validates the backup, saves a safety copy `pre-restore-<nepal timestamp>.db`
@@ -507,20 +509,21 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   after 24 hours), the automatic keep count, and a "Copy backups off this PC" reminder card
   (admins get a link to `/settings`; cashiers see a note to ask an admin). The Settings
   backup panel repeats the USB copy reminder and explains the automatic rotation.
-- **Settings & Backup UI:** `/settings` is admin only (cashiers are redirected to
-  `/?denied=1`). Create backup, list with Download and Restore (with confirm), and upload &
+- **Settings & Backup UI:** `/settings` opens with any admin permission (`SETTINGS_AREA_PERMISSIONS`)
+  and shows only the sections the user can use. The Backup & Restore section needs
+  `admin.backup`; create backup, list with Download and Restore (with confirm), and upload &
   restore. `/backups` is gitignored.
 - **Not included:** VAT/TDS calculation, closing entries (profit is shown as unclosed
   earnings on the balance sheet) and indirect-method cash flow.
 
 ## 11. Voucher reversal
 
-- **Screen:** `/reversals` (admin only; cashiers are redirected to `/?denied=1`) lists the
+- **Screen:** `/reversals` (needs `finance.reversals`; users without it are redirected to `/?denied=1`) lists the
   latest 100 vouchers with a search box (voucher no. or narration) and status badges
   (Posted, Reversed, Reversal). `/reversals/[id]` shows the voucher, its ledger lines with
   party names, the linked reversal or original, and the reversal form (reversal AD date
   defaulting to today, optional reason, confirm dialog). Server action
-  `reverseVoucherAction` requires admin.
+  `reverseVoucherAction` requires `finance.reversals`.
 - **Engine:** `reversePostedVoucher()` (`src/lib/reversal-service.ts`) runs in one
   transaction. It calls `reverseVoucher()` to swap every debit and credit into a REVERSAL
   voucher, mark the original REVERSED and write the `VOUCHER_REVERSE` audit entry. The
@@ -545,14 +548,24 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
 
 ## 12. Admin security, shop settings & audit log
 
-- **Settings screen:** `/settings` (requires `admin.settings`; users without it are redirected to
-  `/?denied=1`) has the shop profile form (name, address, phone, PAN No., VAT No.), a "Change
-  my PIN" card, a users table (role with inline role change, active/disabled, Enable/Disable,
-  inline Reset PIN) and an "Add user" form, plus the existing database backup panel. Services live in `src/lib/security-service.ts`
+- **Settings screen:** `/settings` opens with any admin permission (`requireAnyPermission(SETTINGS_AREA_PERMISSIONS)`)
+  and shows only the sections the user can use: Backup & Restore (`admin.backup`), Company
+  Profile (`admin.company`), Users & access (`admin.users`), Practice / demo data (`admin.demo`),
+  Opening Balances & Setup (`admin.setup`) and Audit Log (`admin.audit`). Other admin pages keep
+  their own guard (`admin.roles`, `admin.bs_calendar`, `admin.fiscal_years`). The screen has the
+  shop profile form, a "Change my PIN" card, a users table (role with inline role change,
+  active/disabled, Enable/Disable, inline Reset PIN, Permissions link) and an "Add user" form,
+  plus the database backup panel. Services live in `src/lib/security-service.ts`
   (`updateShopProfile`, `createUser`, `setUserActive`, `changeOwnPin`, `resetUserPin`); every
   function takes the caller's `tx` and writes an audit row. Server actions in
-  `src/app/(app)/settings/security-actions.ts` require admin, call the service in one
-  transaction, revalidate and redirect with `?saved=...`.
+  `src/app/(app)/settings/security-actions.ts` require `admin.users` (Change my PIN needs any
+  Settings-area permission), call the service in one transaction, revalidate and redirect with
+  `?saved=...`.
+- **Users vs staff:** login accounts are the `User` table (username, PIN hash, role, active),
+  managed at Settings → Users & access with `admin.users`. Role permissions are `RolePermission`
+  rows plus defaults in `src/lib/permissions.ts`; per-user exceptions are `UserPermission` rows
+  edited at `/settings/users/[id]`. `Staff` (`/masters/staff`, `staff.manage`) is a separate
+  table for commission, payroll and advances; it gives no login and no permissions.
 - **Rules:** shop name is required (max 120); address max 200, phone max 30, PAN/VAT max 30.
   Username is lowercased and must match `^[a-z0-9][a-z0-9._-]{1,29}$`; full name max 80; role
   one of ADMIN, MANAGER, SUPERVISOR or CASHIER; PIN 4 to 8 digits with confirmation. An admin
@@ -577,7 +590,14 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   minute(s).` and write no new audit row. A password try on an account with no password gives a
   hint and writes no failure row. The helper `loginBlockStatus()` is pure and covered by
   `scripts/verify-security.ts`.
-- **Audit log viewer:** `/settings/audit` (admin only) lists the latest 200 `AuditLog` rows
+- **Wrong approval PIN block:** `src/lib/auth/throttle.ts` counts `DISCOUNT_APPROVAL_FAILED`
+  audit rows whose details start with `Wrong PIN` (never the PIN itself). Five failures in 15
+  minutes block that approver for 15 minutes; blocked tries return `Too many wrong approval PIN
+  attempts. Try again in N minute(s).` and write one failure row, and permission errors do not
+  extend the block. A successful `DISCOUNT_APPROVAL`, `LOGIN`, PIN change or PIN reset clears it.
+  `approvalBlockStatus()` is pure; `getDiscountApprovalBlock()` reads rows; both are covered by
+  `scripts/verify-security.ts`.
+- **Audit log viewer:** `/settings/audit` (needs `admin.audit`) lists the latest 200 `AuditLog` rows
   newest first with Nepal time (`formatNepalDateTime` in `src/lib/dates.ts`), user, action,
   entity and details. `?q=` searches action, entity, details, user name and username.
 - **Shop profile:** saved details show in the app header (layout revalidated after save),
@@ -614,9 +634,9 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   aging and MIS reports from one ReportDocument model, BS fiscal year / all-time / custom AD
   period filter, CSV and dependency-free PDF export plus A4 print sheet, SQLite backup with
   VACUUM INTO, download, validated restore from a listed file or upload with a safety copy,
-  admin-only Settings & Backup page, `scripts/verify-phase4.ts`.
+  permission-gated Settings & Backup page (`admin.backup`), `scripts/verify-phase4.ts`.
 - [x] **Voucher reversal** (done)
-  Admin-only Voucher Reversal screen (list with search + voucher detail), `reversePostedVoucher`
+  Voucher Reversal screen (`finance.reversals`, list with search + voucher detail), `reversePostedVoucher`
   with stock, weighted average cost and till corrections, `REVERSAL` voucher linked to the
   original, report status columns/markers (day book, general ledger, cash flow, MIS, receipt
   banner, list badges), `scripts/verify-reversal.ts`.
@@ -643,14 +663,14 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   `scripts/verify-till-ledger.ts` covers validation, vouchers, legacy fallback, cash flow
   agreement and reversal locks (added to `npm run check`).
 - [x] **Manual journal and expense voucher screen** (done)
-  Admin-only `/journals` screen and `postManualVoucher()` service for balanced manual
+  `/journals` screen (`finance.journals`) and `postManualVoucher()` service for balanced manual
   `JOURNAL` (JV) and expense `PAYMENT` (PAY) vouchers with dynamic debit/credit lines, live
   balance totals, optional customer/vendor party linked to AR 1100 / AP 2000 lines,
   expense-account and Cash-in-Till guards, `VOUCHER_POST` audit, recent manual vouchers list
   with links to view/reverse, sidebar link, and `scripts/verify-manual-voucher.ts` (40 checks)
   in `npm run check`.
 - [x] **Credit and debit notes** (done)
-  Admin-only `/notes` screen and `postManualVoucher()` support for `CREDIT_NOTE` (CRN) and
+  `/notes` screen (`finance.notes`) and `postManualVoucher()` support for `CREDIT_NOTE` (CRN) and
   `DEBIT_NOTE` (DBN) balanced vouchers for returns and adjustments, optional customer/vendor
   party linked to AR 1100 / AP 2000 lines, Cash-in-Till guard, `VOUCHER_POST` audit, recent
   notes list with view/reverse links, shared `VoucherEntryForm` and
@@ -671,7 +691,7 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   and CSV import (`/settings/setup`), customer wallet (`/wallet`, WALLET payment), staff and
   commission (`/masters/staff`, 2150 Staff Commission Payable, Staff Commission report),
   appointments with overlap block (`/appointments`), stocktake (`/inventory/stocktake`), expiry
-  batches and FIFO (`/inventory/expiry`), owner dashboard (`/`), idle lock, manager approval
+  batches and FIFO (`/inventory/expiry`), owner dashboard (`/`), idle lock, discount approval
   for cashier discounts, per-line discounts and staff on POS lines, daily backups with a
   second-copy folder and backup warnings, LAN HTTPS guide (`LAN_HTTPS.md`) and proxy
   (`scripts/https-proxy.mjs`), `scripts/verify-followups.ts` in `npm run check`. TDS is not
@@ -758,8 +778,8 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   fee receipt print page, Academy Fees report. Commission credit at sales is now one 2150 line
   per staff (party type STAFF), and payroll/student controls use tagged sub-ledger balances.
   Reversing an admission invoice is blocked; reversed fee receipts and adjustments are excluded
-  from student due and paid figures. Roles: payroll admin only; academy edits admin only; fee
-  collection cashier or admin; waivers, advances, applications and refunds admin only. Sidebar
+  from student due and paid figures. Roles use permissions: Payroll Runs, Staff Payments, Staff
+  Advances, Courses & Batches, Students, Fees & Dues and Fee Adjustments. Sidebar
   has new Payroll and Academy groups; `clearPracticeData` removes the new tables;
   `scripts/verify-payroll.ts` (41 checks) and `scripts/verify-academy.ts` (39 checks) are in
   `npm run check`; report registry count is now 13; `public/sw.js` cache is v10.
@@ -1001,29 +1021,62 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   `public/sw.js` cache to v46; docs updated.
 
 - [x] **Role & permission matrix — Cashier, Supervisor, Manager, Admin** (done)
-- `src/lib/permissions.ts` defines the four roles and 8 groups with 40 permission keys, plus
-  default grants: Admin 40 (locked), Manager 36 (all non-admin keys), Supervisor 27, Cashier
-  15. Unknown role values normalize to Cashier. Defaults live in code.
+- `src/lib/permissions.ts` defines the four roles and 8 groups with 46 permission keys, plus
+  default grants: Admin 46 (locked), Manager 37 (all non-admin keys), Supervisor 28, Cashier
+  15. Unknown role values normalize to Cashier. Defaults live in code. `admin.settings` is split
+  into `admin.backup`, `admin.company`, `admin.users`, `admin.demo`, `admin.setup` and
+  `admin.audit`; `SETTINGS_AREA_PERMISSIONS` holds all nine `admin.*` keys.
 - `prisma/migrations/20270102120000_role_permissions` adds `RolePermission(role, permission,
-  allowed, updatedAt)` with a composite primary key for saved overrides. `src/lib/
-  permission-service.ts` merges rows over defaults, always gives Admin all keys, ignores
-  invalid keys, audits `ROLE_PERMISSIONS_UPDATE`, and falls back to defaults if the table is
-  missing (`P2021`) so existing databases keep working before `npm run db:migrate`.
-- `/settings/roles` (requires `admin.roles`) has the Roles & Permissions screen matching the
-  reference layout: role cards with allowed count, percentage and user count, search, module
-  filter, collapsible module tables, per-role checkboxes, Enable all / Disable all and Reset to
-  defaults. Added the sidebar link and Settings tool card under Administration. The screen
-  also lists all users with role and status; users with `admin.settings` can change a role
-  inline, and the change returns to the roles screen and signs that user out.
-- Guards: pages, actions and API routes use `requirePermission(key)` (backup download needs
-  `admin.settings`; report export needs `reports.view`). Shared pages keep `requireUser()`.
+  allowed, updatedAt)` with a composite primary key for saved overrides.
+  `prisma/migrations/20270102130000_discount_approval_and_user_permissions` adds
+  `UserPermission(userId, permission, allowed, updatedAt)` for per-user exceptions. `src/lib/
+  permission-service.ts` merges role rows over defaults, then applies only the user rows that
+  differ from the role (`getUserPermissions`, `userHasPermissionWithClient`,
+  `userHasPermissionById`, `getUserPermissionOverrides`, `setUserPermissions`,
+  `listUsersWithPermission`), always gives Admin all keys, ignores invalid keys, audits
+  `ROLE_PERMISSIONS_UPDATE` and `USER_PERMISSIONS_UPDATE`, and falls back to defaults if a table
+  is missing (`P2021`) so existing databases keep working before `npm run db:migrate`.
+- `/settings/roles` (requires `admin.roles`) has the Roles & Permissions screen: role cards with
+  allowed count, percentage and user count, search, module filter, collapsible module tables,
+  per-role checkboxes, Enable all / Disable all and Reset to defaults. The screen also lists all
+  users with role and status; users with `admin.users` can change a role inline, and the change
+  returns to the roles screen and signs that user out. Each user row links to
+  `/settings/users/[id]` (requires `admin.users`) to grant or block single operations for that
+  user; only exceptions from the role are stored, so later role changes still flow through.
+- Guards: pages, actions and API routes use `requirePermission(key)` or
+  `requireAnyPermission(keys)`; the Settings page and its sidebar link use
+  `SETTINGS_AREA_PERMISSIONS` and show only allowed sections. Backup download needs
+  `admin.backup`, user access needs `admin.users`, company profile needs `admin.company`, demo
+  data needs `admin.demo`, setup needs `admin.setup`, the audit log needs `admin.audit` and
+  report export needs `reports.view`. Shared pages keep `requireUser()`.
+  `scripts/permission-routes.ts` lists every page, layout, server action file and API route;
+  `scripts/verify-route-guards.ts` fails when a protected path has no entry, a stale entry
+  exists, a guard call is missing, or an exported server action or route handler has no guard.
   Settings user management has four role options and inline role change via `setUserRole`
   (`USER_ROLE_UPDATE`, session version bump, blocks self-change and demoting the last active
-  Admin). Dashboard summary cards, worklist cards and quick actions are filtered by
-  permission; global search only queries and shows permitted record groups and shortcuts.
-  `setRolePermissions` also catches a missing table after a restore with a warm cache.
-  Added `scripts/verify-permissions.ts` to `scripts/run-checks.ts`; bumped
-  `public/sw.js` cache to v47; docs updated.
+  Admin). Dashboard cards, worklists, quick actions, sidebar links and global search use the
+  user's effective permissions.
+- `sales.discount_approval` ("Discount Approval", Sales & Customers group) is action-level and
+  granted by default to Admin, Manager and Supervisor, not Cashier; per-user exceptions can
+  grant or block it for one user. POS shows the approver picker (active users whose effective
+  permission includes Discount Approval) and PIN fields only when the cashier lacks it, and
+  `createSale` checks the cashier's and approver's effective permissions inside its transaction
+  with `userHasPermissionWithClient`. Manager and Supervisor can approve cashier discounts.
+  Bumped `public/sw.js` cache to v47; docs updated.
+- [x] **Discount follow-ups and per-user exceptions** (done)
+  Migration `20270102130000_discount_approval_and_user_permissions` adds
+  `Sale.discountApprovedById`, `CompanyProfile.discountApprovalThresholdPaisa` (paisa; 0 means
+  every discount needs approval) and `UserPermission`. `createSale` applies the threshold to
+  line and bill discounts, checks the cashier's effective permission, stores the approver on
+  the sale, writes a `DISCOUNT_APPROVAL` audit row for the approver and records failed approval
+  attempts as `DISCOUNT_APPROVAL_FAILED` audit rows (never the PIN). Five wrong approval PINs in
+  15 minutes block that approver for 15 minutes; `postSale()` records failure rows outside the
+  rolled-back transaction. Company Profile has a threshold field. The report registry has 18
+  reports; `discounts` ("Discounts & Approvals") shows summary totals, discounts by Cashier,
+  discounts by approver and discounted bills. Settings is split into six admin permissions,
+  per-user exceptions have their own screen, the route guard list/check is in `npm run check`,
+  old admin-access wording on screens and in README text is replaced by permission wording, and
+  `public/sw.js` cache is v49; docs updated.
 
 ## 15. Change Log
 
@@ -1084,8 +1137,8 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   `npm run check`; README status updated.
 - Manual journal and expense voucher screen: added `src/lib/manual-voucher-service.ts`
   (`postManualVoucher`, manual JOURNAL / expense PAYMENT rules, optional customer/vendor
-  party on AR/AP lines, Cash-in-Till guard, `VOUCHER_POST` audit), admin-only
-  `/journals` page with `createManualVoucherAction` and `JournalForm` (dynamic lines,
+  party on AR/AP lines, Cash-in-Till guard, `VOUCHER_POST` audit), permission-gated
+  (`finance.journals`) `/journals` page with `createManualVoucherAction` and `JournalForm` (dynamic lines,
   debit/credit totals and balance badge, party picker, recent manual voucher list, posted
   banner), sidebar "Journal & Expense" link, `scripts/verify-manual-voucher.ts` added to
   `npm run check`, and README status updated.
@@ -1095,7 +1148,7 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   guard and `VOUCHER_POST` audit. Extracted the voucher entry form into the shared
   `src/components/voucher-entry-form.tsx` (used by `/journals` and the new `/notes` page) and
   shared action parsing into `src/lib/manual-voucher-input.ts`; removed the old
-  journal-only form. Added admin-only `/notes` page with `createNoteAction`, recent notes list
+  journal-only form. Added permission-gated (`finance.notes`) `/notes` page with `createNoteAction`, recent notes list
   and posted banner, sidebar "Credit & Debit Notes" link, `scripts/verify-credit-debit-notes.ts`
   (30 checks) in `npm run check`, and updated README and agent docs.
 - Customer and vendor statements: added `src/lib/reports/party-statements.ts`
@@ -1111,7 +1164,8 @@ Models added by migration `phase3_sales_purchases`: `Sale`, `SaleItem`, `SalePay
   `staff-service.ts`, `appointments-service.ts`, `stocktake-service.ts`, `opening-service.ts`,
   `setup-service.ts`, `accounting/fiscal-year.ts`; `post.ts` new prefixes and closed-FY guard;
   `reversal-service.ts` and `sales-service.ts`/`purchases-service.ts` updated for returns,
-  wallet, commission, VAT, batches and discounts (cashier discount approval);
+  wallet, commission, VAT, batches and discounts (discount approval now uses the
+  `sales.discount_approval` role permission);
   `backup-service.ts` daily backup, second-copy mirror, `BackupConfig` and warnings; new UI for
   POS, returns, wallet, staff, appointments, stocktake, expiry, settings setup/year-end/backup
   panel, owner dashboard, idle lock and sidebar links; reports extended with VAT Summary and

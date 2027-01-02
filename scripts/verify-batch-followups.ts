@@ -534,7 +534,7 @@ async function main() {
       );
 
       section("Batch reports and registry");
-      check("registry has 17 reports including 3 batch reports", REPORT_DEFS.length === 17 && ["expiry-worklist", "batch-trace", "batch-profit"].every((s) => REPORT_DEFS.some((d) => d.slug === s)));
+      check("registry has 18 reports including 3 batch reports", REPORT_DEFS.length === 18 && ["expiry-worklist", "batch-trace", "batch-profit"].every((s) => REPORT_DEFS.some((d) => d.slug === s)));
       const expReportProduct = await makeProduct("Expired Report Product", "EXP-RPT", 10000);
       await createPurchase(tx, {
         vendorId: vendor.id,

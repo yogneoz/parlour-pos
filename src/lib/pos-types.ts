@@ -66,6 +66,13 @@ export type PosBank = {
   bankName: string;
 };
 
+export type PosApprover = {
+  id: string;
+  username: string;
+  name: string;
+  role: string;
+};
+
 export type PosPaymentPayload = {
   mode: PaymentMode;
   amountPaisa: number;

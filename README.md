@@ -8,7 +8,7 @@ retail shop in Nepal. Runs on one Windows PC over the shop Wi-Fi and installs as
 - Dual AD / BS dates. Fiscal years are created by the admin in Settings → Fiscal years with standard BS dates (Shrawan 1 to the last day of Asar); vouchers link to their fiscal year.
 - Money stored as integer paisa
 - Local sign-in with PIN, optional password and passkeys (Cashier, Supervisor, Manager and
-  Admin), lockout after 5 wrong tries. Passkeys need localhost or an HTTPS shop name, not an IP address (see
+  Admin), lockout after 5 wrong tries (sign-in and discount approval PINs). Passkeys need localhost or an HTTPS shop name, not an IP address (see
   [LAN_HTTPS.md](LAN_HTTPS.md)). No cloud, no CDN, no third-party auth.
 
 Backups are saved automatically each time a till is closed, once a day when the app is opened,
@@ -28,7 +28,7 @@ npm run db:seed
 
 After first sign-in on a new database, open **Settings → Fiscal years** and create the first fiscal year with standard BS dates (Shrawan 1 to the last day of Asar; for example 2084/85, 2084-04-01 to 2085-03-31 BS) before billing, posting vouchers, loading demo data or running `npm run check`. The date form fills the name and end date from the start date. Create the next fiscal year there when a new fiscal year starts. The app does not create fiscal years from the BS calendar.
 
-On an existing database, run `npm run db:migrate` and then `npm run db:backfill-dates` after a schema update that adds BS date snapshots. For the stock ledger upgrade also run `npm run db:backfill-stock` once to post the cutover opening stock entry. Both backfills are safe to run again. Run `npm run db:migrate` to create the `RolePermission` table before saving changes in Settings → Roles & Permissions; without that table the app uses the built-in default role permissions.
+On an existing database, run `npm run db:migrate` and then `npm run db:backfill-dates` after a schema update that adds BS date snapshots. For the stock ledger upgrade also run `npm run db:backfill-stock` once to post the cutover opening stock entry. Both backfills are safe to run again. Run `npm run db:migrate` to create the `RolePermission` and `UserPermission` tables before saving role or per-user permission changes; without those tables the app uses the built-in default role permissions and stores no per-user exceptions. The same update adds the discount approval threshold on Company Profile, the approver link on sales and the failed-approval audit rows.
 
 ## Run on the shop LAN
 
@@ -54,7 +54,14 @@ IP address. See [LAN_HTTPS.md](LAN_HTTPS.md).
 Change these PINs in **My Account** after first sign-in. You can also set a password and add
 passkeys there. Admin can add, disable or change the role of users and reset PINs in Settings.
 Settings → Roles & Permissions lets Admin choose what Cashier, Supervisor and Manager can open
-and do; Admin always has all 40 operations.
+and do; Admin always has all 46 operations. Each user row has a Permissions link for per-user
+exceptions, such as letting one Cashier approve discounts or blocking one Supervisor from it.
+Settings is split by task: Backup & Restore, Company Profile, User Access, Demo Data, Opening
+Balances & Setup and Audit Log each need their own permission.
+
+Login accounts are the `User` table. Manage them at **Settings → Users & access** (add user,
+role, disable, reset PIN, Permissions). **Masters → Staff** is a separate list for staff pay,
+commission rates and advances. A staff record has no login and gives no permissions.
 
 ## Practice / demo data
 
@@ -77,28 +84,29 @@ tills, vouchers and audit history.
 - Phase 3 — POS billing, purchases and double-entry engine: done
 - Phase 4 — NFRS/NAS reports and backups: done (day book, general ledger, trial balance,
   trading, P&L, balance sheet, cash flow, aging, MIS; CSV/PDF export; backup and restore)
-- Voucher reversal: done (admin-only screen to reverse posted vouchers; stock, average cost and
+- Voucher reversal: done (needs the Voucher Reversal permission; stock, average cost and
   till entries are corrected; original and reversal vouchers both stay in reports and net to zero)
 - Admin security & shop settings: done (shop profile edit, add/disable/enable users, change user
-  role, reset user PIN, block after 5 wrong sign-in attempts in 15 minutes for 15 minutes, audit
-  log viewer with search)
-- Roles & permissions: done (Cashier, Supervisor, Manager and Admin; editable 40-operation
+  role, reset user PIN, block after 5 wrong sign-in attempts in 15 minutes for 15 minutes, limit
+  wrong discount approval PIN tries the same way, audit log viewer with search)
+- Roles & permissions: done (Cashier, Supervisor, Manager and Admin; editable 46-operation
   matrix at Settings → Roles & Permissions with role cards, module filter, search, collapsible
-  modules, per-role Enable all/Disable all and a users table with inline role change; changes
-  guard pages, actions, API routes, sidebar menus, dashboard cards and global search; Admin
-  always has all operations)
+  modules, per-role Enable all/Disable all and a users table with inline role change; per-user
+  exceptions on each user's Permissions page; changes guard pages, actions, API routes, sidebar
+  menus, dashboard cards and global search; a route-to-permission list and check fail when a
+  protected page, action or API route has no guard; Admin always has all operations)
 - Automatic backups: done (a backup is saved on every till close, the newest 10 automatic
   backups are kept, the dashboard shows the last backup age and reminds you to copy backups
   to a USB drive or another computer)
 - Till float and handover: done (the opening float is posted in the ledger from a chosen source
   account and the counted closing cash is handed over to a chosen account, so Cash in Till
   matches the cash drawer and the cash flow statement; till vouchers cannot be reversed)
-- Manual journals and expenses: done (admin-only Journal & Expense screen posts balanced
-  JOURNAL (JV) and expense PAYMENT (PAY) vouchers with an optional customer or vendor party;
-  Cash in Till entries still go through the till screen)
-- Credit and debit notes: done (admin-only Credit & Debit Notes screen posts balanced CREDIT_NOTE
-  (CRN) and DEBIT_NOTE (DBN) vouchers for returns and adjustments with an optional customer or
-  vendor party; notes do not change stock quantities)
+- Manual journals and expenses: done (Journal & Expense screen needs the Journal & Expense
+  permission; posts balanced JOURNAL (JV) and expense PAYMENT (PAY) vouchers with an optional
+  customer or vendor party; Cash in Till entries still go through the till screen)
+- Credit and debit notes: done (Credit & Debit Notes screen needs the Credit & Debit Notes
+  permission; posts balanced CREDIT_NOTE (CRN) and DEBIT_NOTE (DBN) vouchers for returns and
+  adjustments with an optional customer or vendor party; notes do not change stock quantities)
 - Customer and vendor statements: done (`/statements/customers` and `/statements/vendors` show
   opening balance, sub-ledger entries and closing balance from tagged Accounts Receivable /
   Accounts Payable lines for a chosen period)
@@ -126,8 +134,12 @@ tills, vouchers and audit history.
     purchases)
   - Owner dashboard with today/month sales, 7-day trend, top services, dues, payables, cash,
     low stock, today's appointments, backup warnings and quick actions
-  - Safer billing: idle lock, manager approval for cashier discounts, per-line discounts and
-    staff on bill lines
+  - Safer billing: idle lock, role-based discount approval (Manager and Supervisor can approve
+    by default; Cashier needs an approver with the Discount Approval permission), approver picker
+    with active users who can approve, per-line discounts and staff on bill lines
+  - Discount controls: a shop threshold lets a Cashier give small discounts alone; the approver
+    is saved on the sale; failed approval PIN tries block after 5 tries in 15 minutes; the
+    Discounts & Approvals report shows discounts by Cashier and by approver
   - Daily backups with a second-copy folder (USB / network) and backup alerts; LAN HTTPS guide
     and dependency-free proxy (`LAN_HTTPS.md`, `scripts/https-proxy.mjs`)
 - Chart of Accounts groups and child ledgers: done (Add Account Group creates header-only
@@ -204,9 +216,10 @@ tills, vouchers and audit history.
   - Fees: `/academy/fees` collects fees, records advance fees, applies advances, waives fees and
     refunds; cash receipts update the till (`FEE_COLLECTION`); `/academy/receipt/[id]` prints
     the fee receipt; Academy Fees report shows collections and live outstanding dues
-  - Roles: payroll and academy edits are admin only; cashiers can collect fees; waivers,
-    advances, applications and refunds are admin only; admission invoices cannot be reversed
-    directly (use waiver, refund or adjustment)
+  - Roles: payroll and academy edits need their own permissions (Payroll Runs, Staff Payments,
+    Staff Advances, Courses & Batches, Students, Fees & Dues, Fee Adjustments); cashiers can
+    collect fees with Fees & Dues; waivers, advances, applications and refunds need Fee
+    Adjustments; admission invoices cannot be reversed directly (use waiver, refund or adjustment)
 - BS calendar beyond 2090: done (the app converts BS dates with its own calendar: BS 2000 to
   2090 are bundled and seeded into the `BsCalendarYear` table; **Settings → BS Calendar** lets
   an admin add the next BS year by hand with a live preview, import a CSV or JSON file, or run

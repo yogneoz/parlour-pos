@@ -33,6 +33,8 @@ model User {
   closedTills            TillSession[]           @relation("TillClosed")
   tillMovements          TillMovement[]
   sales                  Sale[]                  @relation("SaleCashier")
+  discountApprovedSales  Sale[]                  @relation("SaleDiscountApprover")
+  permissionOverrides    UserPermission[]
   dueReceipts            DueReceipt[]
   purchases              Purchase[]
   vendorPayments         VendorPayment[]
@@ -93,27 +95,40 @@ model RolePermission {
   @@id([role, permission])
 }
 
+model UserPermission {
+  userId     String
+  permission String
+  allowed    Boolean  @default(true)
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@id([userId, permission])
+  @@index([permission])
+}
+
 model CompanyProfile {
-  id             Int      @id @default(1)
-  name           String
-  address        String   @default("")
-  phone          String   @default("")
-  panNo          String   @default("")
-  vatNo          String   @default("")
-  billingType    String   @default("PAN") // PAN or VAT tax payer type
-  vatEnabled     Boolean  @default(false)
-  vatRatePercent Int      @default(13)
-  legalName      String   @default("")
-  registrationNo String   @default("")
-  tagline        String   @default("")
-  email          String   @default("")
-  website        String   @default("")
-  city           String   @default("")
-  logoPreset     String   @default("PARLOUR")
-  logoDataUrl    String   @default("")
-  invoicePrefix  String   @default("INV")
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id                             Int      @id @default(1)
+  name                           String
+  address                        String   @default("")
+  phone                          String   @default("")
+  panNo                          String   @default("")
+  vatNo                          String   @default("")
+  billingType                    String   @default("PAN") // PAN or VAT tax payer type
+  vatEnabled                     Boolean  @default(false)
+  vatRatePercent                 Int      @default(13)
+  legalName                      String   @default("")
+  registrationNo                 String   @default("")
+  tagline                        String   @default("")
+  email                          String   @default("")
+  website                        String   @default("")
+  city                           String   @default("")
+  logoPreset                     String   @default("PARLOUR")
+  logoDataUrl                    String   @default("")
+  invoicePrefix                  String   @default("INV")
+  discountApprovalThresholdPaisa Int      @default(0) // discounts up to this amount need no approval
+  createdAt                      DateTime @default(now())
+  updatedAt                      DateTime @updatedAt
 }
 
 model AuditLog {
@@ -433,38 +448,41 @@ model TillMovement {
 // ---------------------------------------------------------------------------
 
 model Sale {
-  id             String    @id @default(cuid())
-  invoiceNo      String    @unique // same as the SALES voucher number (INV-2083-0001)
-  adDate         DateTime
-  bsDate         String
-  bsFiscalYear   String
-  dueDate        DateTime? // credit due date snapshot (null when no credit part)
-  dueBsDate      String?
-  customerId     String? // required when any part of the bill is on credit
-  cashierId      String
-  tillSessionId  String
-  voucherId      String    @unique
-  subtotalPaisa  Int // gross before bill discount
-  discountPaisa  Int       @default(0)
-  totalPaisa     Int // net payable
-  costTotalPaisa Int       @default(0) // COGS at weighted average cost
-  vatPaisa       Int       @default(0)
-  vatRatePercent Int       @default(0)
-  notes          String?
-  createdAt      DateTime  @default(now())
+  id                   String    @id @default(cuid())
+  invoiceNo            String    @unique // same as the SALES voucher number (INV-2083-0001)
+  adDate               DateTime
+  bsDate               String
+  bsFiscalYear         String
+  dueDate              DateTime? // credit due date snapshot (null when no credit part)
+  dueBsDate            String?
+  customerId           String? // required when any part of the bill is on credit
+  cashierId            String
+  discountApprovedById String? // approver user when a discount needed approval
+  tillSessionId        String
+  voucherId            String    @unique
+  subtotalPaisa        Int // gross before bill discount
+  discountPaisa        Int       @default(0)
+  totalPaisa           Int // net payable
+  costTotalPaisa       Int       @default(0) // COGS at weighted average cost
+  vatPaisa             Int       @default(0)
+  vatRatePercent       Int       @default(0)
+  notes                String?
+  createdAt            DateTime  @default(now())
 
-  customer     Customer?        @relation(fields: [customerId], references: [id])
-  cashier      User             @relation("SaleCashier", fields: [cashierId], references: [id])
-  tillSession  TillSession      @relation(fields: [tillSessionId], references: [id])
-  voucher      Voucher          @relation(fields: [voucherId], references: [id])
-  items        SaleItem[]
-  payments     SalePayment[]
-  salesReturns SalesReturn[]
-  consumables  SaleConsumable[]
+  customer           Customer?        @relation(fields: [customerId], references: [id])
+  cashier            User             @relation("SaleCashier", fields: [cashierId], references: [id])
+  discountApprovedBy User?            @relation("SaleDiscountApprover", fields: [discountApprovedById], references: [id])
+  tillSession        TillSession      @relation(fields: [tillSessionId], references: [id])
+  voucher            Voucher          @relation(fields: [voucherId], references: [id])
+  items              SaleItem[]
+  payments           SalePayment[]
+  salesReturns       SalesReturn[]
+  consumables        SaleConsumable[]
 
   @@index([adDate, createdAt])
   @@index([bsFiscalYear])
   @@index([customerId])
+  @@index([discountApprovedById])
   @@index([tillSessionId])
 }
 

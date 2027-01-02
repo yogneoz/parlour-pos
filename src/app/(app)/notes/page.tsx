@@ -164,7 +164,8 @@ export default async function NotesPage({
           </h1>
           <p className="text-sm text-muted-foreground">
             Post credit notes (CRN) and debit notes (DBN) for returns and adjustments with balanced
-            debit and credit lines and an optional customer or vendor party. Admin only.
+            debit and credit lines and an optional customer or vendor party. Needs the Credit &
+            Debit Notes permission.
           </p>
         </div>
         <Button asChild>

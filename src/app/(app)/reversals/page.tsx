@@ -94,7 +94,8 @@ export default async function ReversalsPage({
           </h1>
           <p className="text-sm text-muted-foreground">
             Reverse a posted voucher with a new REVERSAL voucher. The original is marked Reversed
-            and is never deleted. Both stay in reports and net to zero. Admin only.
+            and is never deleted. Both stay in reports and net to zero. Needs the Voucher Reversal
+            permission.
           </p>
         </div>
       </div>

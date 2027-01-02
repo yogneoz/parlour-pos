@@ -104,7 +104,7 @@ export default async function BanksPage({
 
       {!isAdmin && (
         <p className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">
-          Only an Admin can add or edit bank accounts.
+          Needs the Bank Accounts permission to add or edit bank accounts.
         </p>
       )}
 

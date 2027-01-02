@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CreditCard, Receipt } from "lucide-react";
-import { requirePermission } from "@/lib/auth/current-user";
+import { requirePermission, userHasPermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { formatDualDate, nepalToday } from "@/lib/dates";
 import { isExpiredOn } from "@/lib/expiry";
 import { vatSettingsFromCompany } from "@/lib/tax";
+import { listUsersWithPermission } from "@/lib/permission-service";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type {
+  PosApprover,
   PosBank,
   PosBatch,
   PosConsumable,
@@ -36,6 +38,7 @@ export default async function PosPage() {
     walletRows,
     company,
     batchRows,
+    approverRows,
   ] = await Promise.all([
     prisma.tillSession.findFirst({ where: { status: "OPEN" }, select: { sessionNo: true } }),
     prisma.item.findMany({
@@ -95,12 +98,18 @@ export default async function PosPage() {
     prisma.customerWallet.findMany({ select: { customerId: true, balancePaisa: true } }),
     prisma.companyProfile.findUnique({
       where: { id: 1 },
-      select: { billingType: true, vatEnabled: true, vatRatePercent: true },
+      select: {
+        billingType: true,
+        vatEnabled: true,
+        vatRatePercent: true,
+        discountApprovalThresholdPaisa: true,
+      },
     }),
     prisma.itemBatch.findMany({
       where: { remainingQtyMilli: { gt: 0 } },
       orderBy: [{ createdAt: "asc" }],
     }),
+    listUsersWithPermission("sales.discount_approval"),
   ]);
 
   const batchesByItem = new Map<string, PosBatch[]>();
@@ -161,6 +170,8 @@ export default async function PosPage() {
   }));
   const banks: PosBank[] = bankRows;
   const staff: PosStaff[] = staffRows;
+  const approvers: PosApprover[] = approverRows;
+  const discountThresholdPaisa = Math.max(0, company?.discountApprovalThresholdPaisa ?? 0);
   const vat = vatSettingsFromCompany(company);
 
   return (
@@ -229,7 +240,9 @@ export default async function PosPage() {
           banks={banks}
           staff={staff}
           vat={vat}
-          isAdmin={user.role === "ADMIN"}
+          canApproveDiscounts={await userHasPermission(user, "sales.discount_approval")}
+          discountThresholdPaisa={discountThresholdPaisa}
+          approvers={approvers}
         />
       )}
     </div>

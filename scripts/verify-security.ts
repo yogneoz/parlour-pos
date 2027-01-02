@@ -16,6 +16,10 @@ import { prisma, ensureWal } from "../src/lib/db";
 import { isValidPin, verifyPin } from "../src/lib/auth/password";
 import { safeNextPath } from "../src/lib/auth/safe-next";
 import {
+  APPROVAL_FAILURE_WINDOW_MS,
+  MAX_APPROVAL_FAILURES,
+  approvalBlockStatus,
+  getDiscountApprovalBlock,
   getLoginBlock,
   LOGIN_FAILURE_WINDOW_MS,
   loginBlockStatus,
@@ -156,6 +160,35 @@ async function main() {
     "under one minute left still reports 1 minute",
     oneMin.blocked && oneMin.minutesLeft === 1,
     `got ${oneMin.minutesLeft}`,
+  );
+
+  section("Discount approval PIN throttle (pure)");
+  check(
+    "approval limits are 5 failures in 15 minutes",
+    MAX_APPROVAL_FAILURES === 5 && APPROVAL_FAILURE_WINDOW_MS === 15 * 60_000,
+  );
+  check(
+    "4 approval failures are not blocked",
+    !approvalBlockStatus({ failureTimes: [ago(10), ago(8), ago(6), ago(4)], lastSuccessAt: null, now })
+      .blocked,
+  );
+  const fiveApproval = approvalBlockStatus({
+    failureTimes: [ago(14), ago(12), ago(10), ago(8), ago(6)],
+    lastSuccessAt: null,
+    now,
+  });
+  check(
+    "5 approval failures block with minutes left",
+    fiveApproval.blocked && fiveApproval.minutesLeft === 9,
+    `got ${fiveApproval.minutesLeft}`,
+  );
+  check(
+    "a successful approval after failures clears them",
+    !approvalBlockStatus({
+      failureTimes: [ago(14), ago(12), ago(10), ago(8), ago(6)],
+      lastSuccessAt: ago(5),
+      now,
+    }).blocked,
   );
 
   await ensureWal();
@@ -627,8 +660,75 @@ async function main() {
         `minutesLeft=${oldBlocked.minutesLeft}`,
       );
 
+      section("Discount approval PIN throttle (rolled back)");
+      const approvalUser = await createUser(tx, {
+        username: "approval.lock",
+        name: "Approval Lock",
+        role: "MANAGER",
+        pin: "9753",
+        confirmPin: "9753",
+        actorId: admin.id,
+      });
+      const approvalFailAt = async (minutesAgo: number, details = "Wrong PIN; cashier @cashier") => {
+        await tx.auditLog.create({
+          data: {
+            userId: approvalUser.id,
+            action: "DISCOUNT_APPROVAL_FAILED",
+            entity: "Sale",
+            entityId: approvalUser.id,
+            details,
+            createdAt: ago(minutesAgo),
+          },
+        });
+      };
+      for (const mins of [10, 9, 8, 7]) await approvalFailAt(mins);
+      let approvalBlock = await getDiscountApprovalBlock(tx, approvalUser.id, now);
+      check("4 wrong approval PINs: not blocked", !approvalBlock.blocked);
+      await approvalFailAt(6);
+      approvalBlock = await getDiscountApprovalBlock(tx, approvalUser.id, now);
+      check(
+        "5 wrong approval PINs in 15 minutes: blocked with minutes left",
+        approvalBlock.blocked && approvalBlock.minutesLeft === 9,
+        `minutesLeft=${approvalBlock.minutesLeft}`,
+      );
+      await approvalFailAt(5.5, "Temporarily blocked after too many wrong PIN attempts");
+      await approvalFailAt(5.2, "Not allowed: verify_mgr lacks sales.discount_approval");
+      approvalBlock = await getDiscountApprovalBlock(tx, approvalUser.id, now);
+      check(
+        "blocked and permission failure rows do not extend the block",
+        approvalBlock.blocked && approvalBlock.minutesLeft === 9,
+        `minutesLeft=${approvalBlock.minutesLeft}`,
+      );
+      await tx.auditLog.create({
+        data: {
+          userId: approvalUser.id,
+          action: "DISCOUNT_APPROVAL",
+          entity: "Sale",
+          entityId: "approval-test-sale",
+          details: "verify_cashier: approved discount 1000",
+          createdAt: ago(1),
+        },
+      });
+      approvalBlock = await getDiscountApprovalBlock(tx, approvalUser.id, now);
+      check("a successful approval after failures clears the block", !approvalBlock.blocked);
+      for (let i = 0; i < 5; i++) await approvalFailAt(0.5);
+      approvalBlock = await getDiscountApprovalBlock(tx, approvalUser.id, now);
+      check(
+        "5 failures after an approval block again",
+        approvalBlock.blocked && approvalBlock.minutesLeft === 15,
+        `minutesLeft=${approvalBlock.minutesLeft}`,
+      );
+      await resetUserPin(tx, {
+        userId: approvalUser.id,
+        pin: "2468",
+        confirmPin: "2468",
+        actorId: admin.id,
+      });
+      approvalBlock = await getDiscountApprovalBlock(tx, approvalUser.id, now);
+      check("PIN reset clears the approval block", !approvalBlock.blocked);
+
       section("Audit log never stores PINs");
-      const pinValues = ["4321", "5555", "5678", "8765", "1357", "2468"];
+      const pinValues = ["4321", "5555", "5678", "8765", "1357", "2468", "9753"];
       const leaks = await tx.auditLog.findMany({
         where: { OR: pinValues.map((pin) => ({ details: { contains: pin } })) },
         select: { action: true, details: true },

@@ -101,9 +101,9 @@ export default async function BsCalendarPage({
             <CalendarDays className="h-5 w-5 text-primary" /> BS Calendar
           </h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            Admin only. The app converts every AD date to Bikram Sambat with this calendar. BS
-            2000 to 2090 come bundled with the app; add each new BS year here from the published
-            patro so dates keep working after 2090.
+            Needs the BS Calendar permission. The app converts every AD date to Bikram Sambat with
+            this calendar. BS 2000 to 2090 come bundled with the app; add each new BS year here from
+            the published patro so dates keep working after 2090.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

@@ -28,7 +28,7 @@ import { Input } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { LOGO_PRESETS, logoPresetLabel, logoPresetShort } from "@/lib/company";
 import type { ActionState } from "@/lib/forms";
-import { formatNPR, percentBpOfPaisa } from "@/lib/money";
+import { formatNPR, paisaToInput, parseRupeesToPaisa, percentBpOfPaisa } from "@/lib/money";
 import type { BillingType } from "@/lib/tax";
 import { cn } from "@/lib/utils";
 import { updateCompanySetupAction } from "./actions";
@@ -49,6 +49,7 @@ export type CompanySetupValues = {
   city: string;
   logoPreset: string;
   logoDataUrl: string;
+  discountApprovalThresholdPaisa: number;
 };
 
 const PRESET_ICONS: Record<string, LucideIcon> = {
@@ -57,6 +58,15 @@ const PRESET_ICONS: Record<string, LucideIcon> = {
   CORPORATE: Building2,
   STUDIO: Scissors,
 };
+
+function thresholdPaise(text: string): number | null {
+  try {
+    const value = parseRupeesToPaisa(text);
+    return value >= 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 function PresetIcon({ id }: { id: string }) {
   const Icon = PRESET_ICONS[id] ?? Sparkles;
@@ -194,6 +204,9 @@ export function CompanySetupForm({
   const [vatRate, setVatRate] = useState(
     profile.vatRatePercent > 0 ? String(profile.vatRatePercent) : "13",
   );
+  const [discountThreshold, setDiscountThreshold] = useState(
+    paisaToInput(profile.discountApprovalThresholdPaisa),
+  );
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -203,6 +216,7 @@ export function CompanySetupForm({
   }
 
   const activeTaxId = form.billingType === "VAT" ? form.vatNo : form.panNo;
+  const thresholdPreview = thresholdPaise(discountThreshold);
 
   function setActiveTaxId(value: string) {
     setForm((prev) =>
@@ -721,6 +735,34 @@ export function CompanySetupForm({
                     {form.billingType === "VAT"
                       ? `VAT policy: ${vatRate || "0"}% is added to taxable sales and purchases. Sales print as Tax Invoice.`
                       : "PAN policy: no output VAT on sales and no input VAT on purchases. Sales print as PAN Invoice."}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                  label="Discount approval threshold per bill (Rs.)"
+                  hint={
+                    thresholdPreview && thresholdPreview > 0
+                      ? `Discounts up to ${formatNPR(thresholdPreview)} per bill need no approval. Larger discounts need the Discount Approval permission or an approver PIN.`
+                      : "0 means every discount needs the Discount Approval permission or an approver PIN."
+                  }
+                >
+                  <Input
+                    name="discountApprovalThresholdPaisa"
+                    value={discountThreshold}
+                    onChange={(e) => setDiscountThreshold(e.target.value)}
+                    inputMode="decimal"
+                    maxLength={16}
+                    placeholder="0.00"
+                    className="font-mono"
+                  />
+                </Field>
+                <div className="flex items-end">
+                  <p className="rounded-lg border bg-background/60 p-3 text-xs leading-relaxed text-muted-foreground">
+                    A Cashier can give a discount up to this amount alone. A larger discount
+                    needs a user with Discount Approval. The limit is checked on the total of line
+                    and bill discounts.
                   </p>
                 </div>
               </div>

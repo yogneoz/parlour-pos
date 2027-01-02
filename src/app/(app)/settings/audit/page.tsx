@@ -34,7 +34,7 @@ export default async function AuditLogPage({
     dateAll?: FilterParam;
   }>;
 }) {
-  await requirePermission("admin.settings");
+  await requirePermission("admin.audit");
   const params = await searchParams;
   const query = filterText(params.q);
   const dateFilter = await parseRegisterDateFilter(params, { defaultRange: "fytd" });
@@ -67,8 +67,9 @@ export default async function AuditLogPage({
             <ScrollText className="h-5 w-5 text-primary" /> Audit Log
           </h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            Admin only. The latest {LOG_LIMIT} actions recorded on this computer: logins, user and
-            settings changes, vouchers, tills and backups. PINs are never written to the log.
+            Needs the Audit Log permission. The latest {LOG_LIMIT} actions recorded on this
+            computer: logins, user and settings changes, vouchers, tills and backups. PINs are
+            never written to the log.
           </p>
         </div>
         <Button asChild variant="outline" size="sm">

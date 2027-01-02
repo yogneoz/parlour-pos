@@ -20,7 +20,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { requireUser } from "@/lib/auth/current-user";
-import { getRolePermissions } from "@/lib/permission-service";
+import { getUserPermissions } from "@/lib/permission-service";
 import { hasPermission } from "@/lib/permissions";
 import { prisma, ensureWal } from "@/lib/db";
 import {
@@ -61,9 +61,9 @@ export default async function DashboardPage({
   searchParams: Promise<{ denied?: string }>;
 }) {
   const user = await requireUser();
-  const permissions = await getRolePermissions(user.role);
+  const permissions = await getUserPermissions(user.id, user.role);
   const canManageFiscalYears = hasPermission(permissions, "admin.fiscal_years");
-  const canManageSettings = hasPermission(permissions, "admin.settings");
+  const canManageBackup = hasPermission(permissions, "admin.backup");
   const { denied } = await searchParams;
 
   await ensureWal();
@@ -585,10 +585,10 @@ export default async function DashboardPage({
                 ? "Backups are copied to your second folder after each daily and manual backup. Check that the USB drive or network folder is connected."
                 : "Set a second folder on a USB drive or network folder in Settings so a lost or broken PC does not take every backup with it."}
             </p>
-            {canManageSettings ? (
+            {canManageBackup ? (
               <Button asChild variant="outline" size="sm" className="mt-3">
                 <Link href="/settings">
-                  <Settings className="h-4 w-4" /> Open Settings &amp; Backup
+                  <Settings className="h-4 w-4" /> Open Settings
                 </Link>
               </Button>
             ) : (
@@ -766,7 +766,7 @@ export default async function DashboardPage({
                 { href: "/till", label: "Till & Day", icon: CreditCard, permission: "finance.till" },
                 { href: "/returns", label: "Sales Return", icon: Package, permission: "sales.returns" },
                 { href: "/reports", label: "Reports", icon: FileBarChart, permission: "reports.view" },
-                { href: "/settings", label: "Backup", icon: Settings, permission: "admin.settings" },
+                { href: "/settings", label: "Settings", icon: Settings, permission: "admin.backup" },
               ]
                 .filter((a) => hasPermission(permissions, a.permission))
                 .map((a) => (

@@ -150,7 +150,7 @@ export default async function JournalsPage({
           </h1>
           <p className="text-sm text-muted-foreground">
             Post manual journal and expense vouchers with balanced debit and credit lines and an
-            optional customer or vendor party. Admin only.
+            optional customer or vendor party. Needs the Journal &amp; Expense permission.
           </p>
         </div>
         <Button asChild>

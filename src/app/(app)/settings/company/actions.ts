@@ -5,14 +5,14 @@ import { redirect } from "next/navigation";
 import { requirePermission } from "@/lib/auth/current-user";
 import { prisma } from "@/lib/db";
 import { friendlyError } from "@/lib/errors";
-import { optionalField, shortField, textField, type ActionState } from "@/lib/forms";
+import { optionalField, paisaField, shortField, textField, type ActionState } from "@/lib/forms";
 import { updateShopProfile } from "@/lib/security-service";
 
 export async function updateCompanySetupAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requirePermission("admin.settings");
+  const user = await requirePermission("admin.company");
   try {
     const name = textField(formData, "name");
     if (!name) throw new Error("Company name is required.");
@@ -46,6 +46,11 @@ export async function updateCompanySetupAction(
 
     const logoDataUrl = optionalField(formData, "logoDataUrl", 500_000) ?? "";
     const logoPreset = shortField(formData, "logoPreset", "Logo preset", 20) || "PARLOUR";
+    const discountApprovalThresholdPaisa = paisaField(
+      formData,
+      "discountApprovalThresholdPaisa",
+      "Discount approval threshold",
+    );
 
     await prisma.$transaction((tx) =>
       updateShopProfile(tx, {
@@ -64,6 +69,7 @@ export async function updateCompanySetupAction(
         city: shortField(formData, "city", "City / municipality", 80),
         logoPreset,
         logoDataUrl,
+        discountApprovalThresholdPaisa,
         actorId: user.id,
       }),
     );

@@ -15,7 +15,7 @@ export async function resetDemoDataAction(
 ): Promise<ActionState> {
   void _prev;
   void _formData;
-  const user = await requirePermission("admin.settings");
+  const user = await requirePermission("admin.demo");
   let backupName = "";
   try {
     const backup = await createBackup(user.id);
@@ -37,7 +37,7 @@ export async function clearDemoDataAction(
 ): Promise<ActionState> {
   void _prev;
   void _formData;
-  const user = await requirePermission("admin.settings");
+  const user = await requirePermission("admin.demo");
   let backupName = "";
   try {
     const backup = await createBackup(user.id);

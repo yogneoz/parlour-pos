@@ -16,7 +16,7 @@ export async function postOpeningBalancesAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requirePermission("admin.settings");
+  const user = await requirePermission("admin.setup");
   try {
     const customerDues: Array<{ customerId: string; amountPaisa: number }> = [];
     const vendorPayables: Array<{ vendorId: string; amountPaisa: number }> = [];
@@ -100,7 +100,7 @@ export async function importCsvAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requirePermission("admin.settings");
+  const user = await requirePermission("admin.setup");
   let kind = "";
   let created = 0;
   let skipped = 0;

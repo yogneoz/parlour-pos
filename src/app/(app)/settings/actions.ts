@@ -25,7 +25,7 @@ export async function createBackupAction(
 ): Promise<ActionState> {
   void _prev;
   void _formData;
-  const user = await requirePermission("admin.settings");
+  const user = await requirePermission("admin.backup");
   let name = "";
   try {
     const backup = await createBackup(user.id);
@@ -42,7 +42,7 @@ export async function updateBackupConfigAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requirePermission("admin.settings");
+  const user = await requirePermission("admin.backup");
   try {
     const dailyEnabled = formData.get("dailyEnabled") === "on";
     const secondaryDir = String(formData.get("secondaryDir") ?? "");
@@ -61,7 +61,7 @@ export async function runDailyBackupAction(
 ): Promise<ActionState> {
   void _prev;
   void _formData;
-  const user = await requirePermission("admin.settings");
+  const user = await requirePermission("admin.backup");
   let name = "";
   try {
     const result = await createDailyBackup(user.id);
@@ -78,7 +78,7 @@ export async function restoreBackupAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  await requirePermission("admin.settings");
+  await requirePermission("admin.backup");
   let restored = "";
   try {
     const name = String(formData.get("name") ?? "").trim();
@@ -99,7 +99,7 @@ export async function uploadRestoreAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  await requirePermission("admin.settings");
+  await requirePermission("admin.backup");
   let restored = "";
   let savedPath: string | null = null;
   try {

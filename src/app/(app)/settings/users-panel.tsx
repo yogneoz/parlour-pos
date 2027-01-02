@@ -141,6 +141,9 @@ function UserRow({ user, isSelf }: { user: SettingsUser; isSelf: boolean }) {
                 </SubmitButton>
               </form>
               <Button asChild variant="outline" size="sm">
+                <Link href={`/settings/users/${user.id}`}>Permissions</Link>
+              </Button>
+              <Button asChild variant="outline" size="sm">
                 <Link href={`/settings?action=reset-pin&userId=${user.id}`} scroll={false}>
                   Reset PIN
                 </Link>

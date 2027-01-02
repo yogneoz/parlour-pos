@@ -37,12 +37,14 @@ import { resolvePeriod } from "../src/lib/reports/period";
 import { buildVendorStatement } from "../src/lib/reports/party-statements";
 import {
   REPORT_DEFS,
+  buildDiscountReport,
   buildStaffCommission,
   buildVatSummary,
 } from "../src/lib/reports/builders";
 import { openTill } from "../src/lib/till-service";
 import { createPurchase, adjustStock } from "../src/lib/purchases-service";
-import { createSale } from "../src/lib/sales-service";
+import { createSale, postSale } from "../src/lib/sales-service";
+import { getDiscountApprovalBlock } from "../src/lib/auth/throttle";
 import { createPurchaseReturn, createSalesReturn } from "../src/lib/returns-service";
 import { topUpWallet, walletBalancePaisa } from "../src/lib/wallet-service";
 import { createStaff } from "../src/lib/staff-service";
@@ -131,6 +133,9 @@ async function main() {
   const admin = await prisma.user.findUniqueOrThrow({ where: { username: "admin" } });
   const cashier = await prisma.user.findUniqueOrThrow({ where: { username: "cashier" } });
   const beforeCounts = async () => ({
+    users: await prisma.user.count(),
+    userPermissions: await prisma.userPermission.count(),
+    tillSessions: await prisma.tillSession.count(),
     accounts: await prisma.account.count(),
     vouchers: await prisma.voucher.count(),
     voucherLines: await prisma.voucherLine.count(),
@@ -561,43 +566,100 @@ async function main() {
       );
 
       // ------------------------------------------------------------------
-      section("Cashier discount approval");
+      section("Discount approval by role permission");
       // ------------------------------------------------------------------
-      const manager = await tx.user.create({
+      // Use default role grants inside this section; the transaction rolls back.
+      await tx.rolePermission.deleteMany({
+        where: { role: { in: ["CASHIER", "SUPERVISOR", "MANAGER"] } },
+      });
+      const adminApprover = await tx.user.create({
         data: {
-          username: "verify_mgr",
-          name: "Verify Manager",
+          username: "verify_admin",
+          name: "Verify Admin",
           role: "ADMIN",
           pinHash: await hashPin("9876"),
           active: true,
         },
       });
-      const discountedCashierSale = (managerUsername?: string, managerPin?: string) =>
+      const managerApprover = await tx.user.create({
+        data: {
+          username: "verify_mgr",
+          name: "Verify Manager",
+          role: "MANAGER",
+          pinHash: await hashPin("9876"),
+          active: true,
+        },
+      });
+      const supervisorApprover = await tx.user.create({
+        data: {
+          username: "verify_sup",
+          name: "Verify Supervisor",
+          role: "SUPERVISOR",
+          pinHash: await hashPin("9876"),
+          active: true,
+        },
+      });
+      const cashierApprover = await tx.user.create({
+        data: {
+          username: "verify_cash",
+          name: "Verify Cashier",
+          role: "CASHIER",
+          pinHash: await hashPin("9876"),
+          active: true,
+        },
+      });
+      const discountedCashierSale = (approverUsername?: string, approverPin?: string) =>
         createSale(tx, {
           cashierId: cashier.id,
           items: [{ itemId: service.id, qtyMilli: 1000 }],
           discountPaisa: 1000,
           payments: [{ mode: "CASH", amountPaisa: 21470 }],
-          managerUsername: managerUsername ?? null,
-          managerPin: managerPin ?? null,
+          managerUsername: approverUsername ?? null,
+          managerPin: approverPin ?? null,
         });
       check(
         "cashier discount without approval is rejected",
-        await rejects(() => discountedCashierSale(), "manager approval"),
+        await rejects(() => discountedCashierSale(), "need approval"),
       );
       check(
-        "cashier discount with wrong manager PIN is rejected",
-        await rejects(() => discountedCashierSale(manager.username, "0000"), "approval failed"),
+        "cashier discount with wrong approver PIN is rejected",
+        await rejects(
+          () => discountedCashierSale(managerApprover.username, "0000"),
+          "approval failed",
+        ),
       );
-      const approvedSale = await discountedCashierSale(manager.username, "9876");
+      check(
+        "cashier discount with a Cashier approver is rejected",
+        await rejects(
+          () => discountedCashierSale(cashierApprover.username, "9876"),
+          "approval failed",
+        ),
+      );
+      const managerApproved = await discountedCashierSale(managerApprover.username, "9876");
       const approvalAudit = await tx.auditLog.findFirst({
-        where: { action: "SALE_POST", entityId: approvedSale.id },
+        where: { action: "SALE_POST", entityId: managerApproved.id },
+      });
+      const approvalRow = await tx.auditLog.findFirst({
+        where: { action: "DISCOUNT_APPROVAL", entityId: managerApproved.id },
       });
       check(
-        "cashier discount succeeds with admin approval and audit names the approver",
-        approvedSale.totalPaisa === 21470 &&
-          Boolean(approvalAudit?.details?.includes("approved by verify_mgr")),
+        "Manager permission approves a cashier discount, stores the approver and audit names them",
+        managerApproved.totalPaisa === 21470 &&
+          managerApproved.discountApprovedById === managerApprover.id &&
+          Boolean(approvalAudit?.details?.includes("approved by verify_mgr")) &&
+          approvalRow?.userId === managerApprover.id &&
+          (approvalRow?.details ?? "").includes("approved discount 1000"),
         approvalAudit?.details ?? "no audit",
+      );
+      const supervisorApproved = await discountedCashierSale(supervisorApprover.username, "9876");
+      check(
+        "Supervisor permission approves a cashier discount",
+        supervisorApproved.totalPaisa === 21470,
+      );
+      const adminApproved = await discountedCashierSale(adminApprover.username, "9876");
+      check(
+        "Admin approval still works and stores the approver",
+        adminApproved.totalPaisa === 21470 && adminApproved.discountApprovedById === adminApprover.id,
       );
       check(
         "cashier line discount also needs approval",
@@ -609,8 +671,18 @@ async function main() {
               discountPaisa: 0,
               payments: [{ mode: "CASH", amountPaisa: 22035 }],
             }),
-          "manager approval",
+          "need approval",
         ),
+      );
+      const managerDiscounted = await createSale(tx, {
+        cashierId: managerApprover.id,
+        items: [{ itemId: service.id, qtyMilli: 1000 }],
+        discountPaisa: 1000,
+        payments: [{ mode: "CASH", amountPaisa: 21470 }],
+      });
+      check(
+        "Manager discount posts without extra approval and has no approver",
+        managerDiscounted.totalPaisa === 21470 && managerDiscounted.discountApprovedById === null,
       );
       const adminDiscounted = await createSale(tx, {
         cashierId: admin.id,
@@ -618,7 +690,134 @@ async function main() {
         discountPaisa: 1000,
         payments: [{ mode: "CASH", amountPaisa: 21470 }],
       });
-      check("admin discount posts without extra approval", adminDiscounted.totalPaisa === 21470);
+      check("Admin discount posts without extra approval", adminDiscounted.totalPaisa === 21470);
+      await tx.rolePermission.create({
+        data: { role: "CASHIER", permission: "sales.discount_approval", allowed: true },
+      });
+      const cashierWithPermission = await discountedCashierSale();
+      await tx.rolePermission.deleteMany({
+        where: { role: "CASHIER", permission: "sales.discount_approval" },
+      });
+      check(
+        "saved sales.discount_approval grant lets Cashier post a discount without approval",
+        cashierWithPermission.totalPaisa === 21470,
+      );
+      await tx.rolePermission.create({
+        data: { role: "SUPERVISOR", permission: "sales.discount_approval", allowed: false },
+      });
+      const revokedSupervisor = await rejects(
+        () => discountedCashierSale(supervisorApprover.username, "9876"),
+        "approval failed",
+      );
+      await tx.rolePermission.deleteMany({
+        where: { role: "SUPERVISOR", permission: "sales.discount_approval" },
+      });
+      check("saved sales.discount_approval revoke stops Supervisor approval", revokedSupervisor);
+
+      await tx.userPermission.create({
+        data: { userId: cashierApprover.id, permission: "sales.discount_approval", allowed: true },
+      });
+      const perUserApproved = await discountedCashierSale(cashierApprover.username, "9876");
+      await tx.userPermission.deleteMany({ where: { userId: cashierApprover.id } });
+      const perUserRemoved = await rejects(
+        () => discountedCashierSale(cashierApprover.username, "9876"),
+        "approval failed",
+      );
+      check(
+        "per-user grant lets one Cashier approve without changing the Cashier role",
+        perUserApproved.totalPaisa === 21470 &&
+          perUserApproved.discountApprovedById === cashierApprover.id &&
+          perUserRemoved,
+      );
+      await tx.userPermission.create({
+        data: { userId: cashier.id, permission: "sales.discount_approval", allowed: true },
+      });
+      const trustedCashierSale = await discountedCashierSale();
+      await tx.userPermission.deleteMany({ where: { userId: cashier.id } });
+      check(
+        "per-user grant lets one Cashier give a discount alone",
+        trustedCashierSale.totalPaisa === 21470 && trustedCashierSale.discountApprovedById === null,
+      );
+      await tx.userPermission.create({
+        data: { userId: supervisorApprover.id, permission: "sales.discount_approval", allowed: false },
+      });
+      const perUserRevoked = await rejects(
+        () => discountedCashierSale(supervisorApprover.username, "9876"),
+        "approval failed",
+      );
+      await tx.userPermission.deleteMany({ where: { userId: supervisorApprover.id } });
+      check("per-user block stops a Supervisor approval", perUserRevoked);
+
+      await tx.companyProfile.update({
+        where: { id: 1 },
+        data: { discountApprovalThresholdPaisa: 5000 },
+      });
+      const smallDiscount = await createSale(tx, {
+        cashierId: cashier.id,
+        items: [{ itemId: service.id, qtyMilli: 1000 }],
+        discountPaisa: 1000,
+        payments: [{ mode: "CASH", amountPaisa: 21470 }],
+      });
+      check(
+        "threshold: Cashier gives a discount up to the limit without approval",
+        smallDiscount.totalPaisa === 21470 && smallDiscount.discountApprovedById === null,
+      );
+      check(
+        "threshold: a larger discount still needs approval",
+        await rejects(
+          () =>
+            createSale(tx, {
+              cashierId: cashier.id,
+              items: [{ itemId: service.id, qtyMilli: 1000 }],
+              discountPaisa: 6000,
+              payments: [{ mode: "CASH", amountPaisa: 15820 }],
+            }),
+          "need approval",
+        ),
+      );
+      const thresholdApproved = await createSale(tx, {
+        cashierId: cashier.id,
+        items: [{ itemId: service.id, qtyMilli: 1000 }],
+        discountPaisa: 6000,
+        payments: [{ mode: "CASH", amountPaisa: 15820 }],
+        managerUsername: managerApprover.username,
+        managerPin: "9876",
+      });
+      check(
+        "threshold: a larger discount works with an approver",
+        thresholdApproved.totalPaisa === 15820 &&
+          thresholdApproved.discountApprovedById === managerApprover.id,
+      );
+      check(
+        "threshold: a line discount above the limit also needs approval",
+        await rejects(
+          () =>
+            createSale(tx, {
+              cashierId: cashier.id,
+              items: [{ itemId: service.id, qtyMilli: 1000, lineDiscountPaisa: 6000 }],
+              discountPaisa: 0,
+              payments: [{ mode: "CASH", amountPaisa: 15820 }],
+            }),
+          "need approval",
+        ),
+      );
+      await tx.companyProfile.update({
+        where: { id: 1 },
+        data: { discountApprovalThresholdPaisa: 0 },
+      });
+
+      const discountDoc = await buildDiscountReport(tx, period);
+      const discountText = JSON.stringify(discountDoc);
+      check(
+        "Discounts & Approvals report shows discounts by cashier and approver",
+        discountDoc.title === "Discounts & Approvals" &&
+          discountText.includes("Discounts by cashier") &&
+          discountText.includes("Discounts by approver") &&
+          discountText.includes("Verify Manager") &&
+          discountText.includes("verify_mgr") &&
+          discountText.includes("Cashier") &&
+          discountText.includes(formatNPR(1000)),
+      );
 
       // ------------------------------------------------------------------
       section("Opening balances, stocktake and expiry adjustment");
@@ -941,6 +1140,102 @@ async function main() {
   );
 
   // ------------------------------------------------------------------
+  section("Discount approval PIN lockout (real audit rows, cleaned up)");
+  // ------------------------------------------------------------------
+  const lockAuditIdsBefore = new Set(
+    (await prisma.auditLog.findMany({ select: { id: true } })).map((row) => row.id),
+  );
+  const lockSalesBefore = await prisma.sale.count();
+  let lockApproverId = "";
+  let lockItemId = "";
+  let lockTillId = "";
+  try {
+    const lockApprover = await prisma.user.create({
+      data: {
+        username: "lock_mgr",
+        name: "Lock Manager",
+        role: "MANAGER",
+        pinHash: await hashPin("2468"),
+        active: true,
+      },
+    });
+    lockApproverId = lockApprover.id;
+    const lockItem = await prisma.item.create({
+      data: {
+        kind: "SERVICE",
+        name: "Lockout Service",
+        unit: "service",
+        salePricePaisa: 10000,
+        purchasePricePaisa: 0,
+      },
+    });
+    lockItemId = lockItem.id;
+    const lockTill = await prisma.$transaction((tx) =>
+      openTill(tx, {
+        openingFloatPaisa: 0,
+        openingDenomsJson: null,
+        sourceAccountId: null,
+        userId: admin.id,
+      }),
+    );
+    lockTillId = lockTill.id;
+    const wrongAttempt = () =>
+      postSale({
+        cashierId: cashier.id,
+        items: [{ itemId: lockItem.id, qtyMilli: 1000 }],
+        discountPaisa: 1000,
+        payments: [{ mode: "CASH", amountPaisa: 9000 }],
+        managerUsername: lockApprover.username,
+        managerPin: "0000",
+      });
+    let rejected = 0;
+    for (let i = 0; i < 5; i++) {
+      if (await rejects(wrongAttempt, "approval failed")) rejected += 1;
+    }
+    check("five wrong approval PINs are rejected", rejected === 5);
+    const block = await getDiscountApprovalBlock(prisma, lockApproverId);
+    check(
+      "five wrong approval PINs block the approver for 15 minutes",
+      block.blocked && block.minutesLeft >= 14 && block.minutesLeft <= 15,
+      `blocked=${block.blocked}, minutesLeft=${block.minutesLeft}`,
+    );
+    check(
+      "the next approval attempt is blocked with a clear message",
+      await rejects(wrongAttempt, "Too many wrong approval PIN attempts"),
+    );
+    const failureRows = await prisma.auditLog.findMany({
+      where: { action: "DISCOUNT_APPROVAL_FAILED", userId: lockApproverId },
+    });
+    check(
+      "failed approval attempts write audit rows and post no sale",
+      failureRows.filter((row) => (row.details ?? "").startsWith("Wrong PIN")).length === 5 &&
+        failureRows.some((row) => (row.details ?? "").includes("Temporarily blocked")) &&
+        (await prisma.sale.count()) === lockSalesBefore,
+      `${failureRows.length} rows, sales ${await prisma.sale.count()}/${lockSalesBefore}`,
+    );
+    check(
+      "failed approval audit rows never store the PIN",
+      failureRows.every((row) => !(row.details ?? "").includes("0000")),
+    );
+  } finally {
+    const newAuditIds = (await prisma.auditLog.findMany({ select: { id: true } }))
+      .map((row) => row.id)
+      .filter((id) => !lockAuditIdsBefore.has(id));
+    if (newAuditIds.length > 0) {
+      await prisma.auditLog.deleteMany({ where: { id: { in: newAuditIds } } });
+    }
+    if (lockTillId) await prisma.tillSession.deleteMany({ where: { id: lockTillId } });
+    if (lockItemId) await prisma.item.deleteMany({ where: { id: lockItemId } });
+    if (lockApproverId) await prisma.user.deleteMany({ where: { id: lockApproverId } });
+  }
+  const lockAfter = await beforeCounts();
+  check(
+    "lockout test cleaned up its audit rows, user, item and till",
+    JSON.stringify(lockAfter) === JSON.stringify(before),
+    `${JSON.stringify(before)} vs ${JSON.stringify(lockAfter)}`,
+  );
+
+  // ------------------------------------------------------------------
   section("Daily backup and second-copy mirror");
   // ------------------------------------------------------------------
   const configBefore = await prisma.backupConfig.findUnique({ where: { id: 1 } });
@@ -1068,8 +1363,9 @@ async function main() {
   check("LAN_HTTPS.md guide exists", existsSync("LAN_HTTPS.md"));
   check("scripts/https-proxy.mjs exists", existsSync("scripts/https-proxy.mjs"));
   check(
-    "report registry has 17 reports including stock ledger, vat, staff-commission, payroll, academy and batch reports",
-    REPORT_DEFS.length === 17 &&
+    "report registry has 18 reports including discounts, stock ledger, vat, staff-commission, payroll, academy and batch reports",
+    REPORT_DEFS.length === 18 &&
+      REPORT_DEFS.some((d) => d.slug === "discounts") &&
       REPORT_DEFS.some((d) => d.slug === "stock-ledger") &&
       REPORT_DEFS.some((d) => d.slug === "vat") &&
       REPORT_DEFS.some((d) => d.slug === "staff-commission") &&

@@ -42,6 +42,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     description: "Counter billing, sales records, returns, dues, wallet, appointments and statements.",
     permissions: [
       { key: "sales.pos", label: "POS Billing", description: "Create counter bills and take payments at the POS." },
+      { key: "sales.discount_approval", label: "Discount Approval", description: "Approve discounts on POS bills and sale postings." },
       { key: "sales.list", label: "Sales & Receipts", description: "View sales bills, receipts and sale details." },
       { key: "sales.returns", label: "Sales Return", description: "Process sales returns and refunds." },
       { key: "sales.dues", label: "Dues Collection", description: "Collect due payments from customers." },
@@ -124,9 +125,14 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
   {
     id: "administration",
     title: "Administration",
-    description: "Settings, backups, users, roles, BS calendar and fiscal years.",
+    description: "Backups, company profile, user access, demo data, setup, audit log, roles, BS calendar and fiscal years.",
     permissions: [
-      { key: "admin.settings", label: "Settings & Backup", description: "Company profile, backup and restore, demo data, setup, user access and audit log." },
+      { key: "admin.backup", label: "Backup & Restore", description: "Create, download and restore database backups, and change backup settings." },
+      { key: "admin.company", label: "Company Profile", description: "Edit company identity, logo, PAN/VAT tax payer type and VAT rate." },
+      { key: "admin.users", label: "User Access", description: "Add users, disable sign-in, change roles, reset PINs and set per-user permissions." },
+      { key: "admin.demo", label: "Demo Data", description: "Reset or clear practice data." },
+      { key: "admin.setup", label: "Opening Balances & Setup", description: "Post opening balances and import customers, vendors and items from CSV." },
+      { key: "admin.audit", label: "Audit Log", description: "View the audit log of app actions." },
       { key: "admin.roles", label: "Roles & Permissions", description: "View and change what Manager, Supervisor and Cashier can do." },
       { key: "admin.bs_calendar", label: "BS Calendar", description: "Manage BS calendar years and calendar imports." },
       { key: "admin.fiscal_years", label: "Fiscal Years", description: "Create, edit and delete fiscal years and run year-end close." },
@@ -140,6 +146,11 @@ export const ALL_PERMISSION_KEYS: string[] = PERMISSION_GROUPS.flatMap((group) =
 
 const ALL_PERMISSION_SET = new Set(ALL_PERMISSION_KEYS);
 
+// Any of these permissions opens the Settings area and shows only the allowed sections.
+export const SETTINGS_AREA_PERMISSIONS: string[] = ALL_PERMISSION_KEYS.filter((key) =>
+  key.startsWith("admin."),
+);
+
 export const DEFAULT_ROLE_PERMISSIONS: Record<EditableRole, readonly string[]> = {
   MANAGER: ALL_PERMISSION_KEYS.filter((key) => !key.startsWith("admin.")),
   SUPERVISOR: [
@@ -150,6 +161,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<EditableRole, readonly string[]> =
     "sales.wallet",
     "sales.appointments",
     "sales.statements",
+    "sales.discount_approval",
     "purchases.entry",
     "purchases.returns",
     "purchases.vendor_payments",

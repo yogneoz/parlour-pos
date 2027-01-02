@@ -17,6 +17,7 @@ import { formatQtyFromMilli } from "@/lib/quantity";
 import { paymentModeLabel } from "@/lib/sales";
 import { loadOpenBills } from "@/lib/due-bills";
 import { enrollmentDuePaisa } from "@/lib/academy-service";
+import { roleLabel } from "@/lib/permissions";
 import type { Tx } from "@/lib/accounting/post";
 import { loadBalances, type BalanceRow } from "@/lib/reports/balances";
 import { loadReportCompany } from "@/lib/reports/company-header";
@@ -2554,6 +2555,185 @@ export async function buildBatchProfit(db: Tx, period: ReportPeriod): Promise<Re
   };
 }
 
+// ---------------------------------------------------------------------------
+// Discounts and approvals
+// ---------------------------------------------------------------------------
+
+export async function buildDiscountReport(db: Tx, period: ReportPeriod): Promise<ReportDocument> {
+  const [company, sales] = await Promise.all([
+    companyName(db),
+    db.sale.findMany({
+      where: {
+        adDate: { gte: period.from, lte: period.to },
+        voucher: { status: { not: "REVERSED" } },
+      },
+      orderBy: [{ adDate: "asc" }, { createdAt: "asc" }],
+      include: {
+        items: { select: { discountPaisa: true } },
+        cashier: { select: { name: true, username: true, role: true } },
+        discountApprovedBy: { select: { name: true, username: true, role: true } },
+      },
+    }),
+  ]);
+
+  const byCashier = new Map<
+    string,
+    { name: string; username: string; role: string; bills: number; line: number; bill: number; total: number }
+  >();
+  const byApprover = new Map<
+    string,
+    { label: string; role: string; bills: number; line: number; bill: number; total: number }
+  >();
+  const rows: string[][] = [];
+  let totalLine = 0;
+  let totalBill = 0;
+  let totalDiscount = 0;
+  let discountBills = 0;
+
+  for (const s of sales) {
+    const line = s.items.reduce((sumItems, item) => sumItems + item.discountPaisa, 0);
+    const bill = s.discountPaisa;
+    const total = line + bill;
+    if (total <= 0) continue;
+    discountBills += 1;
+    totalLine += line;
+    totalBill += bill;
+    totalDiscount += total;
+
+    const cashierKey = s.cashier.username;
+    const cashierEntry = byCashier.get(cashierKey) ?? {
+      name: s.cashier.name,
+      username: s.cashier.username,
+      role: roleLabel(s.cashier.role),
+      bills: 0,
+      line: 0,
+      bill: 0,
+      total: 0,
+    };
+    cashierEntry.bills += 1;
+    cashierEntry.line += line;
+    cashierEntry.bill += bill;
+    cashierEntry.total += total;
+    byCashier.set(cashierKey, cashierEntry);
+
+    const approverKey = s.discountApprovedBy ? s.discountApprovedBy.username : "__none__";
+    const approverLabel = s.discountApprovedBy
+      ? `${s.discountApprovedBy.name} (@${s.discountApprovedBy.username})`
+      : "No approval needed";
+    const approverEntry = byApprover.get(approverKey) ?? {
+      label: approverLabel,
+      role: s.discountApprovedBy ? roleLabel(s.discountApprovedBy.role) : "—",
+      bills: 0,
+      line: 0,
+      bill: 0,
+      total: 0,
+    };
+    approverEntry.bills += 1;
+    approverEntry.line += line;
+    approverEntry.bill += bill;
+    approverEntry.total += total;
+    byApprover.set(approverKey, approverEntry);
+
+    rows.push([
+      formatBsReadable(s.bsDate),
+      s.invoiceNo,
+      `${s.cashier.name} (@${s.cashier.username})`,
+      approverLabel,
+      line > 0 ? fmt(line) : "—",
+      bill > 0 ? fmt(bill) : "—",
+      fmt(total),
+    ]);
+  }
+
+  const cashierRows = [...byCashier.values()]
+    .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name))
+    .map((c) => [
+      `${c.name} (@${c.username})`,
+      c.role,
+      String(c.bills),
+      fmt(c.line),
+      fmt(c.bill),
+      fmt(c.total),
+    ]);
+  const approverRows = [...byApprover.values()]
+    .sort((a, b) => b.total - a.total || a.label.localeCompare(b.label))
+    .map((a) => [a.label, a.role, String(a.bills), fmt(a.line), fmt(a.bill), fmt(a.total)]);
+
+  return {
+    title: "Discounts & Approvals",
+    subtitle: period.rangeText,
+    meta: baseMeta(company, period),
+    blocks: [
+      { kind: "heading", text: "Summary" },
+      {
+        kind: "lines",
+        rows: [
+          { label: "Bills with a discount", value: String(discountBills) },
+          { label: "Line discounts", value: fmt(totalLine) },
+          { label: "Bill discounts", value: fmt(totalBill) },
+          { label: "Total discounts", value: fmt(totalDiscount), bold: true },
+        ],
+      },
+      { kind: "heading", text: "Discounts by cashier" },
+      {
+        kind: "table",
+        columns: [
+          { label: "Cashier" },
+          { label: "Role" },
+          { label: "Bills", align: "right" },
+          { label: "Line discount", align: "right" },
+          { label: "Bill discount", align: "right" },
+          { label: "Total discount", align: "right" },
+        ],
+        rows: cashierRows,
+        footer: cashierRows.length
+          ? [["Total", "", String(discountBills), fmt(totalLine), fmt(totalBill), fmt(totalDiscount)]]
+          : undefined,
+        emptyText: "No discounted bills in this period.",
+      },
+      { kind: "heading", text: "Discounts by approver" },
+      {
+        kind: "table",
+        columns: [
+          { label: "Approver" },
+          { label: "Role" },
+          { label: "Bills", align: "right" },
+          { label: "Line discount", align: "right" },
+          { label: "Bill discount", align: "right" },
+          { label: "Total discount", align: "right" },
+        ],
+        rows: approverRows,
+        footer: approverRows.length
+          ? [["Total", "", String(discountBills), fmt(totalLine), fmt(totalBill), fmt(totalDiscount)]]
+          : undefined,
+        emptyText: "No discounted bills in this period.",
+      },
+      { kind: "heading", text: "Discounted bills" },
+      {
+        kind: "table",
+        columns: [
+          { label: "Date (BS)", nowrap: true },
+          { label: "Bill", nowrap: true },
+          { label: "Cashier" },
+          { label: "Approver" },
+          { label: "Line discount", align: "right" },
+          { label: "Bill discount", align: "right" },
+          { label: "Total discount", align: "right" },
+        ],
+        rows,
+        footer: rows.length
+          ? [["Total", "", "", "", fmt(totalLine), fmt(totalBill), fmt(totalDiscount)]]
+          : undefined,
+        emptyText: "No discounted bills in this period.",
+      },
+      {
+        kind: "note",
+        text: "Reversed bills are excluded. Line discounts come from sale lines and bill discounts come from the bill total. 'No approval needed' means the cashier had the Discount Approval permission, got it as a per-user grant, or the discount was within the shop threshold.",
+      },
+    ],
+  };
+}
+
 export const REPORT_DEFS = [
   {
     slug: "day-book",
@@ -2604,6 +2784,11 @@ export const REPORT_DEFS = [
     slug: "mis",
     title: "MIS Summary",
     description: "Daily sales, payment mix, top items, margins and expenses at a glance.",
+  },
+  {
+    slug: "discounts",
+    title: "Discounts & Approvals",
+    description: "Discounts by cashier and approver, with bill-level discount detail.",
   },
   {
     slug: "vat",
@@ -2692,6 +2877,8 @@ async function buildReportBody(
       return buildAging(db, period);
     case "mis":
       return buildMis(db, period);
+    case "discounts":
+      return buildDiscountReport(db, period);
     case "vat":
       return buildVatSummary(db, period);
     case "staff-commission":

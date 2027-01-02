@@ -23,7 +23,7 @@ export default async function SetupPage({
     action?: string;
   }>;
 }) {
-  await requirePermission("admin.settings");
+  await requirePermission("admin.setup");
   const { saved, kind, created, skipped, action } = await searchParams;
 
   const [customers, vendors, items, openingVouchers, counts] = await Promise.all([
